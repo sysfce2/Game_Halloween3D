@@ -53,8 +53,8 @@ enum
 #ifdef H_WINDOWS
 static int		GlobalTextureBind=-1;
 static int		GlobalEntities=0;
-static int		ScreenX[] = { 512, 640, 800, 1024, 1152, 1280, 1600 };
-static int		ScreenY[] = { 384, 480, 600, 768, 864, 960, 1200 };
+static int		ScreenX[] = { 1280, 1600, 1920, 2560, 3840 };
+static int		ScreenY[] = { 720, 900, 1080, 1440, 2160 };
 #endif
 
 
@@ -85,8 +85,13 @@ static int		ScreenY[] = { 384, 480, 600, 768, 864, 960, 1200 };
 #include <time.h>
 #include <stdarg.h>
 #include <string.h>
+#ifdef __APPLE__
+#include <OpenGL/gl.h>
+#include <OpenGL/glu.h>
+#else
 #include "GL/gl.h"
 #include "GL/glu.h"
+#endif
 #include "SDL.h"
 
 #endif

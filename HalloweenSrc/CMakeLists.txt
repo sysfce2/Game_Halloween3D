@@ -1,8 +1,9 @@
-cmake_minimum_required(VERSION 3.4)
+cmake_minimum_required(VERSION 3.10)
+
 project(halloween)
 set(OpenGL_GL_PREFERENCE GLVND)
 
-
+find_package(OpenGL REQUIRED)
 find_package(PkgConfig REQUIRED)
 
 function(configure_deps ARG_TARGET)
@@ -70,14 +71,18 @@ add_executable(halloween
 )
 
 
-configure_deps(halloween gl sdl)
+configure_deps(halloween sdl2)
+target_link_libraries(halloween OpenGL::GL)
 
-target_link_directories(halloween PRIVATE ${CMAKE_SOURCE_DIR})  # for libbass.so
+# OpenAL for audio (built into macOS)
+if(APPLE)
+    find_library(OPENAL_LIBRARY OpenAL)
+    find_library(AUDIOTOOLBOX_LIBRARY AudioToolbox)
+    find_library(COREFOUNDATION_LIBRARY CoreFoundation)
+    target_link_libraries(halloween ${OPENAL_LIBRARY} ${AUDIOTOOLBOX_LIBRARY} ${COREFOUNDATION_LIBRARY})
+else()
+    find_package(OpenAL REQUIRED)
+    target_link_libraries(halloween OpenAL::OpenAL)
+endif()
 
-#install(TARGETS halloween RUNTIME DESTINATION bin)
-target_link_libraries(halloween bass)
-#target_link_libraries(halloween bass coldet)
-set_target_properties(halloween PROPERTIES COMPILE_FLAGS "-Wall -Wextra -Wno-write-strings -Wno-unused-parameter")
-#target_compile_options(halloween PRIVATE "-fsanitize=undefined")
-#target_link_options(halloween PRIVATE "-fsanitize=undefined")
-#target_compile_definitions(halloween PRIVATE H_LINUX)
+set_target_properties(halloween PROPERTIES COMPILE_FLAGS "-Wall -Wextra -Wno-write-strings -Wno-unused-parameter -Wno-deprecated-declarations")

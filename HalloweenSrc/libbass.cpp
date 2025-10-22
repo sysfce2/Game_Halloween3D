@@ -1,399 +1,559 @@
 
 #include "alloween.cpp"
-//#include <bass.h>
-#include "bass.h"
 
-HSTREAM		gHstream = 0;
+#include <math.h>
 
-
-//hBool lb_Init(HWND hwnd)
-#ifdef H_LINUX
-hBool lb_Init()
+#ifdef __APPLE__
+#include <OpenAL/al.h>
+#include <OpenAL/alc.h>
+#include <AudioToolbox/AudioToolbox.h>
 #else
-hBool	lb_Init(HWND hwnd)
+#include <AL/al.h>
+#include <AL/alc.h>
 #endif
+
+#include <SDL.h>
+
+// OpenAL globals (for music only)
+static ALCdevice* alDevice = NULL;
+static ALCcontext* alContext = NULL;
+static ALuint gMusicSource = 0;
+static ALuint gMusicBuffer = 0;
+static int gMusicVolume = 100;
+
+// SDL2 Audio for SFX
+static SDL_AudioDeviceID gSdlAudioDevice = 0;
+static SDL_AudioSpec gSdlAudioSpec;
+
+// SFX Channel structure
+#define MAX_SFX_CHANNELS 128
+typedef struct {
+    Uint8* data;
+    Uint32 length;
+    Uint32 position;
+    int volume;  // 0-100
+    int active;
+} SfxChannel;
+
+static SfxChannel gSfxChannels[MAX_SFX_CHANNELS];
+static SDL_mutex* gAudioMutex = NULL;
+
+// Audio callback for SDL2 - mixes all active SFX channels
+static void sdl_audio_callback(void* userdata, Uint8* stream, int len) {
+    memset(stream, 0, len);
+
+    if (!gAudioMutex) return;
+
+    SDL_LockMutex(gAudioMutex);
+
+    for (int i = 0; i < MAX_SFX_CHANNELS; i++) {
+        if (!gSfxChannels[i].active || !gSfxChannels[i].data)
+            continue;
+
+        Uint32 remaining = gSfxChannels[i].length - gSfxChannels[i].position;
+        if (remaining == 0) {
+            gSfxChannels[i].active = 0;
+            continue;
+        }
+
+        Uint32 to_mix = (len < (int)remaining) ? len : remaining;
+
+        // Mix with volume
+        SDL_MixAudioFormat(stream,
+                          gSfxChannels[i].data + gSfxChannels[i].position,
+                          AUDIO_S16LSB,
+                          to_mix,
+                          gSfxChannels[i].volume * SDL_MIX_MAXVOLUME / 100);
+
+        gSfxChannels[i].position += to_mix;
+
+        if (gSfxChannels[i].position >= gSfxChannels[i].length) {
+            gSfxChannels[i].active = 0;
+        }
+    }
+
+    SDL_UnlockMutex(gAudioMutex);
+}
+
+// Load audio file using AudioToolbox (for OpenAL music)
+#ifdef __APPLE__
+static ALuint LoadAudioFileForOpenAL(const char* filename) {
+    CFStringRef cfPath = CFStringCreateWithCString(kCFAllocatorDefault, filename, kCFStringEncodingUTF8);
+    if (!cfPath) return 0;
+
+    CFURLRef fileURL = CFURLCreateWithFileSystemPath(kCFAllocatorDefault, cfPath, kCFURLPOSIXPathStyle, false);
+    CFRelease(cfPath);
+    if (!fileURL) return 0;
+
+    ExtAudioFileRef audioFile;
+    OSStatus status = ExtAudioFileOpenURL(fileURL, &audioFile);
+    CFRelease(fileURL);
+
+    if (status != noErr) {
+        m_ConsPrint("Cannot open audio file: %s (error %d)\n", filename, (int)status);
+        return 0;
+    }
+
+    AudioStreamBasicDescription fileFormat;
+    UInt32 propSize = sizeof(fileFormat);
+    ExtAudioFileGetProperty(audioFile, kExtAudioFileProperty_FileDataFormat, &propSize, &fileFormat);
+
+    AudioStreamBasicDescription outputFormat;
+    memset(&outputFormat, 0, sizeof(outputFormat));
+    outputFormat.mSampleRate = fileFormat.mSampleRate;
+    outputFormat.mFormatID = kAudioFormatLinearPCM;
+    outputFormat.mFormatFlags = kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked;
+    outputFormat.mBitsPerChannel = 16;
+    outputFormat.mChannelsPerFrame = fileFormat.mChannelsPerFrame;
+    outputFormat.mBytesPerFrame = outputFormat.mChannelsPerFrame * 2;
+    outputFormat.mFramesPerPacket = 1;
+    outputFormat.mBytesPerPacket = outputFormat.mBytesPerFrame;
+
+    ExtAudioFileSetProperty(audioFile, kExtAudioFileProperty_ClientDataFormat, sizeof(outputFormat), &outputFormat);
+
+    SInt64 totalFrames;
+    propSize = sizeof(totalFrames);
+    ExtAudioFileGetProperty(audioFile, kExtAudioFileProperty_FileLengthFrames, &propSize, &totalFrames);
+
+    UInt32 dataSize = (UInt32)(totalFrames * outputFormat.mBytesPerFrame);
+    void* data = malloc(dataSize);
+
+    AudioBufferList bufferList;
+    bufferList.mNumberBuffers = 1;
+    bufferList.mBuffers[0].mDataByteSize = dataSize;
+    bufferList.mBuffers[0].mNumberChannels = outputFormat.mChannelsPerFrame;
+    bufferList.mBuffers[0].mData = data;
+
+    UInt32 frameCount = (UInt32)totalFrames;
+    ExtAudioFileRead(audioFile, &frameCount, &bufferList);
+    ExtAudioFileDispose(audioFile);
+
+    ALenum format = (outputFormat.mChannelsPerFrame == 1) ? AL_FORMAT_MONO16 : AL_FORMAT_STEREO16;
+
+    alGetError();
+    ALuint buffer = 0;
+    alGenBuffers(1, &buffer);
+
+    ALenum error = alGetError();
+    if (error != AL_NO_ERROR) {
+        free(data);
+        return 0;
+    }
+
+    alBufferData(buffer, format, data, frameCount * outputFormat.mBytesPerFrame, (ALsizei)outputFormat.mSampleRate);
+    free(data);
+
+    error = alGetError();
+    if (error != AL_NO_ERROR) {
+        alDeleteBuffers(1, &buffer);
+        return 0;
+    }
+
+    return buffer;
+}
+#endif
+
+// Load sound for SDL2 SFX system
+static int LoadSoundForSDL(const char* filename, int soundIndex) {
+    SDL_AudioSpec wavSpec;
+    Uint8* wavData;
+    Uint32 wavLength;
+
+    if (SDL_LoadWAV(filename, &wavSpec, &wavData, &wavLength) == NULL) {
+        m_ConsPrint("SDL_LoadWAV failed: %s - %s\n", filename, SDL_GetError());
+        return 0;
+    }
+
+    // Convert to target format if needed
+    SDL_AudioCVT cvt;
+    int needConvert = SDL_BuildAudioCVT(&cvt,
+                                         wavSpec.format, wavSpec.channels, wavSpec.freq,
+                                         AUDIO_S16LSB, 2, 44100);
+
+    if (needConvert < 0) {
+        SDL_FreeWAV(wavData);
+        return 0;
+    }
+
+    Uint8* finalData;
+    Uint32 finalLength;
+
+    if (needConvert > 0) {
+        cvt.len = wavLength;
+        cvt.buf = (Uint8*)malloc(wavLength * cvt.len_mult);
+        memcpy(cvt.buf, wavData, wavLength);
+        SDL_ConvertAudio(&cvt);
+        SDL_FreeWAV(wavData);
+
+        finalData = cvt.buf;
+        finalLength = cvt.len_cvt;
+    } else {
+        finalData = (Uint8*)malloc(wavLength);
+        memcpy(finalData, wavData, wavLength);
+        SDL_FreeWAV(wavData);
+        finalLength = wavLength;
+    }
+
+    // Store in sound object
+    gSoundObjet[soundIndex].sdl_data = finalData;
+    gSoundObjet[soundIndex].sdl_length = finalLength;
+
+    printf("  Loaded SDL sound: %s (%u bytes)\n", filename, finalLength);
+    return 1;
+}
+
+hBool lb_Init()
 {
-	long ver = BASS_GetVersion();
-//	if(ver!=MAKELONG(2,0))
-//		return false;
+    // Initialize SDL2 Audio for SFX
+    if (SDL_WasInit(SDL_INIT_AUDIO) == 0) {
+        if (SDL_InitSubSystem(SDL_INIT_AUDIO) < 0) {
+            m_ConsPrint("SDL_InitSubSystem(AUDIO) failed: %s\n", SDL_GetError());
+            return false;
+        }
+    }
 
-	//if(!BASS_Init(1, 44100, BASS_DEVICE_3D, hwnd, NULL))
-    #ifdef H_LINUX
-    if(!BASS_Init(-1,44100,BASS_DEVICE_3D,NULL, NULL))
-    #else
-	if(!BASS_Init(-1,44100,BASS_DEVICE_3D,hwnd, NULL))
-    #endif
-		return false;
+    // Create audio mutex
+    gAudioMutex = SDL_CreateMutex();
 
-	BASS_Set3DFactors(0.00001f,0.015f,0);
+    // Clear SFX channels
+    memset(gSfxChannels, 0, sizeof(gSfxChannels));
 
-	if(!BASS_Start())
-		return false;
+    // Setup SDL audio spec
+    SDL_AudioSpec desired;
+    memset(&desired, 0, sizeof(desired));
+    desired.freq = 44100;
+    desired.format = AUDIO_S16LSB;
+    desired.channels = 2;
+    desired.samples = 2048;
+    desired.callback = sdl_audio_callback;
+    desired.userdata = NULL;
 
-	return true;	
+    // Open audio device
+    gSdlAudioDevice = SDL_OpenAudioDevice(NULL, 0, &desired, &gSdlAudioSpec, 0);
+    if (gSdlAudioDevice == 0) {
+        m_ConsPrint("SDL_OpenAudioDevice failed: %s\n", SDL_GetError());
+        return false;
+    }
+
+    // Start audio playback
+    SDL_PauseAudioDevice(gSdlAudioDevice, 0);
+    printf("SDL2 Audio initialized (device %u)\n", gSdlAudioDevice);
+
+    // Initialize OpenAL for music only
+    alDevice = alcOpenDevice(NULL);
+    if (!alDevice) {
+        m_ConsPrint("Failed to open OpenAL device\n");
+        return false;
+    }
+
+    alContext = alcCreateContext(alDevice, NULL);
+    if (!alContext) {
+        alcCloseDevice(alDevice);
+        alDevice = NULL;
+        m_ConsPrint("Failed to create OpenAL context\n");
+        return false;
+    }
+
+    alcMakeContextCurrent(alContext);
+    alGetError();
+
+    // Set listener
+    ALfloat listenerPos[] = {0.0f, 0.0f, 0.0f};
+    ALfloat listenerVel[] = {0.0f, 0.0f, 0.0f};
+    ALfloat listenerOri[] = {0.0f, 0.0f, -1.0f, 0.0f, 1.0f, 0.0f};
+    alListenerfv(AL_POSITION, listenerPos);
+    alListenerfv(AL_VELOCITY, listenerVel);
+    alListenerfv(AL_ORIENTATION, listenerOri);
+
+    // Generate music source
+    alGenSources(1, &gMusicSource);
+
+    m_ConsPrint("OpenAL initialized for music\n");
+    return true;
 }
 
 void lb_UnInit()
 {
-	BASS_Free();
+    lb_StopMusic();
+
+    // Cleanup SDL audio
+    if (gSdlAudioDevice) {
+        SDL_CloseAudioDevice(gSdlAudioDevice);
+        gSdlAudioDevice = 0;
+    }
+
+    if (gAudioMutex) {
+        SDL_DestroyMutex(gAudioMutex);
+        gAudioMutex = NULL;
+    }
+
+    // Cleanup OpenAL
+    if (gMusicSource) {
+        alDeleteSources(1, &gMusicSource);
+        gMusicSource = 0;
+    }
+    if (gMusicBuffer) {
+        alDeleteBuffers(1, &gMusicBuffer);
+        gMusicBuffer = 0;
+    }
+
+    if (alContext) {
+        alcMakeContextCurrent(NULL);
+        alcDestroyContext(alContext);
+        alContext = NULL;
+    }
+    if (alDevice) {
+        alcCloseDevice(alDevice);
+        alDevice = NULL;
+    }
 }
 
-hBool lb_LoadSound(char *name, int nChannel, hBool sound3D)
+hBool lb_LoadSound(char* path, int nChannel, hBool sound3D)
 {
-	int	SoundID;
-	HSAMPLE	smp;
+    if(gNb_Sounds >= MAX_SAMPLE) {
+        m_ConsPrint("max sound reached: %s\n", path);
+        return false;
+    }
 
-	if(gNb_Sounds >= MAX_SAMPLE)
-		return false;
-	SoundID = gNb_Sounds++;
-	gSoundObjet[SoundID].nChannel = nChannel;
-	if(sound3D)
-	{
-		//HACK
-		if(nChannel >= 64)
-			smp = BASS_SampleLoad(false,name,0,0,nChannel,BASS_SAMPLE_3D|BASS_SAMPLE_OVER_POS|BASS_SAMPLE_LOOP);
-		else
-			smp = BASS_SampleLoad(false,name,0,0,nChannel,BASS_SAMPLE_3D|BASS_SAMPLE_OVER_POS);
-	}
-	else
-	{
-		smp = BASS_SampleLoad(false,name,0,0,nChannel,BASS_SAMPLE_OVER_POS); // VOL
-	}
-	if (smp == 0) {
-		int errorBass = BASS_ErrorGetCode();
-		m_ConsPrint("[%s]err Bass %d\n", name, errorBass);
-	}
-	gSoundObjet[SoundID].bass_sample = smp;
-	if(!gSoundObjet[SoundID].bass_sample)
-		return false;
-	return true;
+    int idx = gNb_Sounds;
+    gNb_Sounds++;
+
+    gSoundObjet[idx].is_3D = sound3D;
+    gSoundObjet[idx].sound3D = sound3D;
+    gSoundObjet[idx].nChannel = nChannel;
+    gSoundObjet[idx].sdl_data = NULL;
+    gSoundObjet[idx].sdl_length = 0;
+    memset(gSoundObjet[idx].channel3D, 0, sizeof(gSoundObjet[idx].channel3D));
+
+    if (!LoadSoundForSDL(path, idx)) {
+        m_ConsPrint("load wave error: %s\n", path);
+        return false;
+    }
+
+    printf("ds_LoadWAVE %s\n", path);
+    return true;
 }
 
 void lb_FreeSound(int SoundID)
 {
-	if(gSoundObjet[SoundID].bass_sample)
-		BASS_SampleFree(gSoundObjet[SoundID].bass_sample);
+    if (SoundID < 0 || SoundID >= gNb_Sounds)
+        return;
+
+    if (gSoundObjet[SoundID].sdl_data) {
+        free(gSoundObjet[SoundID].sdl_data);
+        gSoundObjet[SoundID].sdl_data = NULL;
+        gSoundObjet[SoundID].sdl_length = 0;
+    }
 }
+
+// Track which channel to steal next (round-robin)
+static int gNextStealChannel = 0;
 
 void lb_PlaySound(int SoundID, int volume)
 {
-	int		freq;
+    if (volume <= 0)
+        return;
+    if (SoundID < 0 || SoundID >= gNb_Sounds)
+        return;
+    if (!gSoundObjet[SoundID].sdl_data)
+        return;
 
-	if(volume <= 0)
-		return;
+    SDL_LockMutex(gAudioMutex);
 
-	if(gCheatMode_son)
-	{
-		freq = 44100;
-	}
-	else
-	{
-		if(game_MatrixMode)
-		{
-			freq = 11025;
-		}
-		else
-		{
-			freq = -1;
-		}
-	}
-	if (gSoundObjet[SoundID].bass_sample) {
-		
-		HCHANNEL channel = BASS_SampleGetChannel(gSoundObjet[SoundID].bass_sample, false);
-		BASS_ChannelPlay(channel, true);
+    // Find free channel
+    int channel = -1;
+    for (int i = 0; i < MAX_SFX_CHANNELS; i++) {
+        if (!gSfxChannels[i].active) {
+            channel = i;
+            break;
+        }
+    }
 
-	//	BASS_SamplePlayEx(gSoundObjet[SoundID].bass_sample, 0, freq, volume, -101, -1);
-	}
+    if (channel < 0) {
+        // Steal channel using round-robin to avoid always stealing the same one
+        channel = gNextStealChannel;
+        gNextStealChannel = (gNextStealChannel + 1) % MAX_SFX_CHANNELS;
+    }
+
+    gSfxChannels[channel].data = gSoundObjet[SoundID].sdl_data;
+    gSfxChannels[channel].length = gSoundObjet[SoundID].sdl_length;
+    gSfxChannels[channel].position = 0;
+    gSfxChannels[channel].volume = volume;
+    gSfxChannels[channel].active = 1;
+
+    SDL_UnlockMutex(gAudioMutex);
 }
 
 vect_t lb_Set3Dpos(vect_t pos)
 {
-	pos.X -= gCamera.Pos.X;
-	pos.Y -= gCamera.Pos.Y;
-	pos.Z -= gCamera.Pos.Z;
-	pos.Z = - pos.Z;
-	pos = m_RotateX(pos,gCamera.Rot.X);
-	pos = m_RotateY(pos,gCamera.Rot.Y);
-	return pos;
+    pos.X -= gCamera.Pos.X;
+    pos.Y -= gCamera.Pos.Y;
+    pos.Z -= gCamera.Pos.Z;
+    return pos;
 }
+
+// 3D sound distance attenuation constants
+#define SOUND3D_REF_DISTANCE 20.0f     // Distance at which volume is 100%
+#define SOUND3D_MAX_DISTANCE 150.0f    // Beyond this, sound is not played
 
 void lb_PlaySound3D(int SoundID, vect_t pos, int volume)
 {
-	int		sound_pos;
-	int		freq;
+    // Calculate distance from camera to sound source
+    float dx = pos.X - gCamera.Pos.X;
+    float dy = pos.Y - gCamera.Pos.Y;
+    float dz = pos.Z - gCamera.Pos.Z;
+    float distance = sqrtf(dx*dx + dy*dy + dz*dz);
 
-	if(SoundID >= MAX_SAMPLE)
-		return;
-	if(!gSoundObjet[SoundID].bass_sample)
-		return;
+    // Don't play if too far away
+    if (distance > SOUND3D_MAX_DISTANCE) {
+        return;
+    }
 
-	for(sound_pos=0 ; sound_pos<gSoundObjet[SoundID].nChannel ; sound_pos++)
-		if(gSoundObjet[SoundID].channel3D[sound_pos] == 0)
-			break;
-	if(sound_pos >= gSoundObjet[SoundID].nChannel)
-		return;
-	if(sound_pos >= MAX_CLONESAMPLE)
-		return;
+    // Calculate volume attenuation based on distance
+    // Linear attenuation: full volume at REF_DISTANCE, zero at MAX_DISTANCE
+    float attenuation = 1.0f;
+    if (distance > SOUND3D_REF_DISTANCE) {
+        attenuation = 1.0f - (distance - SOUND3D_REF_DISTANCE) / (SOUND3D_MAX_DISTANCE - SOUND3D_REF_DISTANCE);
+        if (attenuation < 0.0f) attenuation = 0.0f;
+    }
 
-	gSoundObjet[SoundID].sound3D = true;
-	gSoundObjet[SoundID].pos[sound_pos] = pos;
-	gSoundObjet[SoundID].time_chan3D[sound_pos] = 0;
+    int attenuatedVolume = (int)(volume * attenuation);
 
-	pos = lb_Set3Dpos(pos);
-	
-	gSoundObjet[SoundID].bass_3Dpos.x = pos.X;
-	gSoundObjet[SoundID].bass_3Dpos.y = pos.Y;
-	gSoundObjet[SoundID].bass_3Dpos.z = pos.Z;
+    // Don't play if volume is too low
+    if (attenuatedVolume < 2) {
+        return;
+    }
 
-	// HACK
-	if(ProgramState == PS_GREETINGS || ProgramState == PS_INTRO || ProgramState == PS_GAMEOVER)
-	{
-
-	}
-	else
-	{
-		volume = 0;
-	}
-
-	HCHANNEL channel = BASS_SampleGetChannel(gSoundObjet[SoundID].bass_sample, false);
-	//BASS_ChannelSet3DAttributes(channel, &gSoundObjet[SoundID].bass_3Dpos
-	BOOL res = BASS_ChannelSet3DPosition(channel, &gSoundObjet[SoundID].bass_3Dpos, NULL, NULL);
-	if (res == FALSE) {
-		m_ConsPrint("err 3D sound\n");
-	}
-	res = BASS_ChannelPlay(channel, true);
-
-	gSoundObjet[SoundID].channel3D[sound_pos] = channel; //  BASS_SamplePlay3D(gSoundObjet[SoundID].bass_sample, &gSoundObjet[SoundID].bass_3Dpos, NULL, NULL);
-	
-	if(gCheatMode_son)
-	{
-		freq = 44100;
-	}
-	else
-	{
-		if(game_MatrixMode)
-		{
-			freq = 11025;
-		}
-		else
-		{
-			freq = -1;
-		}
-	}
-	//BASS_ChannelSetAttributes(gSoundObjet[SoundID].channel3D[sound_pos],freq,0/*volume*/,-101);
-
-	if (freq != -1)
-	{
-		res = BASS_ChannelSetAttribute(gSoundObjet[SoundID].channel3D[sound_pos],
-			BASS_ATTRIB_FREQ,
-			(float)freq);
-		if (res == FALSE) {
-			m_ConsPrint("err 3D sound\n");
-		}
-	}
-
-	res = BASS_ChannelSetAttribute(gSoundObjet[SoundID].channel3D[sound_pos],
-		BASS_ATTRIB_VOL,
- 		volume / 100.f);
-	if (res == FALSE) {
-		m_ConsPrint("err 3D sound\n");
-	}
-
+    lb_PlaySound(SoundID, attenuatedVolume);
 }
 
-void lb_StopChannel3D(int idsound, int idchan)
+void lb_StopAllSounds()
 {
-//	int	last_sound;
+    if (!gAudioMutex) return;
 
-	BOOL res = BASS_ChannelStop(gSoundObjet[idsound].channel3D[idchan]);
-	if (res == FALSE) {
-		//m_ConsPrint("err 3D sound\n");
-	}
-
-//	BASS_Apply3D();
-/*	last_sound = gSoundObjet[idsound].nChannel - 1;
-	if(last_sound < 0)
-	{
-		gSoundObjet[idsound].nChannel = 0;
-		gSoundObjet[idsound].channel3D[idchan] = 0;
-		return;
-	}
-	else if(last_sound == 0)
-	{
-		gSoundObjet[idsound].nChannel = 0;
-		gSoundObjet[idsound].channel3D[idchan] = 0;
-		return;
-	}
-	else
-	{
-		gSoundObjet[idsound].channel3D[idchan] = gSoundObjet[idsound].channel3D[last_sound];
-		gSoundObjet[idsound].time_chan3D[idchan] = gSoundObjet[idsound].time_chan3D[last_sound];
-		gSoundObjet[idsound].channel3D[last_sound] = 0;
-		gSoundObjet[idsound].time_chan3D[last_sound] = 0;
-		gSoundObjet[idsound].nChannel--;
-	}
-*/
-	gSoundObjet[idsound].channel3D[idchan] = 0;
-	gSoundObjet[idsound].time_chan3D[idchan] = 0;
+    SDL_LockMutex(gAudioMutex);
+    for (int i = 0; i < MAX_SFX_CHANNELS; i++) {
+        gSfxChannels[i].active = 0;
+    }
+    SDL_UnlockMutex(gAudioMutex);
 }
 
-void lb_UpdateSound3D(int volume)
+void lb_SetSoundVolume(int volume)
 {
-	int				SoundID;
-	vect_t			pos;
-	int				sound_pos;
-	hBool			apply = false;
-	int				leaf_sound;
-	int				pvs_index;
-
-	if(ProgramState != PS_GAME &&
-		ProgramState != PS_DIE &&
-		ProgramState != PS_WIN &&
-		ProgramState != PS_PAUSEDGAME)
-		return;
-
-	for(SoundID=0 ; SoundID<gNb_Sounds ; SoundID++)
-	if(gSoundObjet[SoundID].sound3D)
-	{		
-		for(sound_pos=0 ; sound_pos<gSoundObjet[SoundID].nChannel ; sound_pos++)
-		if(gSoundObjet[SoundID].channel3D[sound_pos])
-		{
-			apply = true;
-
-			// expiration du son (hack)
-			gSoundObjet[SoundID].time_chan3D[sound_pos] += gFrameTime_msec;
-			if(gSoundObjet[SoundID].time_chan3D[sound_pos] >= 8000.0f)
-			{
-				lb_StopChannel3D(SoundID, sound_pos);
-				continue;
-			}
-
-			if(BASS_ACTIVE_STOPPED == BASS_ChannelIsActive(gSoundObjet[SoundID].channel3D[sound_pos]))
-			{
-				lb_StopChannel3D(SoundID, sound_pos);
-				continue;
-			}
-
-			pos = gSoundObjet[SoundID].pos[sound_pos];
-			if(m_Distance(pos,gCamera.Pos) > 500)
-			{
-				lb_StopChannel3D(SoundID, sound_pos);
-				continue;
-			}
-			if(MapDataFormat == MAP_BSP)
-			{
-				leaf_sound = bsp_FindCamera(pos);
-				if(leaf_sound < 0)
-				{
-					lb_StopChannel3D(SoundID, sound_pos);
-					continue;
-				}
-				pvs_index = LeafArray[leaf_sound].PVSIndex;
-				if(pvs_index < 0)
-				{
-					lb_StopChannel3D(SoundID, sound_pos);
-					continue;
-				}
-				if(PVSData[pvs_index+leaf_sound] != '1')
-				{
-					lb_StopChannel3D(SoundID, sound_pos);
-					continue;
-				}
-			}
-			pos = lb_Set3Dpos(pos);
-			gSoundObjet[SoundID].bass_3Dpos.x = pos.X;
-			gSoundObjet[SoundID].bass_3Dpos.y = pos.Y;
-			gSoundObjet[SoundID].bass_3Dpos.z = pos.Z;
-			BASS_ChannelSet3DPosition(gSoundObjet[SoundID].channel3D[sound_pos],&gSoundObjet[SoundID].bass_3Dpos,NULL,NULL);
-			//BASS_ChannelSetAttributes(gSoundObjet[SoundID].channel3D[sound_pos],-1,volume,-101);
-
-			BASS_ChannelSetAttribute(gSoundObjet[SoundID].channel3D[sound_pos],
-				BASS_ATTRIB_VOL,
-				(float)volume / 100.f);
-
-		}
-	}
-	if(apply)
-	{
-		BASS_Apply3D();
-	}
+    // Sound volume is applied per-sound in lb_PlaySound
 }
 
-void lb_StopSound3D()
-{
-	int		SoundID;
-	int		sound_pos;
+// ========== MUSIC (OpenAL) ==========
 
-	for(SoundID=0 ; SoundID<gNb_Sounds ; SoundID++)
-	if(gSoundObjet[SoundID].sound3D)
-	{
-		for(sound_pos=0 ; sound_pos<gSoundObjet[SoundID].nChannel ; sound_pos++)
-		{
-			//BASS_ChannelStop(gSoundObjet[SoundID].channel3D[sound_pos]);
-			//gSoundObjet[SoundID].channel3D[sound_pos] = 0;
-			lb_StopChannel3D(SoundID, sound_pos);
-		}
-		gSoundObjet[SoundID].sound3D = false;
-	}
+hBool lb_LoadMusicStream(char* path)
+{
+    if (!alContext || !gMusicSource)
+        return false;
+
+    // Stop and free previous music
+    alSourceStop(gMusicSource);
+    alSourcei(gMusicSource, AL_BUFFER, 0);
+
+    if (gMusicBuffer) {
+        alDeleteBuffers(1, &gMusicBuffer);
+        gMusicBuffer = 0;
+    }
+
+#ifdef __APPLE__
+    gMusicBuffer = LoadAudioFileForOpenAL(path);
+#else
+    // Linux: load WAV directly
+    // ... (not implemented for this version)
+    return false;
+#endif
+
+    if (!gMusicBuffer) {
+        m_ConsPrint("Failed to load music: %s\n", path);
+        return false;
+    }
+
+    printf("ds_LoadStreamWAVE %s\n", path);
+    return true;
+}
+
+void lb_PlayMusic(int volume)
+{
+    if (!gMusicSource || !gMusicBuffer)
+        return;
+
+    gMusicVolume = volume;
+
+    alSourcei(gMusicSource, AL_BUFFER, gMusicBuffer);
+    alSourcef(gMusicSource, AL_GAIN, volume / 100.0f);
+    alSourcei(gMusicSource, AL_LOOPING, AL_FALSE);
+    alSourcei(gMusicSource, AL_SOURCE_RELATIVE, AL_TRUE);
+    alSource3f(gMusicSource, AL_POSITION, 0.0f, 0.0f, 0.0f);
+
+    alSourcePlay(gMusicSource);
+    printf("Playing music\n");
 }
 
 void lb_StopMusic()
 {
-	if(gHstream && BASS_ChannelIsActive(gHstream) == BASS_ACTIVE_PLAYING)
-	{
-		BASS_ChannelStop(gHstream);
-	}
+    if (gMusicSource) {
+        alSourceStop(gMusicSource);
+    }
 }
 
-hBool lb_PlayMP3(char *name, int volume)
+void lb_SetMusicVolume(int volume)
 {
-	lb_StopMusic();
+    gMusicVolume = volume;
+    if (gMusicSource) {
+        alSourcef(gMusicSource, AL_GAIN, volume / 100.0f);
+    }
+}
 
-	gHstream = BASS_StreamCreateFile(false,name,0,0,BASS_STREAM_AUTOFREE);
-	if(gHstream)
-	{
-		BASS_ChannelPlay(gHstream, true);
-		//BASS_StreamPlay(gHstream,0,0);
-		lb_SetChannelVol(volume);
-		return true;
-	}
-	else
-		return false;
+hBool lb_IsMusicPlaying()
+{
+    if (!gMusicSource)
+        return false;
+
+    ALint state;
+    alGetSourcei(gMusicSource, AL_SOURCE_STATE, &state);
+    return (state == AL_PLAYING);
+}
+
+// ========== Additional functions required by dsound.cpp ==========
+
+hBool lb_PlayMP3(char* name, int volume)
+{
+    if (!lb_LoadMusicStream(name))
+        return false;
+
+    lb_PlayMusic(volume);
+    return true;
 }
 
 void lb_UpdateMP3()
 {
-	if(gHstream && BASS_ChannelIsActive(gHstream) == BASS_ACTIVE_STOPPED)
-	{
-		m_ConsPrint("stream music loop\n");
-		if(gNbTrack >= 8 && gNbTrack <= 11)
-		{					
-			if(pres_track.value >= 3)
-				pres_track.value = 0;
-			else
-				pres_track.value++;
-
-			game_LaunchPresMusic();
-			return;
-		}
-		else
-		{
-			ds_LoadStreamWAVE(game_GetMusicString((int)music_track.value));
-			music_track.value++;
-			music_track.value = (float)((int)music_track.value % 8);
-		}
-	}
+    // Check if music finished, could implement looping here if needed
+    // For now, just a stub - music auto-stops when done
 }
 
 void lb_SetChannelVol(int volume)
 {
-	if (gHstream) {
-		//BASS_ChannelSetAttributes(gHstream, -1, volume, -101);
-		BASS_ChannelSetAttribute(gHstream,
-			BASS_ATTRIB_VOL,
-			(float)volume / 100.f);
-	}
+    lb_SetMusicVolume(volume);
 }
 
+void lb_UpdateSound3D(int volume)
+{
+    // Update 3D sound positions - for SDL2 we just play as 2D
+    // No positional audio implementation needed for basic playback
+}
 
+void lb_StopSound3D()
+{
+    // Stop all 3D sound channels
+    lb_StopAllSounds();
+}
 
+void lb_StopChannel3D(int idsound, int idchan)
+{
+    // Stop a specific 3D channel - not implemented for SDL2
+    // SDL2 doesn't track individual channels this way
+}

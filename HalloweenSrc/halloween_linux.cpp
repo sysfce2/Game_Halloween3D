@@ -8,6 +8,12 @@
 #include "KMiscTools.h"
 #endif
 
+// For macOS bundle path detection when building with SDL (H_LINUX)
+#if defined(__APPLE__) && defined(H_LINUX)
+#include <CoreFoundation/CoreFoundation.h>
+#include <limits.h>
+#include <unistd.h>
+#endif
 
 #define MAX_NAME	256
 #define MAX_KEY		11
@@ -17,7 +23,8 @@ int 			videoFlags;
 //const SDL_VideoInfo 	*videoInfo;
 //enabled by farox
 #ifdef H_LINUX
-SDL_Surface 		*surface;
+SDL_Window 		*sdlWindow = NULL;
+SDL_GLContext		glContext = NULL;
 #endif
 
 
@@ -40,8 +47,8 @@ int	window_id;
 hBool	IsWaitKey = false;
 int	GlobalTextureBind = -1;
 int	GlobalEntities = 0;
-int	ScreenX[] = { 512, 640, 800, 1024, 1152, 1280, 1600 };
-int	ScreenY[] = { 384, 480, 600, 768, 864, 960, 1200 };
+int	ScreenX[] = { 1280, 1600, 1920, 2560, 3840 };
+int	ScreenY[] = { 720, 900, 1080, 1440, 2160 };
 
 
 float swapendf32( float floatValue )
@@ -196,14 +203,14 @@ hBool sys_CreateGL(int width, int height, int bits)
 	bool res;
 
 	fenetre = new KWindow;
-	
+
 	if(fullscreen.value)
 	{
 		res = fenetre->createGameWindow(	(int)ScreenX[(int)videomode.value],
 											(int)ScreenY[(int)videomode.value],
 											(int)(colordepth.value),
 											false,
-											NAME);						
+											NAME);
 	}
 	else
 	{
@@ -211,51 +218,47 @@ hBool sys_CreateGL(int width, int height, int bits)
 											(int)ScreenY[(int)videomode.value],
 											(int)(colordepth.value),
 											true,
-											NAME);	
+											NAME);
 	}
-	
-	return res;
-#endif
 
-#ifdef H_LINUX
-   	if(SDL_Init( SDL_INIT_VIDEO ) < 0)
+	return res;
+
+#elif defined(H_LINUX)
+   	if(SDL_Init( SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER ) < 0)
 	{
 	    m_ConsPrint("SDL_Initialization failed: %s\n", SDL_GetError());
 	    return false;
 	}
+
+	// Initialize game controller
+	IN_InitGameController();
         
-        SDL_GL_SetAttribute( SDL_GL_DEPTH_SIZE, 24 ); // 16
+        SDL_GL_SetAttribute( SDL_GL_DEPTH_SIZE, 24 );
         SDL_GL_SetAttribute( SDL_GL_DOUBLEBUFFER, 1 );
         SDL_GL_SetAttribute( SDL_GL_STENCIL_SIZE, 0 );
         SDL_GL_SetAttribute( SDL_GL_ALPHA_SIZE, 0 );
         SDL_GL_SetAttribute( SDL_GL_BUFFER_SIZE, (int)(colordepth.value) );
-        
-    	videoFlags  = SDL_OPENGL;          
-    //	videoFlags |= SDL_GL_DOUBLEBUFFER; 
-    //	videoFlags |= SDL_HWPALETTE;     
-    //    videoFlags |= SDL_HWSURFACE; 
-        videoFlags |= SDL_HWACCEL;      
+
+    	videoFlags = SDL_WINDOW_OPENGL;
         if(fullscreen.value)
     	{
-    		videoFlags |= SDL_FULLSCREEN;      
+    		videoFlags |= SDL_WINDOW_FULLSCREEN;
 	}
 
-    	// get a SDL surface
-    	surface = SDL_SetVideoMode(	ScreenX[(int)videomode.value],
-     				ScreenY[(int)videomode.value],
-				0,
-				videoFlags );
+    	// create SDL window
+    	sdlWindow = SDL_CreateWindow(NAME,
+    		SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+    		ScreenX[(int)videomode.value],
+    		ScreenY[(int)videomode.value],
+    		videoFlags);
 
-	//SDL_EnableUNICODE(1);
-
-    	// Verify there is a surface
-    	if ( !surface )
+    	if (!sdlWindow)
 	{
-	    m_ConsPrint("Video mode set failed: %s\n", SDL_GetError( ) );
+	    m_ConsPrint("Window creation failed: %s\n", SDL_GetError());
 	    return false;
 	}
 
-	SDL_WM_SetCaption(NAME, NULL);
+	glContext = SDL_GL_CreateContext(sdlWindow);
 		
 	return true;
 #endif
@@ -333,9 +336,15 @@ void sys_KillGL()
 		fenetre = NULL;
 	}
 #else
-	SDL_FreeSurface(surface);
+	if (glContext) {
+		SDL_GL_DeleteContext(glContext);
+		glContext = NULL;
+	}
+	if (sdlWindow) {
+		SDL_DestroyWindow(sdlWindow);
+		sdlWindow = NULL;
+	}
 	SDL_QuitSubSystem(SDL_INIT_VIDEO);
-	//killGLWindow();
 #endif
 }
 
@@ -359,6 +368,10 @@ int sys_setVID()
 {
 	if(gIsServer && net_dedicated.value)
 		return true;
+
+	// Clamp videomode to valid range (0-4 for 16:9 resolutions)
+	if(videomode.value < 0) videomode.value = 0;
+	if(videomode.value > 4) videomode.value = 2; // Default to 1920x1080 if out of range
 
 	if(!sys_CreateGL(ScreenX[(int)videomode.value],ScreenY[(int)videomode.value],(int)colordepth.value))
 	{
@@ -438,6 +451,7 @@ void sys_end()
 			cl_Destroy();
 	}
 
+	IN_CloseGameController();
 	IN_UnInit();
 	cons_UninitConsole();
 
@@ -540,7 +554,7 @@ bool grabbing = false;
 bool sys_GameEvent(bool filtermouse)
 {
 #ifdef H_MAC
-	
+
 	IN_ReadMouse();
 	IN_ReadKeyboard();
 	if(fenetre)
@@ -559,34 +573,15 @@ bool sys_GameEvent(bool filtermouse)
 	{
 		switch(event.type)
 		{
-			case SDL_ACTIVEEVENT:
-			    /* Something's happend with our focus
-			     * If we lost focus or we are iconified, we
-			     * shouldn't draw the screen
-			     */
-				if ( event.active.gain == 0 )
-                                {
-                                    printf("active app false");
-				//	isActive = FALSE;
+			case SDL_WINDOWEVENT:
+				if (event.window.event == SDL_WINDOWEVENT_FOCUS_LOST)
+				{
+					printf("active app false");
 				}
-                                else
-                                {
-                                    printf("active app true");
-                                    //isActive = TRUE;
-                                }
-			break;
-
-			case SDL_VIDEORESIZE:
-			/*
-			surface = SDL_SetVideoMode( event.resize.w, event.resize.h, 16, videoFlags );
-			if ( !surface )
-			{
-			    fprintf( stderr, "Could not get a surface after resize: %s\n", SDL_GetError( ) );
-				return false;
-			}
-			gl_ReSizeGLScene(event.resize.w, event.resize.h);
-			gl_ChangeFOV(fov.value);
-			*/
+				else if (event.window.event == SDL_WINDOWEVENT_FOCUS_GAINED)
+				{
+					printf("active app true");
+				}
 			break;
 
 			case SDL_KEYUP:
@@ -662,6 +657,28 @@ bool sys_GameEvent(bool filtermouse)
 
 			case SDL_QUIT:
 			return false;
+
+			case SDL_CONTROLLERDEVICEADDED:
+			m_ConsPrint("Controller connected\n");
+			IN_InitGameController();
+			break;
+
+			case SDL_CONTROLLERDEVICEREMOVED:
+			m_ConsPrint("Controller disconnected\n");
+			IN_CloseGameController();
+			break;
+
+			case SDL_CONTROLLERBUTTONDOWN:
+			IN_SetControllerButton(event.cbutton.button, true);
+			break;
+
+			case SDL_CONTROLLERBUTTONUP:
+			IN_SetControllerButton(event.cbutton.button, false);
+			break;
+
+			case SDL_CONTROLLERAXISMOTION:
+			IN_SetControllerAxis(event.caxis.axis, event.caxis.value);
+			break;
 
 			default:
 			break;
@@ -780,28 +797,30 @@ void MACend()
 
 //by farox
 #ifdef H_LINUX
-//int main_Alternate(int argc, char **argv)
 int main(int argc, char **argv)
 {
-	m_ConsPrint("main()\n");
-	
-	/*
-#ifdef H_MAC
-	glutInit(&argc, argv);
-	glutInitDisplayMode(GLUT_RGB | GLUT_SINGLE | GLUT_DEPTH);
+	// On macOS, when running from app bundle, change to Resources folder
+#ifdef __APPLE__
+	CFBundleRef mainBundle = CFBundleGetMainBundle();
+	if(mainBundle)
+	{
+		CFURLRef resourcesURL = CFBundleCopyResourcesDirectoryURL(mainBundle);
+		if(resourcesURL)
+		{
+			char path[PATH_MAX];
+			if(CFURLGetFileSystemRepresentation(resourcesURL, TRUE, (UInt8*)path, PATH_MAX))
+			{
+				chdir(path);
+				printf("Changed working directory to: %s\n", path);
+			}
+			CFRelease(resourcesURL);
+		}
+	}
 #endif
 
-	glutInitWindowSize(500, 500*SQR3/2);
-	//glutInitWindowPosition(0, 0);
-	glutCreateWindow("GLUT Program");
-	
-	glutDisplayFunc(display);
-	*/
-	
-	
-	#ifdef H_LINUX
-        SDL_Init(SDL_INIT_TIMER);
-	#endif
+	m_ConsPrint("main()\n");
+
+	SDL_Init(SDL_INIT_TIMER);
 	
 	#ifdef H_MAC
 		KMiscTools::initMiscTools(GAMEVERSION_LITE);
@@ -875,17 +894,19 @@ int main(int argc, char **argv)
 #ifdef H_LINUX
 		if(ProgramState == PS_GAME && !grabbing)
 		{
-			grabbing = SDL_WM_GrabInput(SDL_GRAB_ON) == SDL_GRAB_ON;
+			SDL_SetRelativeMouseMode(SDL_TRUE);
+			grabbing = true;
 		}
 		if(ProgramState != PS_GAME && grabbing)
 		{
-			grabbing = SDL_WM_GrabInput(SDL_GRAB_OFF) == SDL_GRAB_ON;
+			SDL_SetRelativeMouseMode(SDL_FALSE);
+			grabbing = false;
 		}
 		if(warpmouse && ProgramState == PS_GAME)
 		{
 			int centerx = ScreenX[(int)videomode.value] / 2;
 			int centery = ScreenY[(int)videomode.value] / 2;
-			SDL_WarpMouse(centerx, centery);
+			SDL_WarpMouseInWindow(sdlWindow, centerx, centery);
 			if(sys_GameEvent(true) == false)
 			{
 				GameProcess();
@@ -905,4 +926,4 @@ ending:
 	return 0;
 }
 
-#endif
+#endif // H_LINUX

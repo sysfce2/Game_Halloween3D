@@ -4,19 +4,32 @@
 #include "alloween.h"
 #include "bspfile.h"
 
-//#include <windows.h>
-//#include <bass.h>
-#include "misc/bass.h"
+#ifdef __APPLE__
+#include <OpenAL/al.h>
+#include <OpenAL/alc.h>
+#else
+#include <AL/al.h>
+#include <AL/alc.h>
+#endif
+
+typedef struct {
+	float x, y, z;
+} AL_3DVECTOR;
 
 typedef struct SNDOBJTAG
 {
 	int					nChannel;
 	hBool				sound3D;
-	BASS_3DVECTOR		bass_3Dpos;
-	HSAMPLE				bass_sample;
-	DWORD				channel3D[MAX_CLONESAMPLE];
+	hBool				is_3D;
+	AL_3DVECTOR			al_3Dpos;
+	ALuint				al_buffer;
+	ALuint				channel3D[MAX_CLONESAMPLE];
 	vect_t				pos[MAX_CLONESAMPLE];
 	float				time_chan3D[MAX_CLONESAMPLE];
+
+	// SDL2 audio data
+	unsigned char*		sdl_data;
+	unsigned int		sdl_length;
 
 } SNDOBJ;
 
@@ -36,7 +49,4 @@ hBool	ds_PlaySound(int SoundID);
 hBool	ds_PlaySound3D(int SoundID, vect_t pos, vect_t vel);
 void	ds_Cleanup( void );
 
-
-
-
-#endif DSOUND_INCLUDED
+#endif // DSOUND_INCLUDED

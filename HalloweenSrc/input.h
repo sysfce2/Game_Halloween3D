@@ -7,7 +7,7 @@
 #ifdef H_MAC
 #define		K_MAXKEYS	101 // 93
 #else
-#define		K_MAXKEYS	SDLK_LAST
+#define		K_MAXKEYS	SDL_NUM_SCANCODES
 #endif
 #define		KEYMASK_SIZE	K_MAXKEYS
 #define		KEY_NAME_MAX	32
@@ -93,12 +93,12 @@ static byte	shiftscantokey[128] =
 //  0           1       2       3       4       5       6       7 
 //  8           9       A       B       C       D       E       F 
 	0  ,    27,     '!',    '@',    '#',    '$',    '%',    '^', 
-	'&',    '_',    '(',    ')',    '°',    '+',    K_BACKSPACE, 9, // 0 
+	'&',    '_',    '(',    ')',    'ï¿½',    '+',    K_BACKSPACE, 9, // 0 
 	'A',    'Z',    'E',    'R',    'T',    'Y',    'U',    'I', 
 	'O',    'P',    '{',    '}',    13 ,    K_LCTRL,'Q',  'S',      // 1 
 	'D',    'F',    'G',    'H',    'J',    'K',    'L',    'M', 
 	'"' ,    '~',    K_LSHIFT,'|',  'W',    'X',    'C',    'V',      // 2 
-	'B',    'N',    '?',    '.',    '/',    '§',    K_RSHIFT,'*', 
+	'B',    'N',    '?',    '.',    '/',    'ï¿½',    K_RSHIFT,'*', 
 	K_LALT,' ',   0  ,    K_F1, K_F2, K_F3, K_F4, K_F5,   // 3 
 	K_F6, K_F7, K_F8, K_F9, K_F10, K_PAUSE  ,    0  , K_HOME, 
 	K_UPARROW,K_PGUP,'_',K_LEFTARROW,'%',K_RIGHTARROW,'+',K_END, //4 
@@ -129,19 +129,20 @@ void	DI_ReadKeyboard();
 
 #ifdef H_LINUX
 
-#define	DIK_ESCAPE	SDLK_ESCAPE	// echap
-#define DIK_RETURN	SDLK_RETURN	// return
-#define	DIK_NUMPADENTER	SDLK_KP_ENTER	// numpad return
-#define	DIK_NUMPAD5	SDLK_KP5	// screenshot
-#define	DIK_BACK	SDLK_BACKSPACE	// back
-#define	DIK_UP		SDLK_UP
-#define	DIK_DOWN	SDLK_DOWN
-#define	DIK_LEFT	SDLK_LEFT
-#define	DIK_RIGHT	SDLK_RIGHT
-#define	DIK_TAB		SDLK_TAB	// completion
-#define	DIK_GRAVE	SDLK_BACKQUOTE	// console key
-#define	DIK_LSHIFT	SDLK_LSHIFT
-#define	DIK_RSHIFT	SDLK_RSHIFT
+// Use scancodes for array indexing (SDL2)
+#define	DIK_ESCAPE	SDL_SCANCODE_ESCAPE	// echap
+#define DIK_RETURN	SDL_SCANCODE_RETURN	// return
+#define	DIK_NUMPADENTER	SDL_SCANCODE_KP_ENTER	// numpad return
+#define	DIK_NUMPAD5	SDL_SCANCODE_KP_5	// screenshot
+#define	DIK_BACK	SDL_SCANCODE_BACKSPACE	// back
+#define	DIK_UP		SDL_SCANCODE_UP
+#define	DIK_DOWN	SDL_SCANCODE_DOWN
+#define	DIK_LEFT	SDL_SCANCODE_LEFT
+#define	DIK_RIGHT	SDL_SCANCODE_RIGHT
+#define	DIK_TAB		SDL_SCANCODE_TAB	// completion
+#define	DIK_GRAVE	SDL_SCANCODE_GRAVE	// console key
+#define	DIK_LSHIFT	SDL_SCANCODE_LSHIFT
+#define	DIK_RSHIFT	SDL_SCANCODE_RSHIFT
 
 #endif
 
@@ -188,6 +189,16 @@ void 	IN_WarpMouse();
 void	IN_Process(hMOUSEINPUT Mouse, pEntity PlayerEnt);
 
 hBool	di_IsKeyActivated(int id, hMOUSEINPUT Mouse);
+
+// Game Controller support
+void	IN_InitGameController();
+void	IN_CloseGameController();
+void	IN_SetControllerButton(int button, hBool pressed);
+void	IN_SetControllerAxis(int axis, int value);
+void	IN_GetControllerLook(float *lookX, float *lookY);
+hBool	IN_IsControllerConnected();
+hBool	IN_IsControllerStartPressed();
+hBool	IN_IsControllerBackPressed();
 
 void	m_UpdateCursor(hMOUSEINPUT Mouse, float *pCursor_x, float *pCursor_y);
 void	m_ProcessInputs(hMOUSEINPUT Mouse);

@@ -1,0 +1,19 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(make:*)",
+      "Bash(unzip:*)",
+      "Bash(cmake:*)",
+      "Bash(find:*)",
+      "Bash(./halloween)",
+      "Bash(cat:*)",
+      "Bash(pkill:*)",
+      "Bash(timeout 10:*)",
+      "Bash(timeout 8 ./halloween:*)",
+      "Bash(clang:*)",
+      "Bash(./testaudio)",
+      "Bash(xcodebuild:*)",
+      "Bash(log show --last 30s --predicate 'processImagePath CONTAINS \"\"\"\"Halloween\"\"\"\"')"
+    ]
+  }
+}

@@ -14,6 +14,7 @@
 #import "sourceUtil.h"
 
 #import "halloweenbridge.h"
+#include <unistd.h>
 
 
 // Toggle this to disable vertex buffer objects
@@ -268,6 +269,10 @@ static GLsizei GetGLTypeSize(GLenum type)
 
 - (void) readyRenderer
 {
+	char cwd[1024];
+	if (getcwd(cwd, sizeof(cwd)) != NULL) {
+		NSLog(@"Current working directory before initGame: %s", cwd);
+	}
 	initGame();
 }
 

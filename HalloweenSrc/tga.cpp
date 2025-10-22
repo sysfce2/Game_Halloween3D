@@ -225,9 +225,9 @@ int tga_Load(char *name, int id, int picmip, hBool map_tex)
 
 #ifdef H_MAC
 	char * fullpath = KMiscTools::makeFilePath(fullname);
-	s = fopen(fullpath, "r"); // r+bt
+	s = fopen(fullpath, "rb");
 #else
-	s = fopen(fullname, "r+b"); // r+bt
+	s = fopen(fullname, "rb");
 #endif
 
 	if(!s)
