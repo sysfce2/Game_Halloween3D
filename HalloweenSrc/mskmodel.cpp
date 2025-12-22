@@ -147,9 +147,9 @@ hBool msk_LoadModel(Model *MilkshapeModel, char *filename, hBool LoadMesh)
 
 #ifdef H_MAC
 	filename = KMiscTools::makeFilePath(filename);
-	file = fopen(filename,"r");
+	file = fopen(filename,"rb");
 #else
-	file = fopen(filename,"r+b");
+	file = fopen(filename,"rb");
 #endif
 
 	if(file==NULL)

@@ -1,3 +1,6 @@
 
 HalloweenSrc/projet_vc8/.vs/*
 HalloweenSrc/projet_vc8/.vs
+
+# Build artifacts
+HalloweenSrc/Build/

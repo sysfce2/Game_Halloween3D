@@ -5,6 +5,9 @@
 #include "misc/Glext.h"
 #endif
 
+#ifdef H_LINUX
+extern SDL_Window *sdlWindow;
+#endif
 
 #include "display.h"
 
@@ -632,13 +635,9 @@ void gl_RenderEntity(pEntity Entity, pEntity PlayerEnt, float R, float G, float 
 		if(pCurr->Type == FLAMES)
 		{
 			IsBlend = true;
-                    #ifdef H_MAC
-                        pCurr->blend_src = GL_ONE; //gl_GetBlendMode((int)bms.value);
-			pCurr->blend_dst = GL_ONE_MINUS_SRC_COLOR; //gl_GetBlendMode((int)bmd.value); 
-                    #else
-			pCurr->blend_src = GL_SRC_ALPHA;	//gl_GetBlendMode((int)bms.value);
-			pCurr->blend_dst = GL_DST_ALPHA;	//gl_GetBlendMode((int)bmd.value);
-                    #endif
+			// Additive blending: black becomes transparent, bright colors add
+			pCurr->blend_src = GL_ONE;
+			pCurr->blend_dst = GL_ONE;
 		}
 		switch(Entity->entity_id)
 		{
@@ -647,13 +646,9 @@ void gl_RenderEntity(pEntity Entity, pEntity PlayerEnt, float R, float G, float 
 			case FIOLE3:
 			case EXPLOSION:
 			IsBlend = true;
-            #ifdef H_MAC
-            pCurr->blend_src = GL_ONE; 			//gl_GetBlendMode((int)bms.value);
-			pCurr->blend_dst = GL_ONE_MINUS_SRC_COLOR; 	//gl_GetBlendMode((int)bmd.value); 
-            #else
-			pCurr->blend_src = GL_ONE;			//gl_GetBlendMode((int)bms.value);
-			pCurr->blend_dst = GL_DST_ALPHA;		// gl_GetBlendMode((int)bmd.value);
-            #endif
+			// Additive blending for effects
+			pCurr->blend_src = GL_ONE;
+			pCurr->blend_dst = GL_ONE;
 			break;
 		}
 		
@@ -1028,10 +1023,7 @@ void gl_SwapBuffer()
 #endif
 
 #ifdef H_LINUX
-	//glutSwapBuffers();
-//	sys_SwapBufferGLX();
-
-	SDL_GL_SwapBuffers();
+	SDL_GL_SwapWindow(sdlWindow);
 #endif
 
 }

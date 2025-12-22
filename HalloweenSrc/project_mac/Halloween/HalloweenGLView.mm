@@ -9,6 +9,7 @@
 #import "HalloweenGLView.h"
 #import "OpenGLRenderer.h"
 #import "KInput.h"
+#include <unistd.h>
 
 #define SUPPORT_RETINA_RESOLUTION 1
 
@@ -46,6 +47,12 @@ static CVReturn MyDisplayLinkCallback(CVDisplayLinkRef displayLink,
 
 - (void) awakeFromNib
 {
+	// Change working directory to Resources folder FIRST, before any game initialization
+	NSBundle *mainBundle = [NSBundle mainBundle];
+	NSString *resourcePath = [mainBundle resourcePath];
+	chdir([resourcePath UTF8String]);
+	NSLog(@"Changed working directory to: %@", resourcePath);
+
 	trackingArea = nil;
 	
 	NSOpenGLPixelFormatAttribute attrs[] =

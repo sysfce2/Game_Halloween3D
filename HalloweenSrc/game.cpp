@@ -578,15 +578,14 @@ hBool game_LoadFileMap()
 		if(i>=12)
 			break;
 
-//		strcpy(tmp,maps[i].name);
-	//	p = fs_RenameFileExtension(tmp,"tga");
-	//	sprintf(full,"%s%s",LVLSHT,p);
-	//	sprintf(full, "%sh1mX.tga", LVLSHT);
-//		maps[i].txid = im_Load(full,-1,-1,false);
-//		if(maps[i].txid < 0)
-//		{
+		// Load levelshot image for this map
+		// im_Load adds "system/textures/" prefix automatically
+		sprintf(full, "levelshot/h1m%d.tga", i);
+		maps[i].txid = im_Load(full,-1,-1,false);
+		if(maps[i].txid <= 0)
+		{
 			maps[i].txid = txid_DEFAULTMAP;
-//		}
+		}
 
 #ifdef H_WINDOWS
 		for(c=maps[i].name ; *c ; c++)

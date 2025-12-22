@@ -7,6 +7,21 @@
 extern KWindow *fenetre;
 #endif
 
+// Forward declaration for controller function (used in both H_LINUX and H_MAC)
+static hBool IN_IsControllerActionPressed(int gameKeyIndex);
+
+#ifdef H_LINUX
+extern SDL_Window *sdlWindow;
+
+// Game Controller globals
+static SDL_GameController* gGameController = NULL;
+hBool gControllerButtons[SDL_CONTROLLER_BUTTON_MAX];
+int gControllerAxes[SDL_CONTROLLER_AXIS_MAX];
+#define CONTROLLER_DEADZONE 8000
+#define CONTROLLER_LOOK_SENSITIVITY_GAME 0.15f
+#define CONTROLLER_LOOK_SENSITIVITY_MENU 0.04f
+#endif
+
 
 int		KeyBuffer[KEY_BUFFER_MAX];
 hBool		*KeyMask=NULL;
@@ -193,7 +208,7 @@ hBool IN_Init()
 #endif
 
 #ifdef H_LINUX
-    SDL_EnableUNICODE(1);
+    // SDL_EnableUNICODE was removed in SDL2
 #endif
 	gKeyHasBeenPressed = false;
 	MouseX = 0;
@@ -236,11 +251,10 @@ void IN_SetCursorPos(int x, int y)
 #ifdef H_MAC
 	KInput::mousePointerTo(x, y);
 #endif
-
 #ifdef H_LINUX
-	SDL_WarpMouse(x, y);
+	SDL_WarpMouseInWindow(sdlWindow, x, y);
 #endif
-	
+
 	Last_MouseX = x;
 	Last_MouseY = y;
 }
@@ -293,15 +307,31 @@ hBool IN_IsMousePressed(unsigned short mbutton)
 {
 	if(gIsServer && net_dedicated.value)
 		return false;
-                
+
 	switch((int)mbutton)
 	{
 		case 0:
 		if(msclic_A) return true;
+		// Controller A button also acts as left mouse click in menus
+		if(ProgramState != PS_GAME && IN_IsControllerConnected())
+		{
+#ifdef H_LINUX
+			extern hBool gControllerButtons[];
+			if(gControllerButtons[SDL_CONTROLLER_BUTTON_A]) return true;
+#endif
+		}
 		break;
 
 		case 2:
 		if(msclic_B) return true;
+		// Controller B button also acts as right mouse click in menus
+		if(ProgramState != PS_GAME && IN_IsControllerConnected())
+		{
+#ifdef H_LINUX
+			extern hBool gControllerButtons[];
+			if(gControllerButtons[SDL_CONTROLLER_BUTTON_B]) return true;
+#endif
+		}
 		break;
 	}
 
@@ -333,13 +363,11 @@ void IN_SaveKey(int nKey, int KeyId, char *KeyName)
 void IN_ReadKeyboard()
 {
 	int i;
-	#ifdef H_MAC //todo...farox
+#ifdef H_MAC
 	gKeyHasBeenPressed = false;
 	for(i=0 ; i<93+8 ; i++)
 	{
-        //#ifdef H_MAC		
         if(KInput::isPressed( (EKeyboardLayout)i))
-        //#endif
 		{
 			gKeyHasBeenPressed = true;
 			KeysInput[i].key = true;
@@ -347,9 +375,10 @@ void IN_ReadKeyboard()
 		else
 		{
 			KeysInput[i].key = false;
-		} 
+		}
 	}
-    #endif
+#endif
+	// For H_LINUX, keyboard is handled via SDL events in sys_GameEvent
 }
 
 void IN_SetKeyboard(int keysym, hBool keydir)
@@ -359,23 +388,21 @@ void IN_SetKeyboard(int keysym, hBool keydir)
 #ifdef H_MAC
 
 #else
-	key = keysym;//.scancode;
+	// In SDL2, convert keycode to scancode for array indexing
+	key = SDL_GetScancodeFromKey((SDL_Keycode)keysym);
+
+	if(key < 0 || key >= K_MAXKEYS)
+		return;
 
 	if(keydir)
 	{
-	//	{
-		//m_ConsPrint("key: %d\n", (int)key); //
 			KeysInput[key].key = true;
 			KeysInput[key].keysym = keysym;
-			strncpy(KeysInput[key].keyname, SDL_GetKeyName((SDLKey)keysym), 32); //
-	//	}
+			strncpy(KeysInput[key].keyname, SDL_GetKeyName((SDL_Keycode)keysym), 32);
 	}
 	else
 	{
-	//	{
-		//m_ConsPrint("Unkey: %d\n", (int)key); //
 			KeysInput[key].key = false;
-	//	}
 	}
 #endif
 }
@@ -440,6 +467,10 @@ void IN_WarpMouse()
 
 long IN_ReadMouse()
 {
+#ifdef H_LINUX
+	// SDL mouse handling is done via events in sys_GameEvent (halloween_linux.cpp)
+	return 0;
+#endif
 #ifdef H_MAC
 	float 		msx = (float)(KInput::getMouseX());
 	float 		msy = (float)(KInput::getMouseY());
@@ -599,7 +630,7 @@ void IN_GetMouse(hMOUSEINPUT *Mouse)
 {
 	if(gIsServer && net_dedicated.value)
 		return;
-	
+
 	//printf("msoffsetX=%f ; msoffsetY=%f\n", msoffsetX, msoffsetY);
 
 	Mouse->offset_X = 2.0f * msoffsetX * player_rvel.value;
@@ -607,9 +638,18 @@ void IN_GetMouse(hMOUSEINPUT *Mouse)
 	msoffsetX = 0;
 	msoffsetY = 0;
 
+	// Add controller right stick for camera look (only in game, not menus)
+	if(ProgramState == PS_GAME)
+	{
+		float ctrlLookX, ctrlLookY;
+		IN_GetControllerLook(&ctrlLookX, &ctrlLookY);
+		Mouse->offset_X += ctrlLookX * 50.0f * player_rvel.value;
+		Mouse->offset_Y += ctrlLookY * 50.0f * player_rvel.value;
+	}
+
 	//printf("Mouse->offset_X=%f ; Mouse->offset_Y=%f\n", Mouse->offset_X, Mouse->offset_Y);
 
-	
+
 	if(ProgramState == PS_GAME)
 	if(invert_mouse.value != 0)
 		Mouse->offset_Y = -Mouse->offset_Y;
@@ -824,6 +864,19 @@ hBool di_IsKeyActivated(int id, hMOUSEINPUT Mouse)
 			break;
 		}
 	}
+
+	// Also check controller for game actions
+	// Find which game action this key ID corresponds to
+	for(int i = 0; i <= 12; i++)
+	{
+		if(gGameIdKeys[i] == id)
+		{
+			if(IN_IsControllerActionPressed(i))
+				return true;
+			break;
+		}
+	}
+
 	return false;
 }
 
@@ -882,10 +935,62 @@ char *IN_GetKeyStringName(int IdScannedKey)
 
 
 
+// Controller cursor movement speed
+static float gControllerCursorX = 320.0f;
+static float gControllerCursorY = 240.0f;
+
 void m_UpdateCursor(hMOUSEINPUT Mouse, float *pCursor_x, float *pCursor_y)
 {
+	// Add controller left stick for cursor movement in menus
+#ifdef H_LINUX
+	if(IN_IsControllerConnected() && ProgramState != PS_GAME)
+	{
+		extern int gControllerAxes[];
+		int lx = gControllerAxes[SDL_CONTROLLER_AXIS_LEFTX];
+		int ly = gControllerAxes[SDL_CONTROLLER_AXIS_LEFTY];
+
+		// If using controller stick, use controller cursor
+		// Time-based movement for consistent speed regardless of frame rate
+		if(abs(lx) > 12000 || abs(ly) > 12000)
+		{
+			// Slower on PS_SELECTMAP and PS_STARTMAP (map screens), faster on other menus
+			float baseSpeed = (ProgramState == PS_SELECTMAP || ProgramState == PS_STARTMAP) ? 0.010f : 0.15f;
+			float speedFactor = baseSpeed * gFrameTime_msec;
+
+			if(abs(lx) > 12000)
+				gControllerCursorX += (float)lx / 32768.0f * speedFactor;
+			if(abs(ly) > 12000)
+				gControllerCursorY -= (float)ly / 32768.0f * speedFactor;
+
+			// Clamp controller cursor
+			if(gControllerCursorX < 0) gControllerCursorX = 0;
+			if(gControllerCursorX > 640) gControllerCursorX = 640;
+			if(gControllerCursorY < 0) gControllerCursorY = 0;
+			if(gControllerCursorY > 480) gControllerCursorY = 480;
+
+			*pCursor_x = gControllerCursorX;
+			*pCursor_y = gControllerCursorY;
+			MouseX = (int)gControllerCursorX;
+			MouseY = (int)gControllerCursorY;
+		}
+		else
+		{
+			// Not using stick - use mouse and sync controller cursor
+			*pCursor_x = MouseX;
+			*pCursor_y = MouseY;
+			gControllerCursorX = MouseX;
+			gControllerCursorY = MouseY;
+		}
+	}
+	else
+	{
+		*pCursor_x = MouseX;
+		*pCursor_y = MouseY;
+	}
+#else
 	*pCursor_x = MouseX;
 	*pCursor_y = MouseY;
+#endif
 
 	if(*pCursor_x<0)
 		*pCursor_x=0;
@@ -1205,9 +1310,9 @@ void m_ReadInputs(hMOUSEINPUT *Mouse)
 	IN_GetMouse(Mouse);
 
 	//==================================================//
-	//	GESTION DU CLAVIER
+	//	GESTION DU CLAVIER ET CONTROLLER
 	//==================================================//
-	if(IN_IsPressed(DIK_ESCAPE))
+	if(IN_IsPressed(DIK_ESCAPE) || IN_IsControllerStartPressed())
 	{
 		if(gIsMultiplayer && gMultiPodium)
 		{
@@ -1841,4 +1946,243 @@ no_bobroll:
 			PlayerSwapWeapon(4);
 		}
 //	}
+
+	// Controller LB/RB for weapon cycling
+#ifdef H_LINUX
+	if(player_view.value && IN_IsControllerConnected())
+	{
+		static hBool lbWasPressed = false;
+		static hBool rbWasPressed = false;
+
+		// RB - Next weapon
+		if(gControllerButtons[SDL_CONTROLLER_BUTTON_RIGHTSHOULDER])
+		{
+			if(!rbWasPressed)
+			{
+				rbWasPressed = true;
+				int nextWeapon = gPlayerHasGun + 1;
+				if(nextWeapon > 4) nextWeapon = 1;
+				PlayerSwapWeapon(nextWeapon);
+			}
+		}
+		else
+		{
+			rbWasPressed = false;
+		}
+
+		// LB - Previous weapon
+		if(gControllerButtons[SDL_CONTROLLER_BUTTON_LEFTSHOULDER])
+		{
+			if(!lbWasPressed)
+			{
+				lbWasPressed = true;
+				int prevWeapon = gPlayerHasGun - 1;
+				if(prevWeapon < 1) prevWeapon = 4;
+				PlayerSwapWeapon(prevWeapon);
+			}
+		}
+		else
+		{
+			lbWasPressed = false;
+		}
+	}
+#endif
 }
+
+// ============================================================================
+// GAME CONTROLLER SUPPORT
+// ============================================================================
+
+#ifdef H_LINUX
+
+void IN_InitGameController()
+{
+	if (gGameController != NULL)
+		return;
+
+	// Clear button/axis state
+	memset(gControllerButtons, 0, sizeof(gControllerButtons));
+	memset(gControllerAxes, 0, sizeof(gControllerAxes));
+
+	// Find and open first available controller
+	for (int i = 0; i < SDL_NumJoysticks(); i++)
+	{
+		if (SDL_IsGameController(i))
+		{
+			gGameController = SDL_GameControllerOpen(i);
+			if (gGameController)
+			{
+				m_ConsPrint("Game Controller: %s\n", SDL_GameControllerName(gGameController));
+				return;
+			}
+		}
+	}
+}
+
+void IN_CloseGameController()
+{
+	if (gGameController)
+	{
+		SDL_GameControllerClose(gGameController);
+		gGameController = NULL;
+	}
+}
+
+hBool IN_IsControllerConnected()
+{
+	return (gGameController != NULL);
+}
+
+void IN_SetControllerButton(int button, hBool pressed)
+{
+	if (button >= 0 && button < SDL_CONTROLLER_BUTTON_MAX)
+	{
+		gControllerButtons[button] = pressed;
+	}
+}
+
+void IN_SetControllerAxis(int axis, int value)
+{
+	if (axis >= 0 && axis < SDL_CONTROLLER_AXIS_MAX)
+	{
+		gControllerAxes[axis] = value;
+	}
+}
+
+void IN_GetControllerLook(float *lookX, float *lookY)
+{
+	*lookX = 0;
+	*lookY = 0;
+
+	if (!gGameController)
+		return;
+
+	// Right stick for camera look
+	int rx = gControllerAxes[SDL_CONTROLLER_AXIS_RIGHTX];
+	int ry = gControllerAxes[SDL_CONTROLLER_AXIS_RIGHTY];
+
+	// Use different sensitivity for game vs menu
+	float sensitivity = (ProgramState == PS_GAME) ? CONTROLLER_LOOK_SENSITIVITY_GAME : CONTROLLER_LOOK_SENSITIVITY_MENU;
+
+	// Apply deadzone and non-linear curve for smoother control
+	if (abs(rx) > CONTROLLER_DEADZONE)
+	{
+		float normalized = (float)rx / 32768.0f;
+		// Apply quadratic curve: slow at small inputs, faster at full deflection
+		float curved = normalized * fabsf(normalized);
+		*lookX = curved * sensitivity;
+	}
+	if (abs(ry) > CONTROLLER_DEADZONE)
+	{
+		float normalized = (float)ry / 32768.0f;
+		// Apply quadratic curve: slow at small inputs, faster at full deflection
+		float curved = normalized * fabsf(normalized);
+		*lookY = curved * sensitivity;
+	}
+}
+
+// Check if a controller button maps to a game action
+static hBool IN_IsControllerActionPressed(int gameKeyIndex)
+{
+	if (!gGameController)
+		return false;
+
+	// Left stick for movement (analog)
+	int lx = gControllerAxes[SDL_CONTROLLER_AXIS_LEFTX];
+	int ly = gControllerAxes[SDL_CONTROLLER_AXIS_LEFTY];
+
+	switch(gameKeyIndex)
+	{
+		case 0: // Forward
+			return (ly < -CONTROLLER_DEADZONE);
+
+		case 1: // Backward
+			return (ly > CONTROLLER_DEADZONE);
+
+		case 2: // Strafe Left
+			return (lx < -CONTROLLER_DEADZONE);
+
+		case 3: // Strafe Right
+			return (lx > CONTROLLER_DEADZONE);
+
+		case 4: // Jump - A button
+			return gControllerButtons[SDL_CONTROLLER_BUTTON_A];
+
+		case 5: // Crouch - B button
+			return gControllerButtons[SDL_CONTROLLER_BUTTON_B];
+
+		case 6: // Attack - Right trigger or X button
+			return (gControllerAxes[SDL_CONTROLLER_AXIS_TRIGGERRIGHT] > 8000) ||
+			       gControllerButtons[SDL_CONTROLLER_BUTTON_X];
+
+		case 7: // Axe - D-pad left
+			return gControllerButtons[SDL_CONTROLLER_BUTTON_DPAD_LEFT];
+
+		case 8: // Crossbow - D-pad up
+			return gControllerButtons[SDL_CONTROLLER_BUTTON_DPAD_UP];
+
+		case 9: // Bomb - D-pad right
+			return gControllerButtons[SDL_CONTROLLER_BUTTON_DPAD_RIGHT];
+
+		case 10: // Tromblon - D-pad down
+			return gControllerButtons[SDL_CONTROLLER_BUTTON_DPAD_DOWN];
+
+		case 11: // Action - Y button
+			return gControllerButtons[SDL_CONTROLLER_BUTTON_Y];
+
+		case 12: // Run - Left trigger
+			return (gControllerAxes[SDL_CONTROLLER_AXIS_TRIGGERLEFT] > 8000);
+
+		default:
+			return false;
+	}
+}
+
+// Check if Start button is pressed (for pause menu)
+hBool IN_IsControllerStartPressed()
+{
+	if (!gGameController)
+		return false;
+	return gControllerButtons[SDL_CONTROLLER_BUTTON_START];
+}
+
+// Check if Back/Select button is pressed
+hBool IN_IsControllerBackPressed()
+{
+	if (!gGameController)
+		return false;
+	return gControllerButtons[SDL_CONTROLLER_BUTTON_BACK];
+}
+
+// Update controller state by reading directly from SDL (for XCODE_BUILD)
+void IN_UpdateControllerState()
+{
+	if (!gGameController)
+		return;
+
+	// Update all buttons
+	for (int i = 0; i < SDL_CONTROLLER_BUTTON_MAX; i++)
+	{
+		gControllerButtons[i] = SDL_GameControllerGetButton(gGameController, (SDL_GameControllerButton)i);
+	}
+
+	// Update all axes
+	for (int i = 0; i < SDL_CONTROLLER_AXIS_MAX; i++)
+	{
+		gControllerAxes[i] = SDL_GameControllerGetAxis(gGameController, (SDL_GameControllerAxis)i);
+	}
+}
+
+#else
+// Stubs for non-Linux platforms
+void IN_InitGameController() {}
+void IN_CloseGameController() {}
+hBool IN_IsControllerConnected() { return false; }
+void IN_SetControllerButton(int button, hBool pressed) {}
+void IN_UpdateControllerState() {}
+void IN_SetControllerAxis(int axis, int value) {}
+void IN_GetControllerLook(float *lookX, float *lookY) { *lookX = 0; *lookY = 0; }
+static hBool IN_IsControllerActionPressed(int gameKeyIndex) { return false; }
+hBool IN_IsControllerStartPressed() { return false; }
+hBool IN_IsControllerBackPressed() { return false; }
+#endif

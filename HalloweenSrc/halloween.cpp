@@ -195,7 +195,7 @@ BOOL CALLBACK DialogProc3(HWND hwndDlg, UINT uMsg, WPARAM wParam,LPARAM lParam)
 			else
 				CheckDlgButton( hwndDlg , IDC_DEDICATED , FALSE);
 
-			// on grise les items non encore codé
+			// on grise les items non encore codï¿½
 			EnableWindow( GetDlgItem( hwndDlg , IDC_COMBO1) , FALSE );
 			EnableWindow( GetDlgItem( hwndDlg , IDC_COMBO2) , FALSE );
 			EnableWindow( GetDlgItem( hwndDlg , IDC_COMBO3) , FALSE );
@@ -743,7 +743,7 @@ hBool sys_CreateWindow(char* title, int width, int height, int bits)
 			if (MessageBox(NULL,"The Requested Fullscreen Mode Is Not Supported By\nYour Video Card. Default video settings loaded",title,MB_OK|MB_ICONEXCLAMATION)==IDOK)
 			{
 				colordepth.value = new_colordepth = 32; // 16;
-				videomode.value = new_videomode = 5; // 2;
+				videomode.value = new_videomode = 2; // 1920x1080
 
 				width = ScreenX[(int)videomode.value];
 				height = ScreenY[(int)videomode.value];
@@ -1072,7 +1072,7 @@ void sys_RestartVID()
 
 void sys_end()
 {
-	// le gamma de l'ecran par defaut est rétablit
+	// le gamma de l'ecran par defaut est rï¿½tablit
 	//SetDeviceGammaRamp(hDC,gGammaRamp);
 	sys_setGamma(1);
 

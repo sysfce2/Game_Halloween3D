@@ -1,20 +1,22 @@
 
-#ifndef LIBASS_INCLUDED
-#define LIBASS_INCLUDED
-
+#ifndef LIBBASS_INCLUDED
+#define LIBBASS_INCLUDED
 
 #include "alloween.h"
-
 #include "bspfile.h"
-//#include <bass.h>
-#include "bass.h"
 
+#ifdef __APPLE__
+#include <OpenAL/al.h>
+#include <OpenAL/alc.h>
+#else
+#include <AL/al.h>
+#include <AL/alc.h>
+#endif
 
-//hBool	lb_Init(HWND hwnd);
 #ifdef H_LINUX
 hBool lb_Init();
 #else
-hBool	lb_Init(HWND hwnd);
+hBool lb_Init(HWND hwnd);
 #endif
 void	lb_UnInit();
 hBool	lb_LoadSound(char *name, int nChannel, hBool sound3D);
@@ -30,7 +32,4 @@ hBool	lb_PlayMP3(char *name, int volume);
 void	lb_UpdateMP3();
 void	lb_SetChannelVol(int volume);
 
-
-
-
-#endif LISTE_INCLUDED
+#endif // LIBBASS_INCLUDED

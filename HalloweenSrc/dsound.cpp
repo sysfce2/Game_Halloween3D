@@ -22,7 +22,7 @@ hBool ds_LoadSounds()
 	for(i=0 ; i<MAX_SAMPLE ; i++)
 	{
 		gSoundObjet[i].sound3D = false;
-		gSoundObjet[i].bass_sample = 0;
+		gSoundObjet[i].al_buffer = 0;
 		gSoundObjet[i].nChannel = 0;
 		for(j=0 ; j<MAX_CLONESAMPLE ; j++)
 		{
