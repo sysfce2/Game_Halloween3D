@@ -1,8 +1,9 @@
-// Music player implementation using AVAudioPlayer
+// Music player implementation using AVPlayer (more robust than AVAudioPlayer for MP3)
 #import <AVFoundation/AVFoundation.h>
 #include "musicplayer.h"
 
-static AVAudioPlayer* gMusicPlayer = nil;
+static AVPlayer* gMusicPlayer = nil;
+static float gMusicVolume = 1.0f;
 
 int mp_LoadMusic(const char* path) {
     // Stop any previous music
@@ -11,23 +12,23 @@ int mp_LoadMusic(const char* path) {
     NSString* pathStr = [NSString stringWithUTF8String:path];
     NSURL* url = [NSURL fileURLWithPath:pathStr];
 
-    NSError* error = nil;
-    gMusicPlayer = [[AVAudioPlayer alloc] initWithContentsOfURL:url error:&error];
-
-    if (error) {
-        NSLog(@"Error loading music: %@", error);
-        gMusicPlayer = nil;
+    // Check if file exists
+    if (![[NSFileManager defaultManager] fileExistsAtPath:pathStr]) {
+        NSLog(@"Music file not found: %@", pathStr);
         return 0;
     }
 
+    AVPlayerItem* playerItem = [AVPlayerItem playerItemWithURL:url];
+    if (!playerItem) {
+        NSLog(@"Failed to create AVPlayerItem for: %@", pathStr);
+        return 0;
+    }
+
+    gMusicPlayer = [AVPlayer playerWithPlayerItem:playerItem];
     if (!gMusicPlayer) {
-        NSLog(@"Failed to create AVAudioPlayer");
+        NSLog(@"Failed to create AVPlayer");
         return 0;
     }
-
-    // Prepare the player
-    [gMusicPlayer prepareToPlay];
-    gMusicPlayer.numberOfLoops = 0; // Play once
 
     printf("[MusicPlayer] Loaded: %s\n", path);
     return 1;
@@ -39,24 +40,21 @@ void mp_PlayMusic(float volume) {
         return;
     }
 
+    gMusicVolume = volume;
     gMusicPlayer.volume = volume;
-
-    BOOL success = [gMusicPlayer play];
-    if (!success) {
-        printf("[MusicPlayer] play() returned NO\n");
-    } else {
-        printf("[MusicPlayer] Playing (volume: %.2f)\n", volume);
-    }
+    [gMusicPlayer play];
+    printf("[MusicPlayer] Playing (volume: %.2f)\n", volume);
 }
 
 void mp_StopMusic(void) {
     if (gMusicPlayer) {
-        [gMusicPlayer stop];
+        [gMusicPlayer pause];
         gMusicPlayer = nil;
     }
 }
 
 void mp_SetVolume(float volume) {
+    gMusicVolume = volume;
     if (gMusicPlayer) {
         gMusicPlayer.volume = volume;
     }
@@ -66,5 +64,5 @@ int mp_IsPlaying(void) {
     if (!gMusicPlayer) {
         return 0;
     }
-    return gMusicPlayer.isPlaying ? 1 : 0;
+    return (gMusicPlayer.rate > 0) ? 1 : 0;
 }
