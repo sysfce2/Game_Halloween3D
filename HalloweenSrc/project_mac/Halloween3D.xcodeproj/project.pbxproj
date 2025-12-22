@@ -12,6 +12,8 @@
 		84AD3885274D6AF900A32A25 /* dsound.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 84AD3881274D6AF800A32A25 /* dsound.cpp */; };
 		84AD3886274D6AF900A32A25 /* libbass.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 84AD3883274D6AF800A32A25 /* libbass.cpp */; };
 		84AD3889274D6B8E00A32A25 /* net_temp_linux.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 84AD3887274D6B8E00A32A25 /* net_temp_linux.cpp */; };
+		AABB001122334455667788AA /* musicplayer.mm in Sources */ = {isa = PBXBuildFile; fileRef = AABB001122334455667788AB /* musicplayer.mm */; };
+		AABB001122334455667788AC /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AABB001122334455667788AD /* AVFoundation.framework */; };
 		AABBCC001122334455667789 /* SDL2.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AABBCC001122334455667788 /* SDL2.framework */; };
 		AABBCC00112233445566778A /* SDL2.framework in CopyFiles */ = {isa = PBXBuildFile; fileRef = AABBCC001122334455667788 /* SDL2.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		F92D9D441F52496900A37BB2 /* OpenGL.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F92D9D431F52496900A37BB2 /* OpenGL.framework */; };
@@ -217,6 +219,8 @@
 		84AD3883274D6AF800A32A25 /* libbass.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = libbass.cpp; path = ../../libbass.cpp; sourceTree = "<group>"; };
 		84AD3887274D6B8E00A32A25 /* net_temp_linux.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = net_temp_linux.cpp; path = ../../net_temp_linux.cpp; sourceTree = "<group>"; };
 		84AD3888274D6B8E00A32A25 /* net_temp_linux.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = net_temp_linux.h; path = ../../net_temp_linux.h; sourceTree = "<group>"; };
+		AABB001122334455667788AB /* musicplayer.mm */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; name = musicplayer.mm; path = ../../musicplayer.mm; sourceTree = "<group>"; };
+		AABB001122334455667788AD /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = System/Library/Frameworks/AVFoundation.framework; sourceTree = SDKROOT; };
 		AABBCC001122334455667788 /* SDL2.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; path = SDL2.framework; sourceTree = "<group>"; };
 		F92D9D2F1F52495500A37BB2 /* Halloween 3D.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Halloween 3D.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		F92D9D311F52495500A37BB2 /* AppDelegate.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = AppDelegate.h; sourceTree = "<group>"; };
@@ -426,6 +430,7 @@
 			files = (
 				AABBCC001122334455667789 /* SDL2.framework in Frameworks */,
 				F92D9E201F52552B00A37BB2 /* AudioToolbox.framework in Frameworks */,
+				AABB001122334455667788AC /* AVFoundation.framework in Frameworks */,
 				F92D9E1F1F5254EC00A37BB2 /* ApplicationServices.framework in Frameworks */,
 				F92D9E1D1F5254E600A37BB2 /* Cocoa.framework in Frameworks */,
 				F92D9E191F5254D900A37BB2 /* Foundation.framework in Frameworks */,
@@ -510,6 +515,7 @@
 				F92D9D301F52495500A37BB2 /* Halloween */,
 				F98EDB8D1F518C2D009A518F /* Products */,
 				F98EDB961F518C73009A518F /* Frameworks */,
+				F9E0ED222EF98E89009EABBE /* Recovered References */,
 			);
 			sourceTree = "<group>";
 		};
@@ -553,6 +559,7 @@
 				84AD3881274D6AF800A32A25 /* dsound.cpp */,
 				84AD3882274D6AF800A32A25 /* dsound.h */,
 				84AD3883274D6AF800A32A25 /* libbass.cpp */,
+				AABB001122334455667788AB /* musicplayer.mm */,
 				84AD3887274D6B8E00A32A25 /* net_temp_linux.cpp */,
 				84AD3888274D6B8E00A32A25 /* net_temp_linux.h */,
 				F98EDBE61F518DBA009A518F /* alloween.cpp */,
@@ -763,6 +770,14 @@
 			path = NSXReturnThrowError;
 			sourceTree = "<group>";
 		};
+		F9E0ED222EF98E89009EABBE /* Recovered References */ = {
+			isa = PBXGroup;
+			children = (
+				AABB001122334455667788AD /* AVFoundation.framework */,
+			);
+			name = "Recovered References";
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -874,6 +889,7 @@
 				F92D9E231F52554E00A37BB2 /* matrixUtil.h in Sources */,
 				84AD3885274D6AF900A32A25 /* dsound.cpp in Sources */,
 				84AD3886274D6AF900A32A25 /* libbass.cpp in Sources */,
+				AABB001122334455667788AA /* musicplayer.mm in Sources */,
 				84AD3880274D6A8800A32A25 /* halloween_linux.cpp in Sources */,
 				F92D9E241F52554E00A37BB2 /* modelUtil.h in Sources */,
 				F92D9E251F52554E00A37BB2 /* sourceUtil.h in Sources */,
@@ -1028,7 +1044,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 11;
+				CURRENT_PROJECT_VERSION = 12;
 				DEVELOPMENT_TEAM = 6CZ5X85785;
 				FRAMEWORK_SEARCH_PATHS = "$(PROJECT_DIR)";
 				GCC_C_LANGUAGE_STANDARD = gnu99;
@@ -1061,7 +1077,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 11;
+				CURRENT_PROJECT_VERSION = 12;
 				DEVELOPMENT_TEAM = 6CZ5X85785;
 				FRAMEWORK_SEARCH_PATHS = "$(PROJECT_DIR)";
 				GCC_C_LANGUAGE_STANDARD = gnu99;

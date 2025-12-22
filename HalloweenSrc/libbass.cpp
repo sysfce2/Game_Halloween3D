@@ -4,21 +4,13 @@
 #include <math.h>
 
 #ifdef __APPLE__
-#include <OpenAL/al.h>
-#include <OpenAL/alc.h>
-#include <AudioToolbox/AudioToolbox.h>
-#else
-#include <AL/al.h>
-#include <AL/alc.h>
+#include "musicplayer.h"
+#include "KMiscTools.h"
 #endif
 
 #include <SDL.h>
 
-// OpenAL globals (for music only)
-static ALCdevice* alDevice = NULL;
-static ALCcontext* alContext = NULL;
-static ALuint gMusicSource = 0;
-static ALuint gMusicBuffer = 0;
+// Music volume
 static int gMusicVolume = 100;
 
 // SDL2 Audio for SFX
@@ -74,84 +66,6 @@ static void sdl_audio_callback(void* userdata, Uint8* stream, int len) {
 
     SDL_UnlockMutex(gAudioMutex);
 }
-
-// Load audio file using AudioToolbox (for OpenAL music)
-#ifdef __APPLE__
-static ALuint LoadAudioFileForOpenAL(const char* filename) {
-    CFStringRef cfPath = CFStringCreateWithCString(kCFAllocatorDefault, filename, kCFStringEncodingUTF8);
-    if (!cfPath) return 0;
-
-    CFURLRef fileURL = CFURLCreateWithFileSystemPath(kCFAllocatorDefault, cfPath, kCFURLPOSIXPathStyle, false);
-    CFRelease(cfPath);
-    if (!fileURL) return 0;
-
-    ExtAudioFileRef audioFile;
-    OSStatus status = ExtAudioFileOpenURL(fileURL, &audioFile);
-    CFRelease(fileURL);
-
-    if (status != noErr) {
-        m_ConsPrint("Cannot open audio file: %s (error %d)\n", filename, (int)status);
-        return 0;
-    }
-
-    AudioStreamBasicDescription fileFormat;
-    UInt32 propSize = sizeof(fileFormat);
-    ExtAudioFileGetProperty(audioFile, kExtAudioFileProperty_FileDataFormat, &propSize, &fileFormat);
-
-    AudioStreamBasicDescription outputFormat;
-    memset(&outputFormat, 0, sizeof(outputFormat));
-    outputFormat.mSampleRate = fileFormat.mSampleRate;
-    outputFormat.mFormatID = kAudioFormatLinearPCM;
-    outputFormat.mFormatFlags = kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked;
-    outputFormat.mBitsPerChannel = 16;
-    outputFormat.mChannelsPerFrame = fileFormat.mChannelsPerFrame;
-    outputFormat.mBytesPerFrame = outputFormat.mChannelsPerFrame * 2;
-    outputFormat.mFramesPerPacket = 1;
-    outputFormat.mBytesPerPacket = outputFormat.mBytesPerFrame;
-
-    ExtAudioFileSetProperty(audioFile, kExtAudioFileProperty_ClientDataFormat, sizeof(outputFormat), &outputFormat);
-
-    SInt64 totalFrames;
-    propSize = sizeof(totalFrames);
-    ExtAudioFileGetProperty(audioFile, kExtAudioFileProperty_FileLengthFrames, &propSize, &totalFrames);
-
-    UInt32 dataSize = (UInt32)(totalFrames * outputFormat.mBytesPerFrame);
-    void* data = malloc(dataSize);
-
-    AudioBufferList bufferList;
-    bufferList.mNumberBuffers = 1;
-    bufferList.mBuffers[0].mDataByteSize = dataSize;
-    bufferList.mBuffers[0].mNumberChannels = outputFormat.mChannelsPerFrame;
-    bufferList.mBuffers[0].mData = data;
-
-    UInt32 frameCount = (UInt32)totalFrames;
-    ExtAudioFileRead(audioFile, &frameCount, &bufferList);
-    ExtAudioFileDispose(audioFile);
-
-    ALenum format = (outputFormat.mChannelsPerFrame == 1) ? AL_FORMAT_MONO16 : AL_FORMAT_STEREO16;
-
-    alGetError();
-    ALuint buffer = 0;
-    alGenBuffers(1, &buffer);
-
-    ALenum error = alGetError();
-    if (error != AL_NO_ERROR) {
-        free(data);
-        return 0;
-    }
-
-    alBufferData(buffer, format, data, frameCount * outputFormat.mBytesPerFrame, (ALsizei)outputFormat.mSampleRate);
-    free(data);
-
-    error = alGetError();
-    if (error != AL_NO_ERROR) {
-        alDeleteBuffers(1, &buffer);
-        return 0;
-    }
-
-    return buffer;
-}
-#endif
 
 // Load sound for SDL2 SFX system
 static int LoadSoundForSDL(const char* filename, int soundIndex) {
@@ -239,36 +153,7 @@ hBool lb_Init()
     SDL_PauseAudioDevice(gSdlAudioDevice, 0);
     printf("SDL2 Audio initialized (device %u)\n", gSdlAudioDevice);
 
-    // Initialize OpenAL for music only
-    alDevice = alcOpenDevice(NULL);
-    if (!alDevice) {
-        m_ConsPrint("Failed to open OpenAL device\n");
-        return false;
-    }
-
-    alContext = alcCreateContext(alDevice, NULL);
-    if (!alContext) {
-        alcCloseDevice(alDevice);
-        alDevice = NULL;
-        m_ConsPrint("Failed to create OpenAL context\n");
-        return false;
-    }
-
-    alcMakeContextCurrent(alContext);
-    alGetError();
-
-    // Set listener
-    ALfloat listenerPos[] = {0.0f, 0.0f, 0.0f};
-    ALfloat listenerVel[] = {0.0f, 0.0f, 0.0f};
-    ALfloat listenerOri[] = {0.0f, 0.0f, -1.0f, 0.0f, 1.0f, 0.0f};
-    alListenerfv(AL_POSITION, listenerPos);
-    alListenerfv(AL_VELOCITY, listenerVel);
-    alListenerfv(AL_ORIENTATION, listenerOri);
-
-    // Generate music source
-    alGenSources(1, &gMusicSource);
-
-    m_ConsPrint("OpenAL initialized for music\n");
+    m_ConsPrint("Audio system initialized (AVAudioPlayer for music)\n");
     return true;
 }
 
@@ -285,26 +170,6 @@ void lb_UnInit()
     if (gAudioMutex) {
         SDL_DestroyMutex(gAudioMutex);
         gAudioMutex = NULL;
-    }
-
-    // Cleanup OpenAL
-    if (gMusicSource) {
-        alDeleteSources(1, &gMusicSource);
-        gMusicSource = 0;
-    }
-    if (gMusicBuffer) {
-        alDeleteBuffers(1, &gMusicBuffer);
-        gMusicBuffer = 0;
-    }
-
-    if (alContext) {
-        alcMakeContextCurrent(NULL);
-        alcDestroyContext(alContext);
-        alContext = NULL;
-    }
-    if (alDevice) {
-        alcCloseDevice(alDevice);
-        alDevice = NULL;
     }
 }
 
@@ -443,79 +308,57 @@ void lb_SetSoundVolume(int volume)
     // Sound volume is applied per-sound in lb_PlaySound
 }
 
-// ========== MUSIC (OpenAL) ==========
+// ========== MUSIC (AVAudioPlayer on macOS) ==========
+
+void lb_StopMusic()
+{
+#ifdef __APPLE__
+    mp_StopMusic();
+#endif
+}
 
 hBool lb_LoadMusicStream(char* path)
 {
-    if (!alContext || !gMusicSource)
-        return false;
-
-    // Stop and free previous music
-    alSourceStop(gMusicSource);
-    alSourcei(gMusicSource, AL_BUFFER, 0);
-
-    if (gMusicBuffer) {
-        alDeleteBuffers(1, &gMusicBuffer);
-        gMusicBuffer = 0;
-    }
-
 #ifdef __APPLE__
-    gMusicBuffer = LoadAudioFileForOpenAL(path);
+    // Resolve path using makeFilePath (handles both bundle and standalone)
+    char* fullPath = KMiscTools::makeFilePath(path);
+    printf("[Music] Resolving path: %s -> %s\n", path, fullPath);
+
+    if (mp_LoadMusic(fullPath)) {
+        printf("ds_LoadStreamWAVE %s\n", fullPath);
+        return true;
+    }
+    m_ConsPrint("Failed to load music: %s\n", fullPath);
+    return false;
 #else
-    // Linux: load WAV directly
-    // ... (not implemented for this version)
     return false;
 #endif
-
-    if (!gMusicBuffer) {
-        m_ConsPrint("Failed to load music: %s\n", path);
-        return false;
-    }
-
-    printf("ds_LoadStreamWAVE %s\n", path);
-    return true;
 }
 
 void lb_PlayMusic(int volume)
 {
-    if (!gMusicSource || !gMusicBuffer)
-        return;
-
+#ifdef __APPLE__
     gMusicVolume = volume;
-
-    alSourcei(gMusicSource, AL_BUFFER, gMusicBuffer);
-    alSourcef(gMusicSource, AL_GAIN, volume / 100.0f);
-    alSourcei(gMusicSource, AL_LOOPING, AL_FALSE);
-    alSourcei(gMusicSource, AL_SOURCE_RELATIVE, AL_TRUE);
-    alSource3f(gMusicSource, AL_POSITION, 0.0f, 0.0f, 0.0f);
-
-    alSourcePlay(gMusicSource);
+    mp_PlayMusic(volume / 100.0f);
     printf("Playing music\n");
-}
-
-void lb_StopMusic()
-{
-    if (gMusicSource) {
-        alSourceStop(gMusicSource);
-    }
+#endif
 }
 
 void lb_SetMusicVolume(int volume)
 {
     gMusicVolume = volume;
-    if (gMusicSource) {
-        alSourcef(gMusicSource, AL_GAIN, volume / 100.0f);
-    }
+#ifdef __APPLE__
+    mp_SetVolume(volume / 100.0f);
+#endif
 }
 
 hBool lb_IsMusicPlaying()
 {
-    if (!gMusicSource)
-        return false;
-
-    ALint state;
-    alGetSourcei(gMusicSource, AL_SOURCE_STATE, &state);
-    return (state == AL_PLAYING);
+#ifdef __APPLE__
+    return mp_IsPlaying() ? true : false;
+#else
+    return false;
+#endif
 }
 
 // ========== Additional functions required by dsound.cpp ==========
@@ -531,8 +374,8 @@ hBool lb_PlayMP3(char* name, int volume)
 
 void lb_UpdateMP3()
 {
-    // Check if music finished, could implement looping here if needed
-    // For now, just a stub - music auto-stops when done
+    // AVAudioPlayer handles playback automatically
+    // Nothing to update
 }
 
 void lb_SetChannelVol(int volume)

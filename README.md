@@ -1,3 +1,4 @@
+![Halloween3D](logo.png)
 # Halloween 3D 🎃
 Halloween 3D Shooter OpenSource Game Engine
 
@@ -75,7 +76,3 @@ In alloween.h :
 #define H_WINDOWS
 ```
 open project_vc15/ visual C++ project
-
-
-
-
