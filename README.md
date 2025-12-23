@@ -57,6 +57,14 @@ make
 
 ### *macOS :*
 
+```
+In alloween.h :
+
+//#define H_MAC
+#define H_LINUX
+//#define H_WINDOWS
+```
+
 open project_mac/ xcode project
 
 ### *windows :*
