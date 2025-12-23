@@ -57,9 +57,6 @@ make
 
 ### *macOS :*
 
-```
-Open xcode project in /macos
-```
 open project_mac/ xcode project
 
 ### *windows :*
