@@ -14,7 +14,10 @@
       "Bash(./testaudio)",
       "Bash(xcodebuild:*)",
       "Bash(log show --last 30s --predicate 'processImagePath CONTAINS \"\"\"\"Halloween\"\"\"\"')",
-      "Bash(clang++:*)"
+      "Bash(clang++:*)",
+      "Bash(open:*)",
+      "Bash(log show:*)",
+      "Bash(system_profiler:*)"
     ]
   }
 }

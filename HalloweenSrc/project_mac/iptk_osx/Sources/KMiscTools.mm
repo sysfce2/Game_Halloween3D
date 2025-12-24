@@ -23,6 +23,7 @@
 
 #include "KMiscTools.h"
 #include "Foundation/Foundation.h"
+#include <AppKit/AppKit.h>
 #include <assert.h>
 //#include <CoreServices/CoreServices.h>
 #include <mach/mach.h>
@@ -358,6 +359,15 @@ char * KMiscTools::concatePath(char * path1, char * path2)
 	 
 	 appendPath(resultPath, path2);
 	 
-	 return resultPath;	 
+	 return resultPath;
+}
+
+
+//#################################################################################
+void KMiscTools::getMainScreenSize(int *width, int *height)
+{
+	NSRect screenRect = [[NSScreen mainScreen] frame];
+	*width = (int)screenRect.size.width;
+	*height = (int)screenRect.size.height;
 }
 

@@ -204,18 +204,39 @@ hBool sys_CreateGL(int width, int height, int bits)
 
 	fenetre = new KWindow;
 
+	// Get actual screen size on Mac and use it instead of hardcoded values
+	int screenWidth, screenHeight;
+	KMiscTools::getMainScreenSize(&screenWidth, &screenHeight);
+
+	printf("=== sys_CreateGL MAC ===\n");
+	printf("Requested: %dx%d\n", width, height);
+	printf("Screen size from Mac: %dx%d\n", screenWidth, screenHeight);
+	printf("videomode.value: %d\n", (int)videomode.value);
+	printf("Original ScreenX[%d]=%d, ScreenY[%d]=%d\n",
+		(int)videomode.value, ScreenX[(int)videomode.value],
+		(int)videomode.value, ScreenY[(int)videomode.value]);
+
+	// Override the current videomode with actual screen dimensions
+	// This ensures all rendering uses the correct screen size
+	ScreenX[(int)videomode.value] = screenWidth;
+	ScreenY[(int)videomode.value] = screenHeight;
+
+	printf("Updated ScreenX[%d]=%d, ScreenY[%d]=%d\n",
+		(int)videomode.value, ScreenX[(int)videomode.value],
+		(int)videomode.value, ScreenY[(int)videomode.value]);
+
 	if(fullscreen.value)
 	{
-		res = fenetre->createGameWindow(	(int)ScreenX[(int)videomode.value],
-											(int)ScreenY[(int)videomode.value],
+		res = fenetre->createGameWindow(	screenWidth,
+											screenHeight,
 											(int)(colordepth.value),
 											false,
 											NAME);
 	}
 	else
 	{
-		res = fenetre->createGameWindow(	(int)ScreenX[(int)videomode.value],
-											(int)ScreenY[(int)videomode.value],
+		res = fenetre->createGameWindow(	screenWidth,
+											screenHeight,
 											(int)(colordepth.value),
 											true,
 											NAME);
@@ -232,7 +253,11 @@ hBool sys_CreateGL(int width, int height, int bits)
 
 	// Initialize game controller
 	IN_InitGameController();
-        
+
+	// Note: On macOS with native windows, screen dimensions are set by
+	// OpenGLRenderer::resizeWithWidth:AndHeight: based on actual view size.
+	// This avoids using full display dimensions that would extend under the dock.
+
         SDL_GL_SetAttribute( SDL_GL_DEPTH_SIZE, 24 );
         SDL_GL_SetAttribute( SDL_GL_DOUBLEBUFFER, 1 );
         SDL_GL_SetAttribute( SDL_GL_STENCIL_SIZE, 0 );
@@ -434,8 +459,12 @@ void sys_end()
 {
 	// le gamma de l'ecran par defaut est r�tablit
 	//SetDeviceGammaRamp(hDC,gGammaRamp);
-//	m_cons_SaveConfigToFile();
-	
+
+	// Save config before quitting
+	char path[255];
+	sprintf(path, "%s%s", SYSDIR, CONFIG);
+	cons_SaveConfig(path);
+
 	sys_setGamma(1);
 
 	Gun1LaunchedFaceList = liste_Delete(Gun1LaunchedFaceList);

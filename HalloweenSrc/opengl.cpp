@@ -959,8 +959,46 @@ void gl_ChangeFOV(float fov)
 	else if(fov<40.0f)
 		fov = 40.0f;
 
-	aspect = (float)ScreenX[(int)videomode.value] / (float)ScreenY[(int)videomode.value];
-	glViewport(0, 0, ScreenX[(int)videomode.value], ScreenY[(int)videomode.value]);
+	int screenW = ScreenX[(int)videomode.value];
+	int screenH = ScreenY[(int)videomode.value];
+
+#ifdef __APPLE__
+	// On macOS, get the current viewport that was set by OpenGLRenderer::resizeWithWidth:AndHeight:
+	// This gives us the actual window/view dimensions
+	GLint viewport[4] = {0, 0, 0, 0};
+	glGetIntegerv(GL_VIEWPORT, viewport);
+
+	static int vpLogCount = 0;
+	if (vpLogCount < 5) {
+		printf("__APPLE__ viewport: %d x %d (hardcoded: %dx%d)\n",
+			viewport[2], viewport[3], screenW, screenH);
+		vpLogCount++;
+	}
+
+	// Use viewport dimensions if valid (set by OpenGLRenderer before this call)
+	if (viewport[2] > 0 && viewport[3] > 0) {
+		screenW = viewport[2];
+		screenH = viewport[3];
+		// Update global arrays so other code uses correct dimensions
+		ScreenX[(int)videomode.value] = screenW;
+		ScreenY[(int)videomode.value] = screenH;
+	}
+#endif
+
+	static int logCount = 0;
+	if(logCount < 5) {
+		printf("=== gl_ChangeFOV ===\n");
+		printf("videomode=%d, using: %dx%d\n",
+			(int)videomode.value, screenW, screenH);
+		logCount++;
+	}
+
+	aspect = (float)screenW / (float)screenH;
+#ifndef __APPLE__
+	// On non-macOS, set the viewport here
+	// On macOS, viewport is already set by OpenGLRenderer::resizeWithWidth:AndHeight:
+	glViewport(0, 0, screenW, screenH);
+#endif
 	glMatrixMode(GL_PROJECTION);
 	glLoadIdentity();
 

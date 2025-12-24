@@ -79,7 +79,8 @@ public:
 	static	void appendPath(char * path, char * component) ;
 	static  char *concatePath(char * path1, char * path2) ;
 
-	
+	static  void getMainScreenSize(int *width, int *height);
+
 };
 
 
