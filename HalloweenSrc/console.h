@@ -37,6 +37,8 @@
 #define	PLOOKUD				"plook"
 #define	DRAWFACE			"drawface"
 #define	DRAWTRIS			"drawtris"
+#define	GFXINFO				"gfxinfo"
+#define	GFXSMOKE			"gfxsmoke"
 #define	DRAWONE				"drawone"
 #define	DRAWPORTAL			"drawportal"
 #define	INVERTMOUSE			"invertmouse"

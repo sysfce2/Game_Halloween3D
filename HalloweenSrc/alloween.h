@@ -188,6 +188,7 @@ static int		ScreenY[] = { 720, 900, 1080, 1440, 2160 };
 #include "jpeg.h"
 #include "image.h"
 #include "opengl.h"
+#include "gfx.h"
 #include "mskmodel.h"
 #include "monster.h"
 #include "textdraw.h"
@@ -218,6 +219,7 @@ extern	cvar_t	player_look_ud;
 extern	cvar_t	player_rvel;
 extern	cvar_t	draw_face;
 extern	cvar_t	draw_tris;
+extern	cvar_t	gfx_smoke;
 extern	cvar_t	draw_one;
 extern	cvar_t	draw_portal;
 extern	cvar_t	invert_mouse;

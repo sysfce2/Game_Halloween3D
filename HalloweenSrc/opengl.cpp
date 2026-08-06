@@ -1045,6 +1045,10 @@ void gl_SwapBuffer()
 {
 	if(gIsServer && net_dedicated.value)
 		return;
+
+	// Chemin de rendu moderne (VBO + shaders). Dessine en dernier, par
+	// dessus la scene fixed-function. Voir ROADMAP.md, phase 0.
+	gfx_DrawSmokeTest();
 	/*
 	if(ProgramState != PS_LOGO)
 	{

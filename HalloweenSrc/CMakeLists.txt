@@ -39,6 +39,7 @@ add_executable(halloween
         frustrum.cpp
         game.cpp
         gameover.cpp
+        gfx.cpp
         halloween_linux.cpp
         image.cpp
         input.cpp

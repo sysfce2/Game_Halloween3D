@@ -15,7 +15,7 @@ Document de travail. Cap fixé :
 | Monde | **Abandon du BSP.** Nouveau format de monde évolutif et versionné |
 | Maps existantes | Servent de **point de départ**, converties vers le nouveau format |
 | Réseau | **Serveur persistant**, en **instances**, peu de joueurs par instance au début |
-| Rendu | **OpenGL 3.3 core** (VBO + shaders + texture arrays) — voir justification ci-dessous |
+| Rendu | **VBO + shaders GLSL 1.20 dans le contexte legacy GL 2.1** — voir justification ci-dessous |
 | Ordre | **Blocs d'abord**, réseau ensuite |
 
 ### Justification du choix de rendu
@@ -25,11 +25,26 @@ Le moteur actuel envoie la géométrie sommet par sommet à chaque frame (`glBeg
 ce chemin est deux ordres de grandeur trop lent. Le rendu moderne envoie la géométrie **une fois**
 en mémoire GPU (VBO) et la dessine en un appel, avec un éclairage écrit en shaders.
 
-**OpenGL 3.3 core** est le point d'équilibre : disponible sur Windows, Linux et macOS (Apple
-plafonne à 4.1 et a déprécié OpenGL, mais ça fonctionne), et il donne accès aux **texture arrays**,
-qui évitent les bavures entre textures voisines qu'un atlas provoquerait sur des blocs.
+Le premier réflexe serait de passer en **OpenGL 3.3 core**. C'est une impasse ici : macOS n'offre
+**aucun profil de compatibilité** (uniquement legacy 2.1 ou core 3.2/4.1). Demander un contexte core
+supprimerait `glBegin/glEnd` d'un coup, donc tout le rendu existant — BSP, modèles, UI, console,
+menus. La coexistence serait impossible sur la plateforme de développement principale.
 
-C'est un **nouveau chemin de rendu, pas une retouche** — c'est le coût réel de l'abandon du BSP.
+**Mesure faite sur la machine cible (M4 Max, profil legacy émulé sur Metal) :**
+
+```
+GL_VERSION : 2.1 Metal - 90.5        GLSL : 1.20      MAX_TEXTURE_SIZE : 16384
+VBO oui   VAO oui   FBO oui   NPOT oui   occlusion query oui   texture array oui
+```
+
+Le profil legacy expose **tout ce dont le monde de blocs a besoin, texture arrays comprises**. Or le
+gain de performance vient des VBO, pas du profil : la géométrie part une fois en mémoire GPU au lieu
+d'être réémise sommet par sommet à chaque frame.
+
+→ **On construit le nouveau renderer en VBO + GLSL 1.20 à l'intérieur du contexte legacy.** Migrer
+tout en core maintenant reviendrait à porter le renderer BSP qu'on prévoit justement de supprimer.
+Le passage en core redeviendra pertinent plus tard, quand la surface fixed-function restante se
+limitera à l'UI et aux modèles.
 
 ### Stratégie de coexistence
 
@@ -125,8 +140,10 @@ pour que le réseau se greffe sans réécriture.
 
 ## Ordre de marche
 
-- **Phase 0 — Socle de rendu.** Contexte GL 3.3 core, gestion des shaders, VBO/VAO, texture arrays,
-  en coexistence avec l'ancien chemin.
+- **Phase 0 — Socle de rendu.** ✅ *Fait.* Module `gfx` (`HalloweenSrc/gfx.h`, `gfx.cpp`) :
+  résolution portable des points d'entrée GL, détection des capacités (`gfxinfo` en console),
+  compilation de programmes GLSL, garde d'état pour la coexistence avec le fixed-function, et un
+  test de fumée VBO + shader + texture array piloté par la cvar `gfxsmoke`.
 - **Phase 1 — Monde de blocs.** Format `.hworld`, chunks, meshing, collision DDA, raycast,
   poser/retirer, palette data-driven, sauvegarde incrémentale, journal.
 - **Phase 2 — Éditeur in-game.** Palette, outils de zone, undo/redo, vol créatif, props.
