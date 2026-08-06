@@ -465,6 +465,8 @@ static void blk_BuildChunkMesh(blkchunk_t *chunk)
 	int			lx, ly, lz;
 	int			pass;
 	byte			present[BLK_MAX_TYPES];
+	byte			neighbour[3][3][3];
+	int			ao[4];
 	int			face, corner;
 	float			s = blocksize.value;
 	float			ts = blocktexsize.value;
@@ -515,6 +517,18 @@ static void blk_BuildChunkMesh(blkchunk_t *chunk)
 		by = chunk->cy * BLK_CHUNK_DIM + ly;
 		bz = chunk->cz * BLK_CHUNK_DIM + lz;
 
+		// Voisinage complet lu une seule fois par bloc. Le relire par
+		// face couterait six fois plus cher pour rien.
+		{
+			int	ox, oy, oz;
+
+			for(ox = -1; ox <= 1; ox++)
+			for(oy = -1; oy <= 1; oy++)
+			for(oz = -1; oz <= 1; oz++)
+				neighbour[ox + 1][oy + 1][oz + 1] =
+					(blk_Get(bx + ox, by + oy, bz + oz) != BLK_AIR) ? 1 : 0;
+		}
+
 		for(face = 0; face < 6; face++)
 		{
 			float	shade;
@@ -530,16 +544,78 @@ static void blk_BuildChunkMesh(blkchunk_t *chunk)
 
 			shade *= blk_Jitter(bx, by, bz);
 
+			// Occlusion ambiante : chaque coin s'assombrit selon les
+			// blocs qui l'entourent. C'est ce qui creuse les angles
+			// et donne du relief a une paroi unie.
+			{
+				int	axis0 = -1, axis1 = -1, ax;
+				int	dir[3];
+
+				dir[0] = blk_face_dir[face][0];
+				dir[1] = blk_face_dir[face][1];
+				dir[2] = blk_face_dir[face][2];
+
+				for(ax = 0; ax < 3; ax++)
+				{
+					if(dir[ax] != 0)
+						continue;
+
+					if(axis0 < 0)	axis0 = ax;
+					else		axis1 = ax;
+				}
+
+				for(t = 0; t < 4; t++)
+				{
+					int	off[3];
+					int	s0[3], s1[3], sc[3];
+					int	a, side0, side1, diag;
+					int	co[3];
+
+					co[0] = blk_face_corner[face][t][0];
+					co[1] = blk_face_corner[face][t][1];
+					co[2] = blk_face_corner[face][t][2];
+
+					for(a = 0; a < 3; a++)
+						off[a] = dir[a];
+
+					for(a = 0; a < 3; a++)
+					{
+						s0[a] = off[a];
+						s1[a] = off[a];
+						sc[a] = off[a];
+					}
+
+					s0[axis0] += (co[axis0] ? 1 : -1);
+					s1[axis1] += (co[axis1] ? 1 : -1);
+					sc[axis0] += (co[axis0] ? 1 : -1);
+					sc[axis1] += (co[axis1] ? 1 : -1);
+
+					side0 = neighbour[s0[0] + 1][s0[1] + 1][s0[2] + 1];
+					side1 = neighbour[s1[0] + 1][s1[1] + 1][s1[2] + 1];
+					diag = neighbour[sc[0] + 1][sc[1] + 1][sc[2] + 1];
+
+					// Deux cotes pleins : le coin est enferme, pas
+					// besoin de regarder la diagonale.
+					if(side0 && side1)
+						ao[t] = 0;
+					else
+						ao[t] = 3 - (side0 + side1 + diag);
+				}
+			}
+
 			for(t = 0; t < 6; t++)
 			{
+				float	occ;
+
 				corner = tri[t];
+				occ = 0.55f + 0.15f * (float)ao[corner];
 
 				verts[count].x = (float)(bx + blk_face_corner[face][corner][0]) * s;
 				verts[count].y = (float)(by + blk_face_corner[face][corner][1]) * s;
 				verts[count].z = (float)(bz + blk_face_corner[face][corner][2]) * s;
-				verts[count].r = blk_tint[type].r * shade;
-				verts[count].g = blk_tint[type].g * shade;
-				verts[count].b = blk_tint[type].b * shade;
+				verts[count].r = blk_tint[type].r * shade * occ;
+				verts[count].g = blk_tint[type].g * shade * occ;
+				verts[count].b = blk_tint[type].b * shade * occ;
 				verts[count].u = blk_corner_uv[corner][0];
 				verts[count].v = blk_corner_uv[corner][1];
 
@@ -1994,6 +2070,39 @@ void blk_ProcessInput()
 	// tourner meme sans blocs poses.
 	blk_CheckFall();
 
+	// Lave sous les pieds : elle brule. En mode cubise la lave est un
+	// bloc, elle ne passe donc plus par la collision de faces BSP qui
+	// infligeait les degats a l'origine.
+	if(blk_ready && ProgramState == PS_GAME)
+	{
+		static float	burn_delay = 0.0f;
+		int		fx, fy, fz;
+		int		d;
+
+		burn_delay -= gFrameTime_msec;
+
+		blk_WorldToBlock(gCamera.Pos, &fx, &fy, &fz);
+
+		for(d = 0; d <= 5; d++)
+		{
+			pEntity	PlayerEnt;
+
+			if(blk_Get(fx, fy - d, fz) != BLK_LAVA)
+				continue;
+
+			if(burn_delay > 0.0f)
+				break;
+
+			burn_delay = 400.0f;
+
+			PlayerEnt = o_FindEntity(PERSO);
+			if(PlayerEnt)
+				PlayerHurt(PlayerEnt, 8);
+
+			break;
+		}
+	}
+
 	// Bloc de sortie sous les pieds : on change de map. Le chargement
 	// est differe a la fin de la fonction, pour ne pas liberer la map
 	// au milieu du traitement des entrees.
@@ -2529,7 +2638,7 @@ static void blk_DrawMenuText()
 		text_Disp(30, (char *)blk_menu_label[i], 0, y, c, c, c, true);
 	}
 
-	text_Disp(16, (char *)"haut / bas puis entree - START ou M pour fermer",
+	text_Disp(16, (char *)"I ou K pour choisir - E ou espace pour valider - M ferme",
 		0, 100, 140, 140, 140, true);
 }
 
@@ -2550,17 +2659,33 @@ static hBool blk_MenuInput()
 #ifdef H_LINUX
 	{
 		extern hBool	gControllerButtons[];
+		extern int	gControllerAxes[];
+
+		int	stick = gControllerAxes[SDL_CONTROLLER_AXIS_LEFTY];
 
 		open_down = IN_IsPressed(SDL_SCANCODE_M) ||
 			gControllerButtons[SDL_CONTROLLER_BUTTON_START];
 
+		// Plusieurs bindings volontairement : les touches speciales ne
+		// sont pas toutes suivies par le moteur, alors que les lettres
+		// le sont. Le stick gauche sert aussi, c'est le plus naturel a
+		// la manette.
 		up_down = IN_IsPressed(SDL_SCANCODE_UP) ||
-			gControllerButtons[SDL_CONTROLLER_BUTTON_DPAD_UP];
+			IN_IsPressed(SDL_SCANCODE_I) ||
+			IN_IsPressed(SDL_SCANCODE_KP_8) ||
+			gControllerButtons[SDL_CONTROLLER_BUTTON_DPAD_UP] ||
+			(stick < -16000);
 
 		down_down = IN_IsPressed(SDL_SCANCODE_DOWN) ||
-			gControllerButtons[SDL_CONTROLLER_BUTTON_DPAD_DOWN];
+			IN_IsPressed(SDL_SCANCODE_K) ||
+			IN_IsPressed(SDL_SCANCODE_KP_2) ||
+			gControllerButtons[SDL_CONTROLLER_BUTTON_DPAD_DOWN] ||
+			(stick > 16000);
 
 		ok_down = IN_IsPressed(SDL_SCANCODE_RETURN) ||
+			IN_IsPressed(SDL_SCANCODE_KP_ENTER) ||
+			IN_IsPressed(SDL_SCANCODE_SPACE) ||
+			IN_IsPressed(SDL_SCANCODE_E) ||
 			gControllerButtons[SDL_CONTROLLER_BUTTON_A];
 	}
 #endif
@@ -2636,6 +2761,17 @@ static hBool blk_SolidAt(vect_t pos, vect_t radius)
 	y1 = (int)floor((pos.Y + radius.Y) / s);
 	z0 = (int)floor((pos.Z - radius.Z) / s);
 	z1 = (int)floor((pos.Z + radius.Z) / s);
+
+	// Garde-fou : une entite au rayon aberrant ou a la position non
+	// numerique produirait ici une boucle de plusieurs milliards
+	// d'iterations — le jeu semblerait planter. Aucun gabarit legitime
+	// ne depasse quelques blocs.
+	if(x1 - x0 > 8)	x1 = x0 + 8;
+	if(y1 - y0 > 8)	y1 = y0 + 8;
+	if(z1 - z0 > 8)	z1 = z0 + 8;
+
+	if(x1 < x0 || y1 < y0 || z1 < z0)
+		return false;
 
 	for(z = z0; z <= z1; z++)
 	for(y = y0; y <= y1; y++)
