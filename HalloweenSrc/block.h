@@ -40,16 +40,23 @@ enum
 	BLK_SORTIE,		// marche dessus : passe a la map suivante
 	BLK_LAVA,		// rendu par le shader anime
 
-	// Pentes : un type par orientation. Le bloc monte vers la direction
-	// nommee. Une grille ne sait representer que des cubes ; sans elles
-	// une rampe d'origine devient un escalier.
-	BLK_PENTE_X_PLUS,
-	BLK_PENTE_X_MOINS,
-	BLK_PENTE_Z_PLUS,
-	BLK_PENTE_Z_MOINS,
-
 	BLK_TYPE_COUNT
 };
+
+// Formes. Une cellule pleine porte une matiere ET une forme : c'est ce
+// qui evite d'enumerer tous les couples. Ajouter une forme ne duplique
+// plus la palette des matieres, et inversement.
+enum
+{
+	BLK_FORME_CUBE = 0,
+	BLK_FORME_PENTE_X_PLUS,		// monte vers X+
+	BLK_FORME_PENTE_X_MOINS,
+	BLK_FORME_PENTE_Z_PLUS,
+	BLK_FORME_PENTE_Z_MOINS,
+
+	BLK_FORME_COUNT
+};
+
 
 // Au dela des types integres, la cubisation cree un type par texture
 // rencontree dans la map d'origine, pour que les niveaux restent
@@ -60,7 +67,8 @@ enum
 typedef struct tag_blkchunk
 {
 	int		cx, cy, cz;		// coordonnees du chunk (en chunks)
-	byte		blocks[BLK_CHUNK_BLOCKS];
+	byte		blocks[BLK_CHUNK_BLOCKS];	// matiere, 0 = vide
+	byte		shape[BLK_CHUNK_BLOCKS];	// forme, 0 = cube
 	GLuint		vbo;
 	int		vertex_count;
 	// Les faces sont regroupees par type dans le VBO : un bind de
@@ -85,6 +93,10 @@ void	blk_Shutdown();
 // Lecture / ecriture en coordonnees de blocs (pas en unites monde).
 byte	blk_Get(int x, int y, int z);
 void	blk_Set(int x, int y, int z, byte type);
+
+// Forme d'une cellule, et pose matiere + forme en une fois.
+byte	blk_GetShape(int x, int y, int z);
+void	blk_SetShaped(int x, int y, int z, byte type, byte shape);
 
 // Edition joueur : pose le bloc ET l'inscrit au journal. C'est la seule
 // porte d'entree a utiliser pour une modification volontaire du monde ;

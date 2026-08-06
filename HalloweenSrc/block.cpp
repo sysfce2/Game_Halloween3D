@@ -60,6 +60,7 @@ static hBool		blk_auto_done = false;
 static float		blk_last_size = 0.0f;
 static float		blk_last_texsize = 0.0f;
 static hBool		blk_journal_replayed = false;
+static byte		blk_pending_shape = BLK_FORME_CUBE;
 static char		blk_loaded_map[256] = { 0 };
 static int		blk_pending_map = -1;
 
@@ -88,8 +89,7 @@ typedef struct tag_blktype
 
 static const char	*blk_type_name[BLK_TYPE_COUNT] =
 {
-	"air", "pierre", "terre", "bois", "citrouille", "SORTIE (map suivante)", "lave",
-	"pente X+", "pente X-", "pente Z+", "pente Z-"
+	"air", "pierre", "terre", "bois", "citrouille", "SORTIE (map suivante)", "lave"
 };
 
 // Type pose par la touche de construction.
@@ -104,11 +104,7 @@ static const blktype_t	blk_palette[BLK_TYPE_COUNT] =
 	{ 1.00f, 0.95f, 0.85f },	// BLK_BOIS
 	{ 1.00f, 0.55f, 0.15f },	// BLK_CITROUILLE
 	{ 0.35f, 1.00f, 0.55f },	// BLK_SORTIE, vert franc pour la reperer
-	{ 1.00f, 1.00f, 1.00f },	// BLK_LAVA, teinte donnee par le shader
-	{ 1.00f, 1.00f, 1.00f },	// pentes : teinte neutre, texture de la map
-	{ 1.00f, 1.00f, 1.00f },
-	{ 1.00f, 1.00f, 1.00f },
-	{ 1.00f, 1.00f, 1.00f }
+	{ 1.00f, 1.00f, 1.00f }		// BLK_LAVA, teinte donnee par le shader
 };
 
 // Textures du jeu reutilisees par type. im_Load renvoie un index de la
@@ -121,11 +117,7 @@ static const char	*blk_tex_name[BLK_TYPE_COUNT] =
 	"Oldwood.tga",		// BLK_BOIS
 	"Oldwood.tga",		// BLK_CITROUILLE, teinte en orange
 	"murfinal.tga",		// BLK_SORTIE
-	NULL,			// BLK_LAVA, texture prise sur la map
-	"murfinal.tga",		// pentes
-	"murfinal.tga",
-	"murfinal.tga",
-	"murfinal.tga"
+	NULL			// BLK_LAVA, texture prise sur la map
 };
 
 // Table dynamique : un type par texture. Les premiers slots sont les
@@ -334,6 +326,26 @@ byte blk_Get(int x, int y, int z)
 }
 
 
+byte blk_GetShape(int x, int y, int z)
+{
+	blkchunk_t	*chunk;
+	int		lx, ly, lz;
+
+	chunk = blk_FindChunk(blk_FloorDiv(x, BLK_CHUNK_DIM),
+			      blk_FloorDiv(y, BLK_CHUNK_DIM),
+			      blk_FloorDiv(z, BLK_CHUNK_DIM));
+
+	if(chunk == NULL)
+		return BLK_FORME_CUBE;
+
+	lx = blk_Mod(x, BLK_CHUNK_DIM);
+	ly = blk_Mod(y, BLK_CHUNK_DIM);
+	lz = blk_Mod(z, BLK_CHUNK_DIM);
+
+	return chunk->shape[(lz * BLK_CHUNK_DIM + ly) * BLK_CHUNK_DIM + lx];
+}
+
+
 void blk_Set(int x, int y, int z, byte type)
 {
 	blkchunk_t	*chunk;
@@ -362,6 +374,8 @@ void blk_Set(int x, int y, int z, byte type)
 	lz = blk_Mod(z, BLK_CHUNK_DIM);
 
 	chunk->blocks[(lz * BLK_CHUNK_DIM + ly) * BLK_CHUNK_DIM + lx] = type;
+	chunk->shape[(lz * BLK_CHUNK_DIM + ly) * BLK_CHUNK_DIM + lx] = blk_pending_shape;
+	blk_pending_shape = BLK_FORME_CUBE;
 	chunk->dirty = true;
 
 	// Un bloc de bord change les faces visibles du chunk voisin.
@@ -382,6 +396,17 @@ void blk_Set(int x, int y, int z, byte type)
 		if(neighbour)
 			neighbour->dirty = true;
 	}
+}
+
+
+// Pose matiere et forme. blk_Set reste le chemin simple, qui pose un
+// cube ; on passe par une variable intermediaire plutot que de dupliquer
+// toute la logique de creation de chunk.
+void blk_SetShaped(int x, int y, int z, byte type, byte shape)
+{
+	blk_pending_shape = shape;
+	blk_Set(x, y, z, type);
+	blk_pending_shape = BLK_FORME_CUBE;
 }
 
 
@@ -516,7 +541,9 @@ static void blk_BuildChunkMesh(blkchunk_t *chunk)
 	for(ly = 0; ly < BLK_CHUNK_DIM; ly++)
 	for(lx = 0; lx < BLK_CHUNK_DIM; lx++)
 	{
-		byte	type = chunk->blocks[(lz * BLK_CHUNK_DIM + ly) * BLK_CHUNK_DIM + lx];
+		int	cell = (lz * BLK_CHUNK_DIM + ly) * BLK_CHUNK_DIM + lx;
+		byte	type = chunk->blocks[cell];
+		byte	shape = chunk->shape[cell];
 		int	bx, by, bz;
 
 		if(type != (byte)pass)
@@ -541,7 +568,7 @@ static void blk_BuildChunkMesh(blkchunk_t *chunk)
 		// Biseau : le bloc n'est plus un cube, son maillage est ecrit a
 		// part. La hauteur de chaque coin superieur vaut 0 du cote bas
 		// de la pente et 1 du cote haut.
-		if(type >= BLK_PENTE_X_PLUS && type <= BLK_PENTE_Z_MOINS)
+		if(shape != BLK_FORME_CUBE && shape < BLK_FORME_COUNT)
 		{
 			static const float	slope_h[4][4] =
 			{
@@ -557,7 +584,7 @@ static void blk_BuildChunkMesh(blkchunk_t *chunk)
 				{ 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 }
 			};
 
-			const float	*h = slope_h[type - BLK_PENTE_X_PLUS];
+			const float	*h = slope_h[shape - BLK_FORME_PENTE_X_PLUS];
 			float		jit = blk_Jitter(bx, by, bz);
 			int		quad[6] = { 0, 1, 2, 0, 2, 3 };
 			int		k;
@@ -2414,7 +2441,7 @@ void blk_ProcessInput()
 //	evenement, pas un etat. Voir ROADMAP.md.
 //======================================================================
 
-#define BLK_JOURNAL_MAGIC	"# halloween world journal v1"
+#define BLK_JOURNAL_MAGIC	"# halloween world journal v2"
 
 static FILE	*blk_journal = NULL;
 static char	blk_journal_map[256] = { 0 };
@@ -2522,7 +2549,8 @@ void blk_Edit(int x, int y, int z, byte type)
 
 	// Ecriture immediate : un journal append-only n'a d'interet que
 	// s'il survit a une fermeture brutale.
-	fprintf(blk_journal, "%d %d %d %d\n", x, y, z, (int)type);
+	fprintf(blk_journal, "%d %d %d %d %d\n", x, y, z, (int)type,
+		(int)blk_GetShape(x, y, z));
 	fflush(blk_journal);
 }
 
@@ -2543,17 +2571,29 @@ void blk_JournalReplay()
 	while(fgets(line, sizeof(line), file))
 	{
 		int	x, y, z, type;
+		int	shape = BLK_FORME_CUBE;
+		int	champs;
 
 		if(line[0] == '#' || line[0] == '\n')
 			continue;
 
-		if(sscanf(line, "%d %d %d %d", &x, &y, &z, &type) != 4)
+		// v2 porte la forme en cinquieme champ ; les journaux v1 n'en
+		// ont que quatre et restent lisibles, forme = cube.
+		champs = sscanf(line, "%d %d %d %d %d", &x, &y, &z, &type, &shape);
+
+		if(champs < 4)
 			continue;
 
-		if(type < 0 || type >= BLK_TYPE_COUNT)
+		if(champs < 5)
+			shape = BLK_FORME_CUBE;
+
+		if(type < 0 || type >= BLK_MAX_TYPES)
 			continue;
 
-		blk_Set(x, y, z, (byte)type);
+		if(shape < 0 || shape >= BLK_FORME_COUNT)
+			shape = BLK_FORME_CUBE;
+
+		blk_SetShaped(x, y, z, (byte)type, (byte)shape);
 		applied++;
 	}
 
@@ -3288,9 +3328,10 @@ static void blk_PaintFromFaces(float s)
 				type = blk_TypeForTexture(face->TextureID);
 			}
 
-			// Face inclinee vers le haut : c'est une rampe. On note
-			// son orientation pour poser un biseau plutot qu'un cube.
-			slope_type = 0;
+			// Face inclinee vers le haut : c'est une rampe. La forme
+			// est deduite de la normale, la matiere de la texture —
+			// les deux sont independantes.
+			slope_type = BLK_FORME_CUBE;
 			{
 				float	ny = face->Plan.VecteurNormal.Y;
 				float	nx = face->Plan.VecteurNormal.X;
@@ -3300,9 +3341,9 @@ static void blk_PaintFromFaces(float s)
 				if(ny > 0.12f && ny < 0.96f)
 				{
 					if((float)fabs(nx) >= (float)fabs(nz))
-						slope_type = (nx < 0.0f) ? BLK_PENTE_X_PLUS : BLK_PENTE_X_MOINS;
+						slope_type = (nx < 0.0f) ? BLK_FORME_PENTE_X_PLUS : BLK_FORME_PENTE_X_MOINS;
 					else
-						slope_type = (nz < 0.0f) ? BLK_PENTE_Z_PLUS : BLK_PENTE_Z_MOINS;
+						slope_type = (nz < 0.0f) ? BLK_FORME_PENTE_Z_PLUS : BLK_FORME_PENTE_Z_MOINS;
 				}
 			}
 
@@ -3375,18 +3416,14 @@ static void blk_PaintFromFaces(float s)
 							// Une pente ne s'applique qu'au bloc de
 							// surface : si le bloc au dessus est plein,
 							// on est dans la masse, un cube convient.
-							if(slope_type && blk_Get(bx, by + 1, bz) == BLK_AIR)
+							if(slope_type != BLK_FORME_CUBE &&
+							   blk_Get(bx, by + 1, bz) == BLK_AIR)
 							{
-								blk_Set(bx, by, bz, (byte)slope_type);
+								blk_SetShaped(bx, by, bz, (byte)type, (byte)slope_type);
 								slopes++;
-
-								if(blk_tex[slope_type] == 0)
-									blk_tex[slope_type] = face->TextureID;
 							}
-							else
+							else if(blk_GetShape(bx, by, bz) == BLK_FORME_CUBE)
 							{
-								byte	deja = blk_Get(bx, by, bz);
-
 								// Ne pas ecraser un biseau deja pose :
 								// une meme cellule est touchee par
 								// plusieurs faces d'origine, et les
@@ -3394,8 +3431,7 @@ static void blk_PaintFromFaces(float s)
 								// apres la rampe. Sans cette garde, le
 								// cube reprenait systematiquement le
 								// dessus et aucune pente ne survivait.
-								if(deja < BLK_PENTE_X_PLUS || deja > BLK_PENTE_Z_MOINS)
-									blk_Set(bx, by, bz, (byte)type);
+								blk_Set(bx, by, bz, (byte)type);
 							}
 
 							painted++;
