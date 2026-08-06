@@ -51,6 +51,7 @@
 #define	BLOCKTEXSIZE			"blocktexsize"
 #define	EDITMODE			"editmode"
 #define	BLOCKRELIEF			"blockrelief"
+#define	BLOCKTOON			"blocktoon"
 #define	STARTMAP			"startmap"
 #define	DRAWONE				"drawone"
 #define	DRAWPORTAL			"drawportal"

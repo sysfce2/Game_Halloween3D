@@ -81,6 +81,7 @@ typedef struct tag_blkchunk
 	int		cx, cy, cz;		// coordonnees du chunk (en chunks)
 	byte		blocks[BLK_CHUNK_BLOCKS];	// matiere, 0 = vide
 	byte		shape[BLK_CHUNK_BLOCKS];	// forme, 0 = cube
+	byte		glow[BLK_CHUNK_BLOCKS];		// lueur recue de la lave
 	GLuint		vbo;
 	int		vertex_count;
 	// Les faces sont regroupees par type dans le VBO : un bind de
@@ -109,6 +110,9 @@ void	blk_Set(int x, int y, int z, byte type);
 // Forme d'une cellule, et pose matiere + forme en une fois.
 byte	blk_GetShape(int x, int y, int z);
 void	blk_SetShaped(int x, int y, int z, byte type, byte shape);
+
+// Propage la lueur des blocs de lave sur leur voisinage.
+void	blk_ComputeLavaGlow();
 
 // Edition joueur : pose le bloc ET l'inscrit au journal. C'est la seule
 // porte d'entree a utiliser pour une modification volontaire du monde ;

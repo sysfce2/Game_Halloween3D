@@ -54,6 +54,10 @@ cvar_t		editmode = { EDITMODE, "1", 1.0f, NULL };
 // juger — blockrelief 0.02 pour l'essayer.
 cvar_t		blockrelief = { BLOCKRELIEF, "0", 0.0f, NULL };
 
+// Force du parti pris graphique : quantification de l'eclairage, liisere
+// d'aretes, lumiere de contour et saturation. 0 = rendu lisse.
+cvar_t		blocktoon = { BLOCKTOON, "1", 1.0f, NULL };
+
 
 static blkchunk_t	*blk_chunks = NULL;
 static int		blk_chunk_count = 0;
@@ -173,12 +177,14 @@ static const char *blk_vs =
 	"attribute vec2 a_uv;\n"
 	"attribute vec2 a_wuv;\n"
 	"attribute vec3 a_normal;\n"
+	"attribute float a_glow;\n"
 	"uniform mat4 u_mvp;\n"
 	"varying vec3 v_col;\n"
 	"varying vec2 v_uv;\n"
 	"varying vec2 v_wuv;\n"
 	"varying vec3 v_normal;\n"
 	"varying vec3 v_world;\n"
+	"varying float v_glow;\n"
 	"void main()\n"
 	"{\n"
 	"	v_col = a_col;\n"
@@ -186,6 +192,7 @@ static const char *blk_vs =
 	"	v_wuv = a_wuv;\n"
 	"	v_normal = a_normal;\n"
 	"	v_world = a_pos;\n"
+	"	v_glow = a_glow;\n"
 	"	gl_Position = u_mvp * vec4(a_pos, 1.0);\n"
 	"}\n";
 
@@ -196,11 +203,13 @@ static const char *blk_fs =
 	"uniform float u_time;\n"
 	"uniform float u_texel;\n"
 	"uniform float u_relief;\n"
+	"uniform float u_toon;\n"
 	"varying vec3 v_col;\n"
 	"varying vec2 v_uv;\n"
 	"varying vec2 v_wuv;\n"
 	"varying vec3 v_normal;\n"
 	"varying vec3 v_world;\n"
+	"varying float v_glow;\n"
 	"\n"
 	"float hauteur(vec2 uv)\n"
 	"{\n"
@@ -211,6 +220,7 @@ static const char *blk_fs =
 	"void main()\n"
 	"{\n"
 	"	vec3 n = normalize(v_normal);\n"
+	"	vec3 ng = n;\n"
 	"	vec3 up = (abs(n.y) > 0.9) ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);\n"
 	"	vec3 tx = normalize(cross(up, n));\n"
 	"	vec3 ty = cross(n, tx);\n"
@@ -262,6 +272,20 @@ static const char *blk_fs =
 	"	float atten = 1.0 / (1.0 + dist * dist * 0.0000012);\n"
 	"	float diff = max(dot(n, ldir), 0.0);\n"
 	"\n"
+	"	// Quantification de l'eclairage : c'est elle qui fait le style.\n"
+	"	// Un fondu etroit sur chaque marche evite l'escalier d'aliasing\n"
+	"	// sans rendre le degrade continu.\n"
+	"	{\n"
+	"		float bandes = 4.0;\n"
+	"		float e = diff * bandes;\n"
+	"		float b = floor(e);\n"
+	"		diff = (b + smoothstep(0.0, 0.35, fract(e))) / bandes;\n"
+	"\n"
+	"		float ea = atten * bandes;\n"
+	"		float ba = floor(ea);\n"
+	"		atten = mix(atten, (ba + smoothstep(0.0, 0.35, fract(ea))) / bandes, u_toon);\n"
+	"	}\n"
+	"\n"
 	"	// Speculaire : la pierre accroche la lumiere en biais, c'est ce\n"
 	"	// qui la fait paraitre mineralisee plutot que peinte.\n"
 	"	vec3 hvec = normalize(ldir + vdir);\n"
@@ -277,8 +301,31 @@ static const char *blk_fs =
 	"	float edge = min(d.x, d.y);\n"
 	"	float k = smoothstep(0.0, 0.04, edge);\n"
 	"\n"
-	"	vec3 c = t * v_col * (ambient + torch) * mix(0.80, 1.0, k);\n"
+	"	// Lumiere de contour : un liisere froid sur les bords vus de\n"
+	"	// biais, qui detache les volumes du fond.\n"
+	"	// Sur la normale geometrique, pas la perturbee : celle ci devie\n"
+	"	// partout et le contour s'allumerait sur toute la surface.\n"
+	"	float rim = pow(1.0 - max(dot(ng, vdir), 0.0), 4.0);\n"
+	"\n"
+	"	vec3 c = t * v_col * (ambient + torch) * mix(0.80 - 0.18 * u_toon, 1.0, k);\n"
 	"	c += vec3(1.0, 0.85, 0.65) * spec * atten * flicker;\n"
+	"	c += vec3(0.30, 0.38, 0.58) * rim * u_toon * 0.14;\n"
+	"\n"
+	"	// Rougeoiement de la lave sur les parois voisines. La valeur\n"
+	"	// vient de la grille, preparee a la cubisation : le fragment\n"
+	"	// n'a pas a chercher ou sont les sources.\n"
+	"	{\n"
+	"		float braise = v_glow * v_glow;\n"
+	"		float onde = 0.80 + 0.20 * sin(u_time * 2.3 + v_world.x * 0.03 + v_world.z * 0.02);\n"
+	"		c += vec3(1.00, 0.30, 0.07) * braise * onde * 0.85;\n"
+	"	}\n"
+	"\n"
+	"	// Saturation legerement poussee : le style tient autant a la\n"
+	"	// couleur qu'a la quantification.\n"
+	"	{\n"
+	"		float gris = dot(c, vec3(0.299, 0.587, 0.114));\n"
+	"		c = mix(vec3(gris), c, 1.0 + 0.22 * u_toon);\n"
+	"	}\n"
 	"\n"
 	"	gl_FragColor = vec4(c, 1.0);\n"
 	"}\n";
@@ -529,6 +576,7 @@ typedef struct tag_blkvertex
 	float	u, v;	// 0..1 sur la face : sert au lisere d'aretes
 	float	wu, wv;	// projection monde : sert a l'echantillonnage texture
 	float	nx, ny, nz;	// normale : eclairage et relief
+	float	glow;		// lueur recue de la lave
 
 } blkvertex_t;
 
@@ -636,6 +684,7 @@ static void blk_BuildChunkMesh(blkchunk_t *chunk)
 		int	cell = (lz * BLK_CHUNK_DIM + ly) * BLK_CHUNK_DIM + lx;
 		byte	type = chunk->blocks[cell];
 		byte	shape = chunk->shape[cell];
+		float	lueur = (float)chunk->glow[cell] / 255.0f;
 		int	bx, by, bz;
 
 		if(type != (byte)pass)
@@ -709,6 +758,7 @@ static void blk_BuildChunkMesh(blkchunk_t *chunk)
 				verts[count].nx = -(h[1] - h[0]);
 				verts[count].ny = 1.0f;
 				verts[count].nz = -(h[3] - h[0]);
+				verts[count].glow = lueur;
 				count++;
 			}
 
@@ -747,6 +797,7 @@ static void blk_BuildChunkMesh(blkchunk_t *chunk)
 					verts[count].ny = 0.0f;
 					verts[count].nz = (float)(slope_xz[c0][1] == slope_xz[c1][1] ?
 						(slope_xz[c0][1] ? 1 : -1) : 0);
+					verts[count].glow = lueur;
 					count++;
 				}
 			}
@@ -774,6 +825,7 @@ static void blk_BuildChunkMesh(blkchunk_t *chunk)
 					verts[count].nx = 0.0f;
 					verts[count].ny = -1.0f;
 					verts[count].nz = 0.0f;
+					verts[count].glow = lueur;
 					count++;
 				}
 			}
@@ -914,6 +966,101 @@ static void blk_BuildChunkMesh(blkchunk_t *chunk)
 }
 
 
+
+//======================================================================
+//	Lueur de la lave
+//
+//	La lave doit teinter les parois qui la bordent. Plutot que de le
+//	chercher par fragment — il faudrait connaitre toutes les sources —
+//	on prepare une valeur par bloc a la cubisation : chaque cellule de
+//	lave arrose son voisinage, et le mailleur la transmet au shader.
+//======================================================================
+
+#define BLK_GLOW_RAYON	3
+
+static void blk_GlowSplat(int x, int y, int z, byte valeur)
+{
+	blkchunk_t	*chunk;
+	int		lx, ly, lz, idx;
+
+	chunk = blk_FindChunk(blk_FloorDiv(x, BLK_CHUNK_DIM),
+			      blk_FloorDiv(y, BLK_CHUNK_DIM),
+			      blk_FloorDiv(z, BLK_CHUNK_DIM));
+
+	if(chunk == NULL)
+		return;
+
+	lx = blk_Mod(x, BLK_CHUNK_DIM);
+	ly = blk_Mod(y, BLK_CHUNK_DIM);
+	lz = blk_Mod(z, BLK_CHUNK_DIM);
+	idx = (lz * BLK_CHUNK_DIM + ly) * BLK_CHUNK_DIM + lx;
+
+	if(chunk->glow[idx] < valeur)
+	{
+		chunk->glow[idx] = valeur;
+		chunk->dirty = true;
+	}
+}
+
+
+void blk_ComputeLavaGlow()
+{
+	int	i;
+	int	sources = 0;
+
+	if(blk_chunks == NULL)
+		return;
+
+	for(i = 0; i < blk_chunk_count; i++)
+		memset(blk_chunks[i].glow, 0, sizeof(blk_chunks[i].glow));
+
+	for(i = 0; i < blk_chunk_count; i++)
+	{
+		blkchunk_t	*chunk = &blk_chunks[i];
+		int		lx, ly, lz;
+
+		for(lz = 0; lz < BLK_CHUNK_DIM; lz++)
+		for(ly = 0; ly < BLK_CHUNK_DIM; ly++)
+		for(lx = 0; lx < BLK_CHUNK_DIM; lx++)
+		{
+			int	bx, by, bz;
+			int	ox, oy, oz;
+
+			if(chunk->blocks[(lz * BLK_CHUNK_DIM + ly) * BLK_CHUNK_DIM + lx] != BLK_LAVA)
+				continue;
+
+			sources++;
+
+			bx = chunk->cx * BLK_CHUNK_DIM + lx;
+			by = chunk->cy * BLK_CHUNK_DIM + ly;
+			bz = chunk->cz * BLK_CHUNK_DIM + lz;
+
+			for(ox = -BLK_GLOW_RAYON; ox <= BLK_GLOW_RAYON; ox++)
+			for(oy = -BLK_GLOW_RAYON; oy <= BLK_GLOW_RAYON; oy++)
+			for(oz = -BLK_GLOW_RAYON; oz <= BLK_GLOW_RAYON; oz++)
+			{
+				float	d = (float)sqrt((double)(ox * ox + oy * oy + oz * oz));
+				float	f;
+
+				if(d > (float)BLK_GLOW_RAYON)
+					continue;
+
+				// Decroissance douce, un peu plus large vers le
+				// haut : une nappe de lave eclaire surtout ce
+				// qui la surplombe.
+				f = 1.0f - d / (float)(BLK_GLOW_RAYON + (oy > 0 ? 1 : 0));
+
+				if(f <= 0.0f)
+					continue;
+
+				blk_GlowSplat(bx + ox, by + oy, bz + oz, (byte)(f * 255.0f));
+			}
+		}
+	}
+
+	m_ConsPrint((char *)"block: lueur de lave depuis %d sources", sources);
+}
+
 //======================================================================
 //	Initialisation et rendu
 //======================================================================
@@ -1039,7 +1186,7 @@ static void blk_DrawPreview()
 	float		cy = -0.66f;
 	float		sx, sy;
 	GLint		viewport[4];
-	GLint		a_pos, a_col, a_uv, a_wuv, a_normal, u_mvp, u_tex;
+	GLint		a_pos, a_col, a_uv, a_wuv, a_normal, a_glow, u_mvp, u_tex;
 	int		face, corner, t, count = 0;
 	int		tex_type;
 	hBool		is_entity;
@@ -1106,6 +1253,7 @@ static void blk_DrawPreview()
 			verts[count].nx = (float)blk_face_dir[face][0];
 			verts[count].ny = (float)blk_face_dir[face][1];
 			verts[count].nz = (float)blk_face_dir[face][2];
+			verts[count].glow = 0.0f;
 			count++;
 		}
 	}
@@ -1158,9 +1306,13 @@ static void blk_DrawPreview()
 
 		{
 			GLint	u_relief = GFX_GetUniformLocation(blk_prog, "u_relief");
+			GLint	u_toon = GFX_GetUniformLocation(blk_prog, "u_toon");
 
 			if(u_relief >= 0)
 				GFX_Uniform1f(u_relief, blockrelief.value);
+
+			if(u_toon >= 0)
+				GFX_Uniform1f(u_toon, blocktoon.value);
 		}
 	}
 
@@ -1178,6 +1330,7 @@ static void blk_DrawPreview()
 	a_uv = GFX_GetAttribLocation(blk_prog, "a_uv");
 	a_wuv = GFX_GetAttribLocation(blk_prog, "a_wuv");
 	a_normal = GFX_GetAttribLocation(blk_prog, "a_normal");
+	a_glow = GFX_GetAttribLocation(blk_prog, "a_glow");
 
 	if(a_pos >= 0)
 	{
@@ -1211,6 +1364,13 @@ static void blk_DrawPreview()
 			sizeof(blkvertex_t), (void *)(10 * sizeof(float)));
 	}
 
+	if(a_glow >= 0)
+	{
+		GFX_EnableVertexAttribArray(a_glow);
+		GFX_VertexAttribPointer(a_glow, 1, GL_FLOAT, GL_FALSE,
+			sizeof(blkvertex_t), (void *)(13 * sizeof(float)));
+	}
+
 	// La vignette est hors du monde : on lui donne une lampe fixe et
 	// proche, sinon elle serait eclairee selon la position du joueur.
 	{
@@ -1236,6 +1396,7 @@ static void blk_DrawPreview()
 	if(a_uv >= 0)	GFX_DisableVertexAttribArray(a_uv);
 	if(a_wuv >= 0)	GFX_DisableVertexAttribArray(a_wuv);
 	if(a_normal >= 0)	GFX_DisableVertexAttribArray(a_normal);
+	if(a_glow >= 0)		GFX_DisableVertexAttribArray(a_glow);
 }
 
 
@@ -1791,7 +1952,7 @@ static void blk_DrawCrosshair(hBool on_target)
 void blk_Draw()
 {
 	float	mvp[16];
-	GLint	a_pos, a_col, a_uv, a_wuv, a_normal, u_mvp, u_tex;
+	GLint	a_pos, a_col, a_uv, a_wuv, a_normal, a_glow, u_mvp, u_tex;
 	int	i, t;
 
 	if(blk_failed)
@@ -1840,6 +2001,7 @@ void blk_Draw()
 	{
 		blk_journal_replayed = true;
 		blk_JournalReplay();
+		blk_ComputeLavaGlow();
 	}
 
 	// Pose unique de la structure de test a l'entree dans la map, pour
@@ -1956,6 +2118,13 @@ void blk_Draw()
 			GFX_EnableVertexAttribArray(a_normal);
 			GFX_VertexAttribPointer(a_normal, 3, GL_FLOAT, GL_FALSE,
 				sizeof(blkvertex_t), (void *)(10 * sizeof(float)));
+		}
+
+		if(a_glow >= 0)
+		{
+			GFX_EnableVertexAttribArray(a_glow);
+			GFX_VertexAttribPointer(a_glow, 1, GL_FLOAT, GL_FALSE,
+				sizeof(blkvertex_t), (void *)(13 * sizeof(float)));
 		}
 
 		for(t = 1; t < BLK_MAX_TYPES; t++)
@@ -3945,6 +4114,7 @@ void dev_RegisterVars()
 	Cvar_RegisterVariable(&blocktexsize);
 	Cvar_RegisterVariable(&editmode);
 	Cvar_RegisterVariable(&blockrelief);
+	Cvar_RegisterVariable(&blocktoon);
 	Cvar_RegisterVariable(&blockonly);
 	Cvar_RegisterVariable(&mousegrab);
 	Cvar_RegisterVariable(&startmap);
