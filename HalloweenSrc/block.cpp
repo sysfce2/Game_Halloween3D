@@ -66,6 +66,9 @@ static int		blk_pending_map = -1;
 static void		blk_ClearWorld();
 
 static void		blk_BuildTestStructure();
+static hBool		blk_MenuInput();
+static void		blk_DrawMenuPanels();
+static void		blk_DrawMenuText();
 static vect_t		blk_ViewDir();
 
 
@@ -1178,6 +1181,11 @@ static void blk_DrawHighlight(const float *mvp)
 	if(blk_line_prog == 0)
 		return;
 
+	// Le contour du bloc vise n'a de sens qu'en edition : en mode jeu
+	// on ne selectionne rien.
+	if(editmode.value == 0.0f)
+		return;
+
 	if(s <= 0.0f)
 		s = 32.0f;
 
@@ -2030,25 +2038,14 @@ void blk_ProcessInput()
 	if(IsConsoleActive)
 		return;
 
-	// En mode jeu, seule la bascule de mode reste active.
-	if(editmode.value == 0.0f)
-	{
-#ifdef H_LINUX
-		{
-			static hBool	toggle_was_down = false;
-			hBool		toggle_down = IN_IsPressed(SDL_SCANCODE_F1);
-
-			if(toggle_down && toggle_was_down == false)
-			{
-				editmode.value = 1.0f;
-				m_ConsPrint((char *)"mode EDITION");
-			}
-
-			toggle_was_down = toggle_down;
-		}
-#endif
+	// Le menu passe avant tout : quand il est ouvert, il consomme les
+	// entrees et rien d'autre ne doit reagir.
+	if(blk_MenuInput())
 		return;
-	}
+
+	// En mode jeu, on ne construit pas.
+	if(editmode.value == 0.0f)
+		return;
 
 #ifdef H_LINUX
 	// Manette Xbox : les croix, A/B/X/Y, gachettes et gachettes hautes
@@ -2357,6 +2354,263 @@ void blk_JournalReset()
 		m_ConsPrint((char *)"block: journal efface (%s)", path);
 	else
 		m_ConsPrint((char *)"block: aucun journal a effacer");
+}
+
+
+//======================================================================
+//	Menu jouer / editer
+//
+//	Panneau dessine par le chemin moderne — des quads pleins, donc nets
+//	a toute resolution, contrairement aux planches de pixels du menu
+//	d'origine. Les libelles reprennent la police des menus du jeu.
+//======================================================================
+
+static GLuint	blk_ui_prog = 0;
+static GLuint	blk_ui_vbo = 0;
+static hBool	blk_menu_open = false;
+static int	blk_menu_sel = 0;
+
+#define BLK_MENU_COUNT	3
+
+static const char *blk_menu_label[BLK_MENU_COUNT] =
+{
+	"JOUER", "EDITER", "REPRENDRE"
+};
+
+static const char *blk_ui_vs =
+	"#version 120\n"
+	"attribute vec2 a_pos;\n"
+	"void main()\n"
+	"{\n"
+	"	gl_Position = vec4(a_pos, 0.0, 1.0);\n"
+	"}\n";
+
+static const char *blk_ui_fs =
+	"#version 120\n"
+	"uniform vec4 u_color;\n"
+	"void main()\n"
+	"{\n"
+	"	gl_FragColor = u_color;\n"
+	"}\n";
+
+
+// Conversion de l'espace de la police vers l'espace ecran normalise.
+// Les deux reperes ne coincident pas : le rapport est mesure sur le
+// rendu reel plutot que suppose, c'est ce qui garantit que le bandeau
+// de surbrillance tombe pile sur son libelle.
+static float blk_FontY(float yf)
+{
+	return yf * 0.003891f - 0.9454f;
+}
+
+
+static void blk_DrawPanel(float x0, float y0, float x1, float y1,
+	float r, float g, float b, float a)
+{
+	float	verts[12];
+	GLint	a_pos, u_color;
+	int	n = 0;
+
+	if(blk_ui_prog == 0)
+	{
+		blk_ui_prog = gfx_BuildProgram(blk_ui_vs, blk_ui_fs);
+
+		if(blk_ui_prog == 0)
+			return;
+	}
+
+	verts[n++] = x0; verts[n++] = y0;
+	verts[n++] = x1; verts[n++] = y0;
+	verts[n++] = x1; verts[n++] = y1;
+	verts[n++] = x0; verts[n++] = y0;
+	verts[n++] = x1; verts[n++] = y1;
+	verts[n++] = x0; verts[n++] = y1;
+
+	if(blk_ui_vbo == 0)
+		GFX_GenBuffers(1, &blk_ui_vbo);
+
+	GFX_BindBuffer(GL_ARRAY_BUFFER, blk_ui_vbo);
+	GFX_BufferData(GL_ARRAY_BUFFER, sizeof(verts), verts, GL_DYNAMIC_DRAW);
+
+	GFX_UseProgram(blk_ui_prog);
+
+	u_color = GFX_GetUniformLocation(blk_ui_prog, "u_color");
+	if(u_color >= 0)
+	{
+		float	col[4];
+
+		col[0] = r; col[1] = g; col[2] = b; col[3] = a;
+		GFX_Uniform4fv(u_color, 1, col);
+	}
+
+	a_pos = GFX_GetAttribLocation(blk_ui_prog, "a_pos");
+	if(a_pos >= 0)
+	{
+		GFX_EnableVertexAttribArray(a_pos);
+		GFX_VertexAttribPointer(a_pos, 2, GL_FLOAT, GL_FALSE,
+			2 * sizeof(float), (void *)0);
+	}
+
+	glDisable(GL_DEPTH_TEST);
+	glDisable(GL_TEXTURE_2D);
+	glEnable(GL_BLEND);
+	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+	glDrawArrays(GL_TRIANGLES, 0, 6);
+
+	glDisable(GL_BLEND);
+
+	if(a_pos >= 0)
+		GFX_DisableVertexAttribArray(a_pos);
+}
+
+
+hBool blk_MenuIsOpen()
+{
+	return blk_menu_open;
+}
+
+
+// Panneaux : chemin moderne. Doit etre appele dans gfx_BeginModern.
+static void blk_DrawMenuPanels()
+{
+	int	i;
+
+	if(blk_menu_open == false)
+		return;
+
+	float	top = blk_FontY(430.0f);
+	float	bottom = blk_FontY(70.0f);
+
+	// Voile sombre sur toute la scene, pour que le menu se detache.
+	blk_DrawPanel(-1.0f, -1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.62f);
+
+	// Panneau, cale sur le titre et la ligne d'aide.
+	blk_DrawPanel(-0.46f, bottom, 0.46f, top, 0.06f, 0.05f, 0.07f, 0.93f);
+
+	// Filets orange en haut et en bas.
+	blk_DrawPanel(-0.46f, top - 0.014f, 0.46f, top, 0.95f, 0.45f, 0.10f, 1.0f);
+	blk_DrawPanel(-0.46f, bottom, 0.46f, bottom + 0.010f, 0.95f, 0.45f, 0.10f, 0.7f);
+
+	for(i = 0; i < BLK_MENU_COUNT; i++)
+	{
+		float	y;
+
+		if(i != blk_menu_sel)
+			continue;
+
+		y = blk_FontY(300.0f - (float)i * 46.0f);
+
+		// Le libelle n'est pas centre sur sa coordonnee : mesure faite
+		// sur le rendu, il faut remonter le bandeau d'environ un tiers
+		// d'interligne pour qu'il l'encadre.
+		blk_DrawPanel(-0.40f, y + 0.031f, 0.40f, y + 0.119f,
+			0.95f, 0.45f, 0.10f, 0.32f);
+	}
+}
+
+
+// Libelles : police du jeu, donc hors du chemin moderne.
+static void blk_DrawMenuText()
+{
+	int	i;
+
+	if(blk_menu_open == false)
+		return;
+
+	text_Disp(34, (char *)"HALLOWEEN", 0, 392, 250, 130, 40, true);
+
+	for(i = 0; i < BLK_MENU_COUNT; i++)
+	{
+		int	y = 300 - i * 46;
+		int	c = (i == blk_menu_sel) ? 255 : 150;
+
+		text_Disp(30, (char *)blk_menu_label[i], 2, y - 2, 0, 0, 0, true);
+		text_Disp(30, (char *)blk_menu_label[i], 0, y, c, c, c, true);
+	}
+
+	text_Disp(16, (char *)"haut / bas puis entree - START ou M pour fermer",
+		0, 100, 140, 140, 140, true);
+}
+
+
+// Entrees du menu. Renvoie true si le menu a consomme les entrees.
+static hBool blk_MenuInput()
+{
+	static hBool	open_was = false;
+	static hBool	up_was = false;
+	static hBool	down_was = false;
+	static hBool	ok_was = false;
+
+	hBool	open_down = false;
+	hBool	up_down = false;
+	hBool	down_down = false;
+	hBool	ok_down = false;
+
+#ifdef H_LINUX
+	{
+		extern hBool	gControllerButtons[];
+
+		open_down = IN_IsPressed(SDL_SCANCODE_M) ||
+			gControllerButtons[SDL_CONTROLLER_BUTTON_START];
+
+		up_down = IN_IsPressed(SDL_SCANCODE_UP) ||
+			gControllerButtons[SDL_CONTROLLER_BUTTON_DPAD_UP];
+
+		down_down = IN_IsPressed(SDL_SCANCODE_DOWN) ||
+			gControllerButtons[SDL_CONTROLLER_BUTTON_DPAD_DOWN];
+
+		ok_down = IN_IsPressed(SDL_SCANCODE_RETURN) ||
+			gControllerButtons[SDL_CONTROLLER_BUTTON_A];
+	}
+#endif
+
+	if(open_down && open_was == false)
+	{
+		blk_menu_open = !blk_menu_open;
+		blk_menu_sel = editmode.value ? 1 : 0;
+	}
+	open_was = open_down;
+
+	if(blk_menu_open == false)
+		return false;
+
+	if(up_down && up_was == false)
+	{
+		blk_menu_sel--;
+		if(blk_menu_sel < 0)
+			blk_menu_sel = BLK_MENU_COUNT - 1;
+	}
+	up_was = up_down;
+
+	if(down_down && down_was == false)
+	{
+		blk_menu_sel++;
+		if(blk_menu_sel >= BLK_MENU_COUNT)
+			blk_menu_sel = 0;
+	}
+	down_was = down_down;
+
+	if(ok_down && ok_was == false)
+	{
+		if(blk_menu_sel == 0)
+		{
+			editmode.value = 0.0f;
+			blk_menu_open = false;
+		}
+		else if(blk_menu_sel == 1)
+		{
+			editmode.value = 1.0f;
+			blk_menu_open = false;
+		}
+		else
+		{
+			blk_menu_open = false;
+		}
+	}
+	ok_was = ok_down;
+
+	return true;
 }
 
 //======================================================================
@@ -3019,11 +3273,11 @@ void blk_DispHUD()
 
 	if(editmode.value == 0.0f)
 	{
-		g_DispString(14, (char *)"mode JEU   (F1 : editer)");
+		g_DispString(14, (char *)"mode JEU   (M ou START : menu)");
 		return;
 	}
 
-	g_DispString(14, (char *)"EDITION - %s   (G poser / B retirer / T changer / F1 jouer)",
+	g_DispString(14, (char *)"EDITION - %s   (G poser / B retirer / T changer / M menu)",
 		blk_SelectionName());
 	g_DispString(14, (char *)"Y cubiser la map   U collision BSP: %s",
 		blockonly.value ? "ignoree" : "active");
@@ -3184,7 +3438,7 @@ void blk_DrawOverlay()
 		return;
 
 	// Viseur et vignette n'appartiennent qu'a l'edition.
-	if(editmode.value == 0.0f)
+	if(editmode.value == 0.0f && blk_menu_open == false)
 		return;
 
 	dir = blk_ViewDir();
@@ -3193,8 +3447,16 @@ void blk_DrawOverlay()
 
 	gfx_BeginModern();
 
-	blk_DrawCrosshair(on_target);
-	blk_DrawPreview();
+	if(blk_menu_open == false)
+	{
+		blk_DrawCrosshair(on_target);
+		blk_DrawPreview();
+	}
+
+	blk_DrawMenuPanels();
 
 	gfx_EndModern();
+
+	// La police du jeu passe par le chemin fixed-function : hors garde.
+	blk_DrawMenuText();
 }
