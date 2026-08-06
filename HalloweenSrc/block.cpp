@@ -3259,6 +3259,7 @@ static void blk_PaintFromFaces(float s)
 	int	leaf;
 	int	painted = 0;
 	int	filled = 0;
+	int	slopes = 0;
 
 	if(LeafArray == NULL || gNb_Leafs <= 0)
 		return;
@@ -3296,7 +3297,7 @@ static void blk_PaintFromFaces(float s)
 				float	nz = face->Plan.VecteurNormal.Z;
 
 				// Ni horizontale ni verticale : entre les deux.
-				if(ny > 0.20f && ny < 0.94f)
+				if(ny > 0.12f && ny < 0.96f)
 				{
 					if((float)fabs(nx) >= (float)fabs(nz))
 						slope_type = (nx < 0.0f) ? BLK_PENTE_X_PLUS : BLK_PENTE_X_MOINS;
@@ -3377,13 +3378,24 @@ static void blk_PaintFromFaces(float s)
 							if(slope_type && blk_Get(bx, by + 1, bz) == BLK_AIR)
 							{
 								blk_Set(bx, by, bz, (byte)slope_type);
+								slopes++;
 
 								if(blk_tex[slope_type] == 0)
 									blk_tex[slope_type] = face->TextureID;
 							}
 							else
 							{
-								blk_Set(bx, by, bz, (byte)type);
+								byte	deja = blk_Get(bx, by, bz);
+
+								// Ne pas ecraser un biseau deja pose :
+								// une meme cellule est touchee par
+								// plusieurs faces d'origine, et les
+								// faces laterales verticales arrivent
+								// apres la rampe. Sans cette garde, le
+								// cube reprenait systematiquement le
+								// dessus et aucune pente ne survivait.
+								if(deja < BLK_PENTE_X_PLUS || deja > BLK_PENTE_Z_MOINS)
+									blk_Set(bx, by, bz, (byte)type);
 							}
 
 							painted++;
@@ -3419,6 +3431,7 @@ static void blk_PaintFromFaces(float s)
 		painted, blk_type_count - BLK_TYPE_COUNT);
 	m_ConsPrint((char *)"block: %d trous combles (%.2f%% des surfaces)",
 		filled, (painted + filled) ? (100.0 * filled / (painted + filled)) : 0.0);
+	m_ConsPrint((char *)"block: %d pentes posees", slopes);
 }
 
 void blk_BlockifyMap()
