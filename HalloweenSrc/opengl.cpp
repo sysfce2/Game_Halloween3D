@@ -352,6 +352,9 @@ void gl_RenderFace_ENV(Face_t *pFace, int angleY)
 		return;
 	if(!pFace)
 		return;
+	// Attention : cette fonction sert aussi au rendu des entites
+	// (monstres, armes, torches). Ne rien masquer ici pour cacher le
+	// decor — c'est fait dans disp_World, en sautant bsp_DrawMap.
 	if(!draw_face.value)
 		return;
 
@@ -1030,7 +1033,11 @@ void gl_ClearScreen()
 	}
 
 	// HACK
-	if(ProgramState == PS_GAME && gMapIntro == false)
+	// Le moteur ne nettoie pas la couleur en jeu : il compte sur le
+	// decor BSP pour recouvrir tout l'ecran. En mode cubise ce decor
+	// n'est plus dessine, et le vide garde alors l'image de la frame
+	// precedente — d'ou la bouillie de pixels. On nettoie donc.
+	if(ProgramState == PS_GAME && gMapIntro == false && blockonly.value == 0.0f)
 	{
 		glClear(GL_DEPTH_BUFFER_BIT);
 	}

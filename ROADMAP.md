@@ -105,6 +105,20 @@ faces BSP actuel. Les props statiques gardent un collider de maillage.
 **Interaction.** Raycast DDA depuis le viseur → bloc touché + normale de face → retirer le bloc, ou
 poser sur la face voisine.
 
+**Banque de meshes.** Un bloc ne stocke pas une apparence mais un **identifiant de type** (1 octet).
+La palette traduit cet ID en définition. Conséquence recherchée : améliorer un mesh le met à jour
+**partout où il est référencé**, sans toucher aux mondes déjà construits. La palette vivant dans le
+manifeste, ajouter un type reste de la donnée.
+
+Une définition de type porte donc un **mode** :
+- **cube plein** — participe à la suppression des faces cachées et à la collision DDA de la grille ;
+- **mesh libre** (tombe, grille, escalier, statue) — rendu comme un prop instancié à la position du
+  bloc, avec son propre collider.
+
+⚠️ La distinction n'est pas cosmétique : un mesh non cubique **casse** les deux hypothèses qui
+rendent le monde de blocs rapide — « mon voisin plein cache ma face » et « une cellule pleine est un
+cube ». D'où deux chemins de rendu distincts, et non un type unique.
+
 ## Chantier 2 — L'éditeur in-game
 
 C'est lui qui transforme « poser des blocs » en « faire des maps » :
@@ -116,6 +130,17 @@ copier/coller, **undo/redo adossé au journal**, vol libre créatif, placement d
 Outil hors-ligne `.map` + `.hsl` → `.hworld` : voxelisation des volumes, report des textures,
 extraction des entités, spawns et scripts depuis le `.hsl`, et les modèles décoratifs conservés en
 props plutôt que voxelisés.
+
+**Cubiser la map existante** (creuser dans les murs, percer des tunnels) repose sur une propriété
+déjà présente dans le moteur : `bsp_FindCamera` renvoie -1 hors de toute feuille, c'est-à-dire dans
+la matière. Échantillonner le centre de chaque cellule de la grille suffit donc à savoir si elle est
+pleine — pas besoin d'écrire un test solide/vide.
+
+⚠️ Mais cubiser ne rend pas la map creusable pour autant : **la géométrie BSP d'origine est toujours
+là et continue de bloquer**. Un tunnel creusé dans les cubes reste infranchissable tant que la
+collision BSP s'applique. D'où la cvar `blockonly`, qui la désactive et ne laisse que les blocs
+arrêter le joueur. C'est la préfiguration exacte de l'abandon du BSP décidé plus haut : le jour où
+la conversion couvre toute la map, `blockonly` devient le mode normal et le BSP disparaît.
 
 ⚠️ **La conversion sera une approximation.** Les murs en biais, les détails fins et les surfaces
 courbes des maps d'origine ne survivent pas à une grille. Le bon cadrage : la conversion produit un

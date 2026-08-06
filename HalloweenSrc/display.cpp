@@ -154,7 +154,7 @@ void disp_InitMillisecond( void )
 { 
 #ifdef H_WINDOWS
 	QueryPerformanceFrequency(&_unitsPerSecond );  
-	// unitsPerSecond = N unités par secondes
+	// unitsPerSecond = N unitï¿½s par secondes
 #endif
 }
 
@@ -249,7 +249,15 @@ void disp_World()
 		{
 			frustrum_ExtractPlanes(gFrustrumPlanes);
 		}
-		bsp_DrawMap(&gCamera);
+		// En mode cubise le decor statique est remplace par la grille
+		// de blocs. On saute donc son rendu ici plutot que de couper
+		// draw_face, qui masquerait aussi les entites. ab_Draw juste
+		// apres continue d'afficher portes, plateformes et lave.
+		if(blockonly.value == 0.0f)
+			bsp_DrawMap(&gCamera);
+
+		blk_Draw();		// couche de blocs, a la place du decor BSP
+		blk_DispHUD();
 		ab_Draw(gCamera.Pos);
 		o_RenderEntitiesList();
 		o_RendCautchFlask();

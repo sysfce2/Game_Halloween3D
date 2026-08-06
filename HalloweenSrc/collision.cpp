@@ -17,6 +17,18 @@ void HMove(vect_t *start, vect_t *end, CTRACE *ctrace)
 	int		pvs_index;
 	vect_t	start2, end2;
 
+	// Couche de blocs : on rabote la destination avant la passe BSP.
+	// Les deux geometries sont solides, les contraintes se composent.
+	blk_ClipMove(*start, end, ctrace->ellipsoid);
+
+	// En mode cubise, la geometrie BSP ne doit plus arreter le joueur :
+	// sinon un tunnel creuse dans les blocs reste infranchissable.
+	if(blockonly.value)
+	{
+		*start = *end;
+		return;
+	}
+
 	if(MapDataFormat == MAP_POLYGONS)
 	{
 		FaceList = PolyList;

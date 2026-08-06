@@ -127,6 +127,12 @@ void	gfx_EndModern();
 // avoir loggue le journal du compilateur dans la console.
 GLuint	gfx_BuildProgram(const char *vertex_src, const char *fragment_src);
 
+// Pont de matrices : recupere projection * modelview telles que le
+// chemin fixed-function vient de les poser. Le rendu moderne partage
+// ainsi exactement la camera du moteur, sans dupliquer son code.
+// A appeler avant gfx_BeginModern.
+void	gfx_GetMVP(float out_mvp[16]);
+
 // Test de fumee : dessine un quad texture via VBO + shader par dessus
 // la scene. Sert a prouver que les deux chemins de rendu cohabitent.
 // Pilote par la cvar gfxsmoke.

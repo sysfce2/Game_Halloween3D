@@ -57,6 +57,7 @@
 		F92D9D931F52542800A37BB2 /* game.h in Sources */ = {isa = PBXBuildFile; fileRef = F98EDBEE1F518DBB009A518F /* game.h */; };
 		F92D9D941F52542800A37BB2 /* gameover.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F98EDBE01F518DB9009A518F /* gameover.cpp */; };
 		F9AA00110000000000000001 /* gfx.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F9AA00110000000000000002 /* gfx.cpp */; };
+		F9AA00110000000000000004 /* block.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F9AA00110000000000000005 /* block.cpp */; };
 		F92D9D951F52542800A37BB2 /* gameover.h in Sources */ = {isa = PBXBuildFile; fileRef = F98EDBF91F518DBC009A518F /* gameover.h */; };
 		F92D9D961F52542800A37BB2 /* image.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F98EDBD81F518DB8009A518F /* image.cpp */; };
 		F92D9D971F52542800A37BB2 /* image.h in Sources */ = {isa = PBXBuildFile; fileRef = F98EDBDF1F518DB9009A518F /* image.h */; };
@@ -316,6 +317,8 @@
 		F98EDBDF1F518DB9009A518F /* image.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = image.h; path = ../../image.h; sourceTree = "<group>"; };
 		F98EDBE01F518DB9009A518F /* gameover.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = gameover.cpp; path = ../../gameover.cpp; sourceTree = "<group>"; };
 		F9AA00110000000000000002 /* gfx.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = gfx.cpp; path = ../../gfx.cpp; sourceTree = "<group>"; };
+		F9AA00110000000000000005 /* block.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = block.cpp; path = ../../block.cpp; sourceTree = "<group>"; };
+		F9AA00110000000000000006 /* block.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = block.h; path = ../../block.h; sourceTree = "<group>"; };
 		F9AA00110000000000000003 /* gfx.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = gfx.h; path = ../../gfx.h; sourceTree = "<group>"; };
 		F98EDBE11F518DB9009A518F /* menu_sel.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = menu_sel.h; path = ../../menu_sel.h; sourceTree = "<group>"; };
 		F98EDBE31F518DB9009A518F /* maths.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = maths.cpp; path = ../../maths.cpp; sourceTree = "<group>"; };
@@ -596,6 +599,8 @@
 				F98EDBF91F518DBC009A518F /* gameover.h */,
 				F9AA00110000000000000002 /* gfx.cpp */,
 				F9AA00110000000000000003 /* gfx.h */,
+				F9AA00110000000000000005 /* block.cpp */,
+				F9AA00110000000000000006 /* block.h */,
 				F98EDBD81F518DB8009A518F /* image.cpp */,
 				F98EDBDF1F518DB9009A518F /* image.h */,
 				F98EDBFF1F518DBD009A518F /* input.cpp */,
@@ -978,6 +983,7 @@
 				F92D9D941F52542800A37BB2 /* gameover.cpp in Sources */,
 				F92D9D951F52542800A37BB2 /* gameover.h in Sources */,
 				F9AA00110000000000000001 /* gfx.cpp in Sources */,
+				F9AA00110000000000000004 /* block.cpp in Sources */,
 				F92D9D961F52542800A37BB2 /* image.cpp in Sources */,
 				F92D9D971F52542800A37BB2 /* image.h in Sources */,
 				F92D9D981F52542800A37BB2 /* input.cpp in Sources */,

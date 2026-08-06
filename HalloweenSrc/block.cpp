@@ -1,0 +1,2609 @@
+/********************************************************
+ *		Halloween - block : monde de blocs		*
+ *							*
+ *	Voir block.h et ROADMAP.md (phase 1).		*
+ ********************************************************/
+
+#include "alloween.cpp"
+
+#ifndef H_WINDOWS
+#include <sys/stat.h>
+#endif
+
+
+// Taille d'un bloc en unites monde. Repere de calibrage : dans les
+// scripts de map, une porte s'ouvre de 90 unites et la distance
+// d'activation vaut 45. Le joueur fait donc environ 65 de haut, ce qui
+// place le bloc autour de 32 (joueur ~2 blocs, porte ~3).
+cvar_t		blocksize = { BLOCKSIZE, "20", 20.0f, NULL };
+
+// Ignore la collision BSP : seuls les blocs arretent le joueur. C'est la
+// condition pour qu'un tunnel creuse dans une zone cubisee soit
+// reellement praticable, la geometrie BSP d'origine etant toujours la.
+cvar_t		blockonly = { BLOCKONLY, "0", 0.0f, NULL };
+
+// Capture de la souris par le jeu. A 0, la souris reste libre : on joue
+// a la manette et on garde la main sur le reste du bureau.
+cvar_t		mousegrab = { MOUSEGRAB, "1", 1.0f, NULL };
+
+// Pose automatiquement la structure de test a l'entree dans une map.
+// Evite d'avoir a ouvrir la console a chaque lancement pendant la mise
+// au point de la phase 1.
+cvar_t		blockdemo = { BLOCKDEMO, "0", 0.0f, NULL };
+
+// Cubise toute la map au chargement, et bascule aussitot en mode
+// creusable. C'est le mode "bac a sable" de la phase 3.
+cvar_t		blockifyauto = { BLOCKIFYAUTO, "0", 0.0f, NULL };
+
+// Taille d'une tuile de texture, en unites monde. Les UV sont projetees
+// depuis les coordonnees monde et non par face : la texture redevient
+// continue le long d'un mur, comme dans le niveau d'origine, au lieu de
+// se repeter sur chaque cube.
+cvar_t		blocktexsize = { BLOCKTEXSIZE, "128", 128.0f, NULL };
+
+
+static blkchunk_t	*blk_chunks = NULL;
+static int		blk_chunk_count = 0;
+static int		blk_hash_head[BLK_HASH_SIZE];
+
+static GLuint		blk_prog = 0;
+static GLuint		blk_line_prog = 0;
+static GLuint		blk_line_vbo = 0;
+static hBool		blk_ready = false;
+static hBool		blk_failed = false;
+static hBool		blk_demo_done = false;
+static hBool		blk_auto_done = false;
+static float		blk_last_size = 0.0f;
+static float		blk_last_texsize = 0.0f;
+static hBool		blk_journal_replayed = false;
+
+static void		blk_BuildTestStructure();
+static vect_t		blk_ViewDir();
+
+
+//======================================================================
+//	Palette
+//
+//	Provisoirement en dur. La ROADMAP prevoit de la decrire en donnees
+//	dans le manifeste du monde, pour qu'ajouter un type de bloc ne
+//	demande pas de recompiler.
+//======================================================================
+
+typedef struct tag_blktype
+{
+	float	r, g, b;
+
+} blktype_t;
+
+static const char	*blk_type_name[BLK_TYPE_COUNT] =
+{
+	"air", "pierre", "terre", "bois", "citrouille"
+};
+
+// Type pose par la touche de construction.
+static int		blk_current_type = BLK_PIERRE;
+
+// Teinte appliquee sur la texture, pas couleur pleine.
+static const blktype_t	blk_palette[BLK_TYPE_COUNT] =
+{
+	{ 0.00f, 0.00f, 0.00f },	// BLK_AIR, jamais dessine
+	{ 1.00f, 1.00f, 1.00f },	// BLK_PIERRE
+	{ 0.85f, 0.68f, 0.48f },	// BLK_TERRE
+	{ 1.00f, 0.95f, 0.85f },	// BLK_BOIS
+	{ 1.00f, 0.55f, 0.15f }		// BLK_CITROUILLE
+};
+
+// Textures du jeu reutilisees par type. im_Load renvoie un index de la
+// table du moteur, qui sert directement de nom d'objet GL.
+static const char	*blk_tex_name[BLK_TYPE_COUNT] =
+{
+	NULL,			// BLK_AIR
+	"murfinal.tga",		// BLK_PIERRE
+	"Asphalt2.tga",		// BLK_TERRE
+	"Oldwood.tga",		// BLK_BOIS
+	"Oldwood.tga"		// BLK_CITROUILLE, teinte en orange
+};
+
+// Table dynamique : un type par texture. Les premiers slots sont les
+// types integres, les suivants sont crees a la cubisation, un par
+// texture rencontree dans la map.
+static int		blk_tex[BLK_MAX_TYPES];
+static blktype_t	blk_tint[BLK_MAX_TYPES];
+static int		blk_type_count = BLK_TYPE_COUNT;
+
+
+// Renvoie le type associe a une texture de map, en le creant au besoin.
+static int blk_TypeForTexture(int gl_tex)
+{
+	int	i;
+
+	for(i = 1; i < blk_type_count; i++)
+	{
+		if(blk_tex[i] == gl_tex)
+			return i;
+	}
+
+	if(blk_type_count >= BLK_MAX_TYPES)
+		return BLK_PIERRE;	// palette saturee, repli
+
+	i = blk_type_count++;
+
+	blk_tex[i] = gl_tex;
+	blk_tint[i].r = 1.0f;
+	blk_tint[i].g = 1.0f;
+	blk_tint[i].b = 1.0f;
+
+	return i;
+}
+
+
+//======================================================================
+//	Shaders
+//======================================================================
+
+static const char *blk_vs =
+	"#version 120\n"
+	"attribute vec3 a_pos;\n"
+	"attribute vec3 a_col;\n"
+	"attribute vec2 a_uv;\n"
+	"attribute vec2 a_wuv;\n"
+	"uniform mat4 u_mvp;\n"
+	"varying vec3 v_col;\n"
+	"varying vec2 v_uv;\n"
+	"varying vec2 v_wuv;\n"
+	"void main()\n"
+	"{\n"
+	"	v_col = a_col;\n"
+	"	v_uv = a_uv;\n"
+	"	v_wuv = a_wuv;\n"
+	"	gl_Position = u_mvp * vec4(a_pos, 1.0);\n"
+	"}\n";
+
+static const char *blk_fs =
+	"#version 120\n"
+	"uniform sampler2D u_tex;\n"
+	"varying vec3 v_col;\n"
+	"varying vec2 v_uv;\n"
+	"varying vec2 v_wuv;\n"
+	"void main()\n"
+	"{\n"
+	"	vec3 t = texture2D(u_tex, v_wuv).rgb;\n"
+	"	// Lisere discret sur les aretes : la texture porte deja le\n"
+	"	// detail, il ne sert plus qu'a marquer la grille.\n"
+	"	vec2 d = min(v_uv, vec2(1.0) - v_uv);\n"
+	"	float edge = min(d.x, d.y);\n"
+	"	float k = smoothstep(0.0, 0.04, edge);\n"
+	"	gl_FragColor = vec4(t * v_col * mix(0.70, 1.0, k), 1.0);\n"
+	"}\n";
+
+
+// Programme dedie au surlignage du bloc vise : pas de texture, une
+// couleur unie.
+static const char *blk_line_vs =
+	"#version 120\n"
+	"attribute vec3 a_pos;\n"
+	"uniform mat4 u_mvp;\n"
+	"void main()\n"
+	"{\n"
+	"	gl_Position = u_mvp * vec4(a_pos, 1.0);\n"
+	"}\n";
+
+static const char *blk_line_fs =
+	"#version 120\n"
+	"uniform vec3 u_color;\n"
+	"void main()\n"
+	"{\n"
+	"	gl_FragColor = vec4(u_color, 1.0);\n"
+	"}\n";
+
+
+//======================================================================
+//	Chunks
+//======================================================================
+
+// Division entiere vers le bas : indispensable en coordonnees negatives,
+// ou un simple / tronque vers zero et decale la grille d'un bloc.
+static int blk_FloorDiv(int a, int b)
+{
+	int	q = a / b;
+
+	if((a % b != 0) && ((a < 0) != (b < 0)))
+		q--;
+
+	return q;
+}
+
+
+static int blk_Mod(int a, int b)
+{
+	int	m = a % b;
+
+	if(m < 0)
+		m += b;
+
+	return m;
+}
+
+
+static int blk_HashIndex(int cx, int cy, int cz)
+{
+	unsigned int	h;
+
+	h = (unsigned int)(cx * 73856093) ^
+	    (unsigned int)(cy * 19349663) ^
+	    (unsigned int)(cz * 83492791);
+
+	return (int)(h & (BLK_HASH_SIZE - 1));
+}
+
+
+static blkchunk_t *blk_FindChunk(int cx, int cy, int cz)
+{
+	int	i;
+
+	if(blk_chunks == NULL)
+		return NULL;
+
+	i = blk_hash_head[blk_HashIndex(cx, cy, cz)];
+
+	while(i >= 0)
+	{
+		if(blk_chunks[i].cx == cx &&
+		   blk_chunks[i].cy == cy &&
+		   blk_chunks[i].cz == cz)
+			return &blk_chunks[i];
+
+		i = blk_chunks[i].hash_next;
+	}
+
+	return NULL;
+}
+
+
+static blkchunk_t *blk_CreateChunk(int cx, int cy, int cz)
+{
+	blkchunk_t	*chunk;
+	int		slot;
+	int		bucket;
+
+	if(blk_chunk_count >= BLK_MAX_CHUNKS)
+	{
+		m_ConsPrint((char *)"block: plus de slot de chunk libre (%d)", BLK_MAX_CHUNKS);
+		return NULL;
+	}
+
+	slot = blk_chunk_count++;
+	chunk = &blk_chunks[slot];
+
+	memset(chunk, 0, sizeof(blkchunk_t));
+	chunk->cx = cx;
+	chunk->cy = cy;
+	chunk->cz = cz;
+	chunk->used = true;
+	chunk->dirty = true;
+
+	bucket = blk_HashIndex(cx, cy, cz);
+	chunk->hash_next = blk_hash_head[bucket];
+	blk_hash_head[bucket] = slot;
+
+	return chunk;
+}
+
+
+byte blk_Get(int x, int y, int z)
+{
+	blkchunk_t	*chunk;
+	int		lx, ly, lz;
+
+	chunk = blk_FindChunk(blk_FloorDiv(x, BLK_CHUNK_DIM),
+			      blk_FloorDiv(y, BLK_CHUNK_DIM),
+			      blk_FloorDiv(z, BLK_CHUNK_DIM));
+
+	if(chunk == NULL)
+		return BLK_AIR;
+
+	lx = blk_Mod(x, BLK_CHUNK_DIM);
+	ly = blk_Mod(y, BLK_CHUNK_DIM);
+	lz = blk_Mod(z, BLK_CHUNK_DIM);
+
+	return chunk->blocks[(lz * BLK_CHUNK_DIM + ly) * BLK_CHUNK_DIM + lx];
+}
+
+
+void blk_Set(int x, int y, int z, byte type)
+{
+	blkchunk_t	*chunk;
+	int		cx, cy, cz;
+	int		lx, ly, lz;
+	int		d;
+
+	cx = blk_FloorDiv(x, BLK_CHUNK_DIM);
+	cy = blk_FloorDiv(y, BLK_CHUNK_DIM);
+	cz = blk_FloorDiv(z, BLK_CHUNK_DIM);
+
+	chunk = blk_FindChunk(cx, cy, cz);
+
+	if(chunk == NULL)
+	{
+		if(type == BLK_AIR)
+			return;
+
+		chunk = blk_CreateChunk(cx, cy, cz);
+		if(chunk == NULL)
+			return;
+	}
+
+	lx = blk_Mod(x, BLK_CHUNK_DIM);
+	ly = blk_Mod(y, BLK_CHUNK_DIM);
+	lz = blk_Mod(z, BLK_CHUNK_DIM);
+
+	chunk->blocks[(lz * BLK_CHUNK_DIM + ly) * BLK_CHUNK_DIM + lx] = type;
+	chunk->dirty = true;
+
+	// Un bloc de bord change les faces visibles du chunk voisin.
+	for(d = 0; d < 3; d++)
+	{
+		int	lo = (d == 0) ? lx : (d == 1) ? ly : lz;
+		int	nx = cx, ny = cy, nz = cz;
+		blkchunk_t *neighbour;
+
+		if(lo != 0 && lo != BLK_CHUNK_DIM - 1)
+			continue;
+
+		if(d == 0)	nx += (lo == 0) ? -1 : 1;
+		else if(d == 1)	ny += (lo == 0) ? -1 : 1;
+		else		nz += (lo == 0) ? -1 : 1;
+
+		neighbour = blk_FindChunk(nx, ny, nz);
+		if(neighbour)
+			neighbour->dirty = true;
+	}
+}
+
+
+void blk_WorldToBlock(vect_t pos, int *out_x, int *out_y, int *out_z)
+{
+	float	s = blocksize.value;
+
+	if(s <= 0.0f)
+		s = 32.0f;
+
+	*out_x = (int)floor(pos.X / s);
+	*out_y = (int)floor(pos.Y / s);
+	*out_z = (int)floor(pos.Z / s);
+}
+
+
+//======================================================================
+//	Maillage
+//
+//	Suppression des faces cachees uniquement : une face n'est emise que
+//	si son voisin est de l'air. Le greedy meshing (fusion des quads
+//	coplanaires) viendra ensuite.
+//======================================================================
+
+typedef struct tag_blkvertex
+{
+	float	x, y, z;
+	float	r, g, b;
+	float	u, v;	// 0..1 sur la face : sert au lisere d'aretes
+	float	wu, wv;	// projection monde : sert a l'echantillonnage texture
+
+} blkvertex_t;
+
+// Coordonnees de face pour le lisere d'aretes : les 4 coins du quad,
+// dans l'ordre des coins de blk_face_corner.
+static const float blk_corner_uv[4][2] =
+{
+	{ 0.0f, 0.0f }, { 0.0f, 1.0f }, { 1.0f, 1.0f }, { 1.0f, 0.0f }
+};
+
+// Variation deterministe par bloc : une paroi entiere de la meme teinte
+// exacte ne laisse lire aucun volume.
+static float blk_Jitter(int x, int y, int z)
+{
+	unsigned int	h;
+
+	h = (unsigned int)(x * 73856093) ^
+	    (unsigned int)(y * 19349663) ^
+	    (unsigned int)(z * 83492791);
+
+	h ^= h >> 13;
+	h *= 1274126177u;
+	h ^= h >> 16;
+
+	return 0.92f + 0.16f * ((float)(h & 1023) / 1023.0f);
+}
+
+// Les 6 directions, et pour chacune les 4 coins de la face, exprimes en
+// offsets 0/1 dans le cube unite.
+static const int blk_face_dir[6][3] =
+{
+	{  1,  0,  0 }, { -1,  0,  0 },
+	{  0,  1,  0 }, {  0, -1,  0 },
+	{  0,  0,  1 }, {  0,  0, -1 }
+};
+
+static const float blk_face_shade[6] =
+{
+	0.80f, 0.80f,	// +X -X
+	1.00f, 0.55f,	// +Y -Y  (dessus franchement plus clair que dessous)
+	0.68f, 0.68f	// +Z -Z
+};
+
+static const int blk_face_corner[6][4][3] =
+{
+	{ {1,0,0}, {1,1,0}, {1,1,1}, {1,0,1} },	// +X
+	{ {0,0,1}, {0,1,1}, {0,1,0}, {0,0,0} },	// -X
+	{ {0,1,0}, {0,1,1}, {1,1,1}, {1,1,0} },	// +Y
+	{ {0,0,1}, {0,0,0}, {1,0,0}, {1,0,1} },	// -Y
+	{ {1,0,1}, {1,1,1}, {0,1,1}, {0,0,1} },	// +Z
+	{ {0,0,0}, {0,1,0}, {1,1,0}, {1,0,0} }	// -Z
+};
+
+
+static void blk_BuildChunkMesh(blkchunk_t *chunk)
+{
+	// Majorant large : au pire chaque bloc emet ses 6 faces.
+	static blkvertex_t	verts[BLK_CHUNK_BLOCKS * 6 * 6];
+	int			count = 0;
+	int			lx, ly, lz;
+	int			pass;
+	byte			present[BLK_MAX_TYPES];
+	int			face, corner;
+	float			s = blocksize.value;
+	float			ts = blocktexsize.value;
+
+	if(s <= 0.0f)
+		s = 32.0f;
+
+	if(ts <= 0.0f)
+		ts = 128.0f;
+
+	// Un passage par type : les faces d'un meme type se retrouvent
+	// contigues dans le VBO, ce qui permet un seul bind de texture et
+	// un seul draw call par type present dans le chunk.
+	//
+	// Avec une palette qui peut atteindre 192 entrees, boucler sur tous
+	// les types couterait 192 balayages du chunk. On repere donc
+	// d'abord les types reellement presents.
+	memset(chunk->range_start, 0, sizeof(chunk->range_start));
+	memset(chunk->range_count, 0, sizeof(chunk->range_count));
+	memset(present, 0, sizeof(present));
+
+	for(lz = 0; lz < BLK_CHUNK_BLOCKS; lz++)
+	{
+		byte	t = chunk->blocks[lz];
+
+		if(t != BLK_AIR && t < BLK_MAX_TYPES)
+			present[t] = 1;
+	}
+
+	for(pass = 1; pass < BLK_MAX_TYPES; pass++)
+	{
+	if(present[pass] == 0)
+		continue;
+
+	chunk->range_start[pass] = count;
+
+	for(lz = 0; lz < BLK_CHUNK_DIM; lz++)
+	for(ly = 0; ly < BLK_CHUNK_DIM; ly++)
+	for(lx = 0; lx < BLK_CHUNK_DIM; lx++)
+	{
+		byte	type = chunk->blocks[(lz * BLK_CHUNK_DIM + ly) * BLK_CHUNK_DIM + lx];
+		int	bx, by, bz;
+
+		if(type != (byte)pass)
+			continue;
+
+		bx = chunk->cx * BLK_CHUNK_DIM + lx;
+		by = chunk->cy * BLK_CHUNK_DIM + ly;
+		bz = chunk->cz * BLK_CHUNK_DIM + lz;
+
+		for(face = 0; face < 6; face++)
+		{
+			float	shade;
+			int	tri[6] = { 0, 1, 2, 0, 2, 3 };
+			int	t;
+
+			if(blk_Get(bx + blk_face_dir[face][0],
+				   by + blk_face_dir[face][1],
+				   bz + blk_face_dir[face][2]) != BLK_AIR)
+				continue;
+
+			shade = blk_face_shade[face];
+
+			shade *= blk_Jitter(bx, by, bz);
+
+			for(t = 0; t < 6; t++)
+			{
+				corner = tri[t];
+
+				verts[count].x = (float)(bx + blk_face_corner[face][corner][0]) * s;
+				verts[count].y = (float)(by + blk_face_corner[face][corner][1]) * s;
+				verts[count].z = (float)(bz + blk_face_corner[face][corner][2]) * s;
+				verts[count].r = blk_tint[type].r * shade;
+				verts[count].g = blk_tint[type].g * shade;
+				verts[count].b = blk_tint[type].b * shade;
+				verts[count].u = blk_corner_uv[corner][0];
+				verts[count].v = blk_corner_uv[corner][1];
+
+				// Projection planaire selon l'axe de la face :
+				// deux blocs voisins prolongent le motif au
+				// lieu de le redemarrer.
+				if(face == 0 || face == 1)
+				{
+					verts[count].wu = verts[count].z / ts;
+					verts[count].wv = verts[count].y / ts;
+				}
+				else if(face == 2 || face == 3)
+				{
+					verts[count].wu = verts[count].x / ts;
+					verts[count].wv = verts[count].z / ts;
+				}
+				else
+				{
+					verts[count].wu = verts[count].x / ts;
+					verts[count].wv = verts[count].y / ts;
+				}
+
+				count++;
+			}
+		}
+	}
+
+	chunk->range_count[pass] = count - chunk->range_start[pass];
+	}
+
+	if(chunk->vbo == 0)
+		GFX_GenBuffers(1, &chunk->vbo);
+
+	GFX_BindBuffer(GL_ARRAY_BUFFER, chunk->vbo);
+	GFX_BufferData(GL_ARRAY_BUFFER, count * sizeof(blkvertex_t),
+		count ? verts : NULL, GL_STATIC_DRAW);
+	GFX_BindBuffer(GL_ARRAY_BUFFER, 0);
+
+	chunk->vertex_count = count;
+	chunk->dirty = false;
+}
+
+
+//======================================================================
+//	Initialisation et rendu
+//======================================================================
+
+hBool blk_Init()
+{
+	int	i;
+
+	if(blk_ready)
+		return true;
+
+	if(blk_failed)
+		return false;
+
+	if(gfx_Init() == false || gfx_caps.ready == false)
+	{
+		blk_failed = true;
+		return false;
+	}
+
+	blk_prog = gfx_BuildProgram(blk_vs, blk_fs);
+	if(blk_prog == 0)
+	{
+		blk_failed = true;
+		return false;
+	}
+
+	blk_chunks = (blkchunk_t *)malloc(sizeof(blkchunk_t) * BLK_MAX_CHUNKS);
+	if(blk_chunks == NULL)
+	{
+		m_ConsPrint((char *)"block: allocation des chunks impossible");
+		blk_failed = true;
+		return false;
+	}
+
+	memset(blk_chunks, 0, sizeof(blkchunk_t) * BLK_MAX_CHUNKS);
+
+	for(i = 0; i < BLK_HASH_SIZE; i++)
+		blk_hash_head[i] = -1;
+
+	// Textures du jeu pour les types integres.
+	for(i = 0; i < BLK_MAX_TYPES; i++)
+	{
+		blk_tex[i] = 0;
+		blk_tint[i].r = 1.0f;
+		blk_tint[i].g = 1.0f;
+		blk_tint[i].b = 1.0f;
+	}
+
+	for(i = 0; i < BLK_TYPE_COUNT; i++)
+	{
+		blk_tint[i] = blk_palette[i];
+
+		if(blk_tex_name[i] == NULL)
+			continue;
+
+		blk_tex[i] = im_Load((char *)blk_tex_name[i], -1,
+			(int)picmip.value, false);
+	}
+
+	blk_type_count = BLK_TYPE_COUNT;
+
+	blk_line_prog = gfx_BuildProgram(blk_line_vs, blk_line_fs);
+
+	blk_chunk_count = 0;
+	blk_ready = true;
+
+	m_ConsPrint((char *)"block: monde de blocs pret (bloc = %d unites)", (int)blocksize.value);
+
+	return true;
+}
+
+
+void blk_Shutdown()
+{
+	int	i;
+
+	if(blk_chunks)
+	{
+		for(i = 0; i < blk_chunk_count; i++)
+		{
+			if(blk_chunks[i].vbo)
+				GFX_DeleteBuffers(1, &blk_chunks[i].vbo);
+		}
+
+		free(blk_chunks);
+		blk_chunks = NULL;
+	}
+
+	if(blk_prog)
+	{
+		GFX_DeleteProgram(blk_prog);
+		blk_prog = 0;
+	}
+
+	blk_chunk_count = 0;
+	blk_ready = false;
+}
+
+
+
+
+//======================================================================
+//	Apercu 3D de la selection
+//
+//	Un petit cube qui tourne dans un coin de l'ecran, texture avec le
+//	bloc selectionne : on voit ce qu'on s'apprete a poser au lieu de
+//	lire un numero.
+//======================================================================
+
+static GLuint	blk_preview_vbo = 0;
+static float	blk_preview_angle = 0.0f;
+
+static void blk_DrawPreview()
+{
+	blkvertex_t	verts[36];
+	float		mvp[16];
+	float		ca, sa, ct, st;
+	float		r[9];
+	float		tilt = 0.5f;		// ~28 degres, pour voir trois faces
+	float		scale = 0.16f;
+	float		cx = 0.80f;
+	float		cy = -0.66f;
+	float		sx, sy;
+	GLint		viewport[4];
+	GLint		a_pos, a_col, a_uv, a_wuv, u_mvp, u_tex;
+	int		face, corner, t, count = 0;
+	int		tex_type;
+	hBool		is_entity;
+
+	if(blk_prog == 0)
+		return;
+
+	glGetIntegerv(GL_VIEWPORT, viewport);
+	if(viewport[2] <= 0 || viewport[3] <= 0)
+		return;
+
+	is_entity = (blk_current_type >= blk_type_count) ? true : false;
+
+	// Une entite n'est pas un cube : afficher un cube qui tourne
+	// tromperait sur ce qui va etre pose. Tant que l'apercu ne sait pas
+	// dessiner le modele, on n'affiche rien et le nom fait le travail.
+	if(is_entity)
+		return;
+
+	tex_type = blk_current_type;
+
+	blk_preview_angle += 0.6f;
+	if(blk_preview_angle >= 360.0f)
+		blk_preview_angle -= 360.0f;
+
+	ca = (float)cos(blk_preview_angle * 3.14159265f / 180.0f);
+	sa = (float)sin(blk_preview_angle * 3.14159265f / 180.0f);
+	ct = (float)cos(tilt);
+	st = (float)sin(tilt);
+
+	// Rotation Y puis inclinaison X.
+	r[0] = ca;		r[1] = 0.0f;	r[2] = sa;
+	r[3] = st * sa;		r[4] = ct;	r[5] = -st * ca;
+	r[6] = -ct * sa;	r[7] = st;	r[8] = ct * ca;
+
+	// Cube unite centre sur l'origine.
+	for(face = 0; face < 6; face++)
+	{
+		int	tri[6] = { 0, 1, 2, 0, 2, 3 };
+		float	shade = blk_face_shade[face];
+
+		for(t = 0; t < 6; t++)
+		{
+			float	px, py, pz;
+
+			corner = tri[t];
+
+			px = (float)blk_face_corner[face][corner][0] - 0.5f;
+			py = (float)blk_face_corner[face][corner][1] - 0.5f;
+			pz = (float)blk_face_corner[face][corner][2] - 0.5f;
+
+			verts[count].x = px;
+			verts[count].y = py;
+			verts[count].z = pz;
+			verts[count].r = blk_tint[tex_type].r * shade;
+			verts[count].g = blk_tint[tex_type].g * shade;
+			verts[count].b = blk_tint[tex_type].b * shade;
+			verts[count].u = blk_corner_uv[corner][0];
+			verts[count].v = blk_corner_uv[corner][1];
+			// Texture entiere sur chaque face : c'est une vignette,
+			// pas un morceau de mur.
+			verts[count].wu = blk_corner_uv[corner][0];
+			verts[count].wv = blk_corner_uv[corner][1];
+			count++;
+		}
+	}
+
+	// Projection orthographique repliee dans un coin, ratio corrige
+	// pour que le cube reste cubique.
+	sy = scale;
+	sx = scale * (float)viewport[3] / (float)viewport[2];
+
+	memset(mvp, 0, sizeof(mvp));
+	mvp[0] = sx * r[0];	mvp[4] = sx * r[1];	mvp[8]  = sx * r[2];	mvp[12] = cx;
+	mvp[1] = sy * r[3];	mvp[5] = sy * r[4];	mvp[9]  = sy * r[5];	mvp[13] = cy;
+	mvp[2] = 0.001f * r[6];	mvp[6] = 0.001f * r[7];	mvp[10] = 0.001f * r[8];	mvp[14] = 0.0f;
+	mvp[15] = 1.0f;
+
+	if(blk_preview_vbo == 0)
+		GFX_GenBuffers(1, &blk_preview_vbo);
+
+	GFX_BindBuffer(GL_ARRAY_BUFFER, blk_preview_vbo);
+	GFX_BufferData(GL_ARRAY_BUFFER, count * sizeof(blkvertex_t), verts, GL_DYNAMIC_DRAW);
+
+	GFX_UseProgram(blk_prog);
+
+	u_mvp = GFX_GetUniformLocation(blk_prog, "u_mvp");
+	if(u_mvp >= 0)
+		GFX_UniformMatrix4fv(u_mvp, 1, GL_FALSE, mvp);
+
+	u_tex = GFX_GetUniformLocation(blk_prog, "u_tex");
+	if(u_tex >= 0)
+	{
+		GFX_ActiveTexture(GL_TEXTURE0);
+		glEnable(GL_TEXTURE_2D);
+		glBindTexture(GL_TEXTURE_2D, (GLuint)blk_tex[tex_type]);
+		GFX_Uniform1i(u_tex, 0);
+	}
+
+	a_pos = GFX_GetAttribLocation(blk_prog, "a_pos");
+	a_col = GFX_GetAttribLocation(blk_prog, "a_col");
+	a_uv = GFX_GetAttribLocation(blk_prog, "a_uv");
+	a_wuv = GFX_GetAttribLocation(blk_prog, "a_wuv");
+
+	if(a_pos >= 0)
+	{
+		GFX_EnableVertexAttribArray(a_pos);
+		GFX_VertexAttribPointer(a_pos, 3, GL_FLOAT, GL_FALSE,
+			sizeof(blkvertex_t), (void *)0);
+	}
+	if(a_col >= 0)
+	{
+		GFX_EnableVertexAttribArray(a_col);
+		GFX_VertexAttribPointer(a_col, 3, GL_FLOAT, GL_FALSE,
+			sizeof(blkvertex_t), (void *)(3 * sizeof(float)));
+	}
+	if(a_uv >= 0)
+	{
+		GFX_EnableVertexAttribArray(a_uv);
+		GFX_VertexAttribPointer(a_uv, 2, GL_FLOAT, GL_FALSE,
+			sizeof(blkvertex_t), (void *)(6 * sizeof(float)));
+	}
+	if(a_wuv >= 0)
+	{
+		GFX_EnableVertexAttribArray(a_wuv);
+		GFX_VertexAttribPointer(a_wuv, 2, GL_FLOAT, GL_FALSE,
+			sizeof(blkvertex_t), (void *)(8 * sizeof(float)));
+	}
+
+	// Depth test actif mais tampon local : le cube doit se cacher
+	// lui meme sans etre masque par la scene.
+	glClear(GL_DEPTH_BUFFER_BIT);
+	glEnable(GL_DEPTH_TEST);
+	glDisable(GL_CULL_FACE);
+
+	glDrawArrays(GL_TRIANGLES, 0, count);
+
+	if(a_pos >= 0)	GFX_DisableVertexAttribArray(a_pos);
+	if(a_col >= 0)	GFX_DisableVertexAttribArray(a_col);
+	if(a_uv >= 0)	GFX_DisableVertexAttribArray(a_uv);
+	if(a_wuv >= 0)	GFX_DisableVertexAttribArray(a_wuv);
+}
+
+//======================================================================
+//	Surlignage du bloc vise
+//======================================================================
+
+static void blk_DrawHighlight(const float *mvp)
+{
+	// 24 sommets pour les 12 aretes du cube, puis 8 pour les 4 aretes
+	// de la face visee.
+	float	verts[32 * 3];
+	float	s = blocksize.value;
+	float	m = 0.02f;	// leger gonflement, sinon les aretes z-fightent
+	vect_t	dir;
+	int	hx, hy, hz, px, py, pz;
+	float	x0, y0, z0, x1, y1, z1;
+	GLint	a_pos, u_mvp, u_color;
+	int	n = 0;
+	int	e;
+	int	hit_face = -1;
+
+	// Les 12 aretes du cube, en paires de sommets.
+	static const int edge[12][6] =
+	{
+		{0,0,0, 1,0,0}, {1,0,0, 1,1,0}, {1,1,0, 0,1,0}, {0,1,0, 0,0,0},
+		{0,0,1, 1,0,1}, {1,0,1, 1,1,1}, {1,1,1, 0,1,1}, {0,1,1, 0,0,1},
+		{0,0,0, 0,0,1}, {1,0,0, 1,0,1}, {1,1,0, 1,1,1}, {0,1,0, 0,1,1}
+	};
+
+	if(blk_line_prog == 0)
+		return;
+
+	if(s <= 0.0f)
+		s = 32.0f;
+
+	dir = blk_ViewDir();
+
+	if(blk_RayCast(gCamera.Pos, dir, s * 8.0f, &hx, &hy, &hz, &px, &py, &pz) == false)
+		return;
+
+	x0 = ((float)hx - m) * s;	x1 = ((float)hx + 1.0f + m) * s;
+	y0 = ((float)hy - m) * s;	y1 = ((float)hy + 1.0f + m) * s;
+	z0 = ((float)hz - m) * s;	z1 = ((float)hz + 1.0f + m) * s;
+
+	// La cellule vide precedant l'impact donne la face traversee, donc
+	// le cote ou viendra se coller le prochain bloc.
+	if(px - hx ==  1)	hit_face = 0;
+	else if(px - hx == -1)	hit_face = 1;
+	else if(py - hy ==  1)	hit_face = 2;
+	else if(py - hy == -1)	hit_face = 3;
+	else if(pz - hz ==  1)	hit_face = 4;
+	else if(pz - hz == -1)	hit_face = 5;
+
+	for(e = 0; e < 12; e++)
+	{
+		int	k;
+
+		for(k = 0; k < 2; k++)
+		{
+			verts[n++] = edge[e][k * 3 + 0] ? x1 : x0;
+			verts[n++] = edge[e][k * 3 + 1] ? y1 : y0;
+			verts[n++] = edge[e][k * 3 + 2] ? z1 : z0;
+		}
+	}
+
+	// Contour de la face visee, legerement decolle vers l'exterieur
+	// pour ne pas se confondre avec les aretes du cube.
+	if(hit_face >= 0)
+	{
+		float	push = s * 0.06f;
+		int	k;
+
+		for(k = 0; k < 4; k++)
+		{
+			int	c0 = k;
+			int	c1 = (k + 1) & 3;
+			int	corner[2];
+			int	e;
+
+			corner[0] = c0;
+			corner[1] = c1;
+
+			for(e = 0; e < 2; e++)
+			{
+				int	cc = corner[e];
+
+				verts[n++] = (blk_face_corner[hit_face][cc][0] ? x1 : x0)
+					+ blk_face_dir[hit_face][0] * push;
+				verts[n++] = (blk_face_corner[hit_face][cc][1] ? y1 : y0)
+					+ blk_face_dir[hit_face][1] * push;
+				verts[n++] = (blk_face_corner[hit_face][cc][2] ? z1 : z0)
+					+ blk_face_dir[hit_face][2] * push;
+			}
+		}
+	}
+
+	if(blk_line_vbo == 0)
+		GFX_GenBuffers(1, &blk_line_vbo);
+
+	GFX_BindBuffer(GL_ARRAY_BUFFER, blk_line_vbo);
+	GFX_BufferData(GL_ARRAY_BUFFER, n * sizeof(float), verts, GL_DYNAMIC_DRAW);
+
+	GFX_UseProgram(blk_line_prog);
+
+	u_mvp = GFX_GetUniformLocation(blk_line_prog, "u_mvp");
+	if(u_mvp >= 0)
+		GFX_UniformMatrix4fv(u_mvp, 1, GL_FALSE, mvp);
+
+	u_color = GFX_GetUniformLocation(blk_line_prog, "u_color");
+
+	a_pos = GFX_GetAttribLocation(blk_line_prog, "a_pos");
+	if(a_pos >= 0)
+	{
+		GFX_EnableVertexAttribArray(a_pos);
+		GFX_VertexAttribPointer(a_pos, 3, GL_FLOAT, GL_FALSE,
+			3 * sizeof(float), (void *)0);
+	}
+
+	glDisable(GL_TEXTURE_2D);
+
+	// Le cube en trait sobre : il situe le bloc.
+	if(u_color >= 0)
+	{
+		float	dim[3] = { 0.55f, 0.45f, 0.15f };
+		GFX_Uniform3fv(u_color, 1, dim);
+	}
+
+	glLineWidth(1.5f);
+	glDrawArrays(GL_LINES, 0, 24);
+
+	// La face visee en trait vif : elle dit de quel cote se posera le
+	// prochain bloc.
+	if(hit_face >= 0)
+	{
+		if(u_color >= 0)
+		{
+			float	bright[3] = { 1.0f, 0.95f, 0.35f };
+			GFX_Uniform3fv(u_color, 1, bright);
+		}
+
+		glLineWidth(3.0f);
+		glDrawArrays(GL_LINES, 24, 8);
+	}
+
+	glLineWidth(1.0f);
+
+	if(a_pos >= 0)
+		GFX_DisableVertexAttribArray(a_pos);
+}
+
+
+// Viseur : quatre segments en croix, dessines directement en espace clip
+// pour ne dependre ni de la camera ni des matrices du moteur. Il change
+// de teinte quand un bloc est effectivement vise, ce qui evite d'appuyer
+// dans le vide sans le savoir.
+static void blk_DrawCrosshair(hBool on_target)
+{
+	float	verts[8 * 3];
+	GLint	viewport[4];
+	float	gap, len;
+	float	sx, sy;
+	GLint	a_pos, u_mvp, u_color;
+	float	identity[16];
+	int	n = 0;
+	int	i;
+
+	if(blk_line_prog == 0)
+		return;
+
+	glGetIntegerv(GL_VIEWPORT, viewport);
+
+	if(viewport[2] <= 0 || viewport[3] <= 0)
+		return;
+
+	// Taille en pixels convertie en unites d'ecran, pour rester carre
+	// quel que soit le format de la fenetre.
+	sx = 2.0f / (float)viewport[2];
+	sy = 2.0f / (float)viewport[3];
+
+	gap = 4.0f;
+	len = 12.0f;
+
+	// Horizontal gauche / droite, vertical bas / haut.
+	verts[n++] = -len * sx; verts[n++] = 0.0f; verts[n++] = 0.0f;
+	verts[n++] = -gap * sx; verts[n++] = 0.0f; verts[n++] = 0.0f;
+
+	verts[n++] =  gap * sx; verts[n++] = 0.0f; verts[n++] = 0.0f;
+	verts[n++] =  len * sx; verts[n++] = 0.0f; verts[n++] = 0.0f;
+
+	verts[n++] = 0.0f; verts[n++] = -len * sy; verts[n++] = 0.0f;
+	verts[n++] = 0.0f; verts[n++] = -gap * sy; verts[n++] = 0.0f;
+
+	verts[n++] = 0.0f; verts[n++] =  gap * sy; verts[n++] = 0.0f;
+	verts[n++] = 0.0f; verts[n++] =  len * sy; verts[n++] = 0.0f;
+
+	memset(identity, 0, sizeof(identity));
+	identity[0] = identity[5] = identity[10] = identity[15] = 1.0f;
+
+	if(blk_line_vbo == 0)
+		GFX_GenBuffers(1, &blk_line_vbo);
+
+	GFX_BindBuffer(GL_ARRAY_BUFFER, blk_line_vbo);
+	GFX_BufferData(GL_ARRAY_BUFFER, n * sizeof(float), verts, GL_DYNAMIC_DRAW);
+
+	GFX_UseProgram(blk_line_prog);
+
+	u_mvp = GFX_GetUniformLocation(blk_line_prog, "u_mvp");
+	if(u_mvp >= 0)
+		GFX_UniformMatrix4fv(u_mvp, 1, GL_FALSE, identity);
+
+	u_color = GFX_GetUniformLocation(blk_line_prog, "u_color");
+	if(u_color >= 0)
+	{
+		float	col[3];
+
+		if(on_target)
+		{
+			col[0] = 1.0f; col[1] = 0.95f; col[2] = 0.35f;
+		}
+		else
+		{
+			col[0] = 0.85f; col[1] = 0.85f; col[2] = 0.85f;
+		}
+
+		GFX_Uniform3fv(u_color, 1, col);
+	}
+
+	a_pos = GFX_GetAttribLocation(blk_line_prog, "a_pos");
+	if(a_pos >= 0)
+	{
+		GFX_EnableVertexAttribArray(a_pos);
+		GFX_VertexAttribPointer(a_pos, 3, GL_FLOAT, GL_FALSE,
+			3 * sizeof(float), (void *)0);
+	}
+
+	glDisable(GL_TEXTURE_2D);
+	glDisable(GL_DEPTH_TEST);
+	glLineWidth(2.0f);
+	glDrawArrays(GL_LINES, 0, 8);
+	glLineWidth(1.0f);
+	glEnable(GL_DEPTH_TEST);
+
+	(void)i;
+
+	if(a_pos >= 0)
+		GFX_DisableVertexAttribArray(a_pos);
+}
+
+void blk_Draw()
+{
+	float	mvp[16];
+	GLint	a_pos, a_col, a_uv, a_wuv, u_mvp, u_tex;
+	int	i, t;
+
+	if(blk_failed)
+		return;
+
+	if(blk_Init() == false)
+		return;
+
+	// Cubisation automatique de la map a la premiere frame. On enchaine
+	// sur blockonly (sinon le BSP continue de bloquer et creuser ne sert
+	// a rien) et on masque les faces BSP, qui feraient doublon avec les
+	// cubes.
+	if(blockifyauto.value != 0.0f && blk_auto_done == false)
+	{
+		blk_auto_done = true;
+
+		blk_BlockifyMap();
+
+		if(blk_chunk_count > 0)
+		{
+			blockonly.value = 1.0f;
+
+			m_ConsPrint((char *)"block: map cubisee, creusage actif");
+		}
+	}
+
+	// Rejeu du journal, une fois par map et quel que soit le mode :
+	// la base (cubisee ou vide) etant deterministe, lui rappliquer les
+	// editions redonne exactement le monde quitte la derniere fois.
+	if(blk_journal_replayed == false)
+	{
+		blk_journal_replayed = true;
+		blk_JournalReplay();
+	}
+
+	// Pose unique de la structure de test a l'entree dans la map, pour
+	// n'avoir rien a taper en console pendant la mise au point.
+	if(blockdemo.value != 0.0f && blk_demo_done == false)
+	{
+		blk_demo_done = true;
+		blk_BuildTestStructure();
+	}
+
+	if(blk_chunk_count == 0)
+		return;
+
+	// Changer blocksize ou blocktexsize invalide toute la geometrie :
+	// on remarque les chunks pour qu'ils soient remaillees.
+	if(blocksize.value != blk_last_size || blocktexsize.value != blk_last_texsize)
+	{
+		blk_last_size = blocksize.value;
+		blk_last_texsize = blocktexsize.value;
+
+		for(i = 0; i < blk_chunk_count; i++)
+			blk_chunks[i].dirty = true;
+	}
+
+	// Les matrices doivent etre lues avant de toucher a l'etat GL.
+	gfx_GetMVP(mvp);
+
+	gfx_BeginModern();
+
+	glEnable(GL_DEPTH_TEST);
+	glDepthMask(GL_TRUE);
+	glDisable(GL_BLEND);
+	glDisable(GL_TEXTURE_2D);
+	glDisable(GL_LIGHTING);
+	// Culling volontairement desactive tant que le mailleur n'est pas
+	// fige : une erreur d'orientation rendrait la geometrie invisible
+	// et couterait une session de debug pour rien.
+	glDisable(GL_CULL_FACE);
+
+	GFX_UseProgram(blk_prog);
+
+	u_mvp = GFX_GetUniformLocation(blk_prog, "u_mvp");
+	if(u_mvp >= 0)
+		GFX_UniformMatrix4fv(u_mvp, 1, GL_FALSE, mvp);
+
+	u_tex = GFX_GetUniformLocation(blk_prog, "u_tex");
+
+	a_pos = GFX_GetAttribLocation(blk_prog, "a_pos");
+	a_col = GFX_GetAttribLocation(blk_prog, "a_col");
+	a_uv = GFX_GetAttribLocation(blk_prog, "a_uv");
+	a_wuv = GFX_GetAttribLocation(blk_prog, "a_wuv");
+
+	for(i = 0; i < blk_chunk_count; i++)
+	{
+		blkchunk_t	*chunk = &blk_chunks[i];
+
+		if(chunk->used == false)
+			continue;
+
+		if(chunk->dirty)
+			blk_BuildChunkMesh(chunk);
+
+		if(chunk->vertex_count == 0)
+			continue;
+
+		GFX_BindBuffer(GL_ARRAY_BUFFER, chunk->vbo);
+
+		if(a_pos >= 0)
+		{
+			GFX_EnableVertexAttribArray(a_pos);
+			GFX_VertexAttribPointer(a_pos, 3, GL_FLOAT, GL_FALSE,
+				sizeof(blkvertex_t), (void *)0);
+		}
+
+		if(a_col >= 0)
+		{
+			GFX_EnableVertexAttribArray(a_col);
+			GFX_VertexAttribPointer(a_col, 3, GL_FLOAT, GL_FALSE,
+				sizeof(blkvertex_t), (void *)(3 * sizeof(float)));
+		}
+
+		if(a_uv >= 0)
+		{
+			GFX_EnableVertexAttribArray(a_uv);
+			GFX_VertexAttribPointer(a_uv, 2, GL_FLOAT, GL_FALSE,
+				sizeof(blkvertex_t), (void *)(6 * sizeof(float)));
+		}
+
+		if(a_wuv >= 0)
+		{
+			GFX_EnableVertexAttribArray(a_wuv);
+			GFX_VertexAttribPointer(a_wuv, 2, GL_FLOAT, GL_FALSE,
+				sizeof(blkvertex_t), (void *)(8 * sizeof(float)));
+		}
+
+		for(t = 1; t < BLK_MAX_TYPES; t++)
+		{
+			if(chunk->range_count[t] <= 0)
+				continue;
+
+			if(u_tex >= 0)
+			{
+				GFX_ActiveTexture(GL_TEXTURE0);
+				glEnable(GL_TEXTURE_2D);
+				glBindTexture(GL_TEXTURE_2D, (GLuint)blk_tex[t]);
+				GFX_Uniform1i(u_tex, 0);
+			}
+
+			glDrawArrays(GL_TRIANGLES, chunk->range_start[t],
+				chunk->range_count[t]);
+		}
+	}
+
+	if(a_pos >= 0)	GFX_DisableVertexAttribArray(a_pos);
+	if(a_col >= 0)	GFX_DisableVertexAttribArray(a_col);
+	if(a_uv >= 0)	GFX_DisableVertexAttribArray(a_uv);
+	if(a_wuv >= 0)	GFX_DisableVertexAttribArray(a_wuv);
+
+	// Contour du bloc vise, par dessus la geometrie.
+	blk_DrawHighlight(mvp);
+
+	// Viseur, toujours visible, en dernier.
+	{
+		vect_t	dir = blk_ViewDir();
+		int	hx, hy, hz, px, py, pz;
+		hBool	on_target;
+
+		on_target = blk_RayCast(gCamera.Pos, dir,
+			blocksize.value * 8.0f, &hx, &hy, &hz, &px, &py, &pz);
+
+		blk_DrawCrosshair(on_target);
+	}
+
+	// Vignette de la selection, en dernier pour rester au premier plan.
+	blk_DrawPreview();
+
+	gfx_EndModern();
+}
+
+
+
+//======================================================================
+//	Blocs-entites
+//
+//	Certaines entrees de la palette ne posent pas un cube mais font
+//	apparaitre une entite du moteur : lampe, monstre, arme. C'est la
+//	premiere marche vers la banque de meshes de la ROADMAP — le monde
+//	stocke une reference, le moteur resout ce qu'elle designe.
+//======================================================================
+
+typedef struct tag_blkentity
+{
+	int		id;
+	const char	*name;
+
+} blkentity_t;
+
+static const blkentity_t	blk_entity[] =
+{
+	{ LAMPE,	"lampe" },
+	{ MLAMPE,	"lampe murale" },
+	{ PUMPKIN,	"citrouille" },
+	{ DEPLA,	"monstre depla" },
+	{ ZEBAT,	"monstre chauve-souris" },
+	{ MORBAK,	"monstre morbak" },
+	{ GUN1,		"arme hache" },
+	{ GUN2,		"arme arbalete" },
+	{ GUN3,		"arme tromblon" },
+	{ AMO1,		"munitions fleches" },
+	{ AMO2,		"munitions bombes" },
+	{ FIOLE1,	"fiole" }
+};
+
+#define BLK_ENTITY_COUNT	((int)(sizeof(blk_entity) / sizeof(blk_entity[0])))
+
+
+// Fait apparaitre l'entite au centre de la cellule visee.
+static void blk_SpawnEntity(int kind, int x, int y, int z)
+{
+	ANIMENTITY	anim;
+	float		s = blocksize.value;
+
+	if(kind < 0 || kind >= BLK_ENTITY_COUNT)
+		return;
+
+	// Garde-fou : une entite dont ni le maillage ni le squelette ne sont
+	// charges ferait planter le rendu. Toutes ne sont pas presentes dans
+	// toutes les maps.
+	if(gEntitiesLoadedList == NULL)
+		return;
+
+	if(gEntitiesLoadedList[blk_entity[kind].id].FaceList == NULL &&
+	   blk_entity[kind].id != DEPLA &&
+	   blk_entity[kind].id != MORBAK &&
+	   blk_entity[kind].id != ZEBAT)
+	{
+		m_ConsPrint((char *)"block: %s indisponible dans cette map",
+			blk_entity[kind].name);
+		return;
+	}
+
+	if(s <= 0.0f)
+		s = 32.0f;
+
+	o_ClearAnimFields(&anim);
+
+	anim.Pos.X = ((float)x + 0.5f) * s;
+	anim.Pos.Y = ((float)y + 0.5f) * s;
+	anim.Pos.Z = ((float)z + 0.5f) * s;
+	anim.Rot.Y = gCamera.Rot.Y;
+
+	o_AddEntityToList(blk_entity[kind].id, -1, anim, false);
+
+	m_ConsPrint((char *)"block: %s pose en (%d %d %d)",
+		blk_entity[kind].name, x, y, z);
+}
+
+//======================================================================
+//	Raycast et construction
+//======================================================================
+
+#define BLK_RAY_INFINITE	1.0e30f
+
+hBool blk_RayCast(vect_t origin, vect_t dir, float max_dist,
+	int *hit_x, int *hit_y, int *hit_z,
+	int *prev_x, int *prev_y, int *prev_z)
+{
+	float	s = blocksize.value;
+	int	x, y, z;
+	int	prevx, prevy, prevz;
+	int	stepx, stepy, stepz;
+	float	tmaxx, tmaxy, tmaxz;
+	float	tdeltax, tdeltay, tdeltaz;
+	float	t = 0.0f;
+	int	guard = 0;
+
+	if(s <= 0.0f)
+		s = 32.0f;
+
+	x = (int)floor(origin.X / s);
+	y = (int)floor(origin.Y / s);
+	z = (int)floor(origin.Z / s);
+
+	prevx = x;
+	prevy = y;
+	prevz = z;
+
+	stepx = (dir.X > 0.0f) ? 1 : ((dir.X < 0.0f) ? -1 : 0);
+	stepy = (dir.Y > 0.0f) ? 1 : ((dir.Y < 0.0f) ? -1 : 0);
+	stepz = (dir.Z > 0.0f) ? 1 : ((dir.Z < 0.0f) ? -1 : 0);
+
+	// Distance jusqu'a la premiere frontiere de cellule sur chaque axe,
+	// puis distance entre deux frontieres successives (Amanatides & Woo).
+	if(stepx != 0)
+	{
+		tmaxx = (((stepx > 0) ? (float)(x + 1) : (float)x) * s - origin.X) / dir.X;
+		tdeltax = s / (float)fabs(dir.X);
+	}
+	else { tmaxx = BLK_RAY_INFINITE; tdeltax = BLK_RAY_INFINITE; }
+
+	if(stepy != 0)
+	{
+		tmaxy = (((stepy > 0) ? (float)(y + 1) : (float)y) * s - origin.Y) / dir.Y;
+		tdeltay = s / (float)fabs(dir.Y);
+	}
+	else { tmaxy = BLK_RAY_INFINITE; tdeltay = BLK_RAY_INFINITE; }
+
+	if(stepz != 0)
+	{
+		tmaxz = (((stepz > 0) ? (float)(z + 1) : (float)z) * s - origin.Z) / dir.Z;
+		tdeltaz = s / (float)fabs(dir.Z);
+	}
+	else { tmaxz = BLK_RAY_INFINITE; tdeltaz = BLK_RAY_INFINITE; }
+
+	while(t <= max_dist && guard++ < 1024)
+	{
+		if(blk_Get(x, y, z) != BLK_AIR)
+		{
+			*hit_x = x;   *hit_y = y;   *hit_z = z;
+			*prev_x = prevx; *prev_y = prevy; *prev_z = prevz;
+			return true;
+		}
+
+		prevx = x;
+		prevy = y;
+		prevz = z;
+
+		if(tmaxx < tmaxy && tmaxx < tmaxz)	{ x += stepx; t = tmaxx; tmaxx += tdeltax; }
+		else if(tmaxy < tmaxz)			{ y += stepy; t = tmaxy; tmaxy += tdeltay; }
+		else					{ z += stepz; t = tmaxz; tmaxz += tdeltaz; }
+	}
+
+	*hit_x = x;   *hit_y = y;   *hit_z = z;
+	*prev_x = prevx; *prev_y = prevy; *prev_z = prevz;
+
+	return false;
+}
+
+
+// Direction de visee, reconstruite comme le fait cam_Move.
+static vect_t blk_ViewDir()
+{
+	vect_t	dir;
+
+	dir.X = 0.0f;
+	dir.Y = 0.0f;
+	dir.Z = -1.0f;
+
+	dir = m_RotateX(dir, cam_RotationCycle(-gCamera.Rot.X));
+	dir = m_RotateY(dir, cam_RotationCycle(gCamera.Rot.Y));
+
+	return dir;
+}
+
+
+
+// Cherche, le long du rayon, la premiere cellule vide qui touche deja un
+// bloc plein. C'est ce qui permet de prolonger un sol au dessus du vide :
+// on vise le vide au bord, et le bloc vient s'accrocher a l'arete plutot
+// que de flotter tout seul a distance fixe.
+static hBool blk_RayAttach(vect_t origin, vect_t dir, float max_dist,
+	int *out_x, int *out_y, int *out_z)
+{
+	float	s = blocksize.value;
+	int	x, y, z;
+	int	stepx, stepy, stepz;
+	float	tmaxx, tmaxy, tmaxz;
+	float	tdeltax, tdeltay, tdeltaz;
+	float	t = 0.0f;
+	int	guard = 0;
+
+	if(s <= 0.0f)
+		s = 32.0f;
+
+	x = (int)floor(origin.X / s);
+	y = (int)floor(origin.Y / s);
+	z = (int)floor(origin.Z / s);
+
+	stepx = (dir.X > 0.0f) ? 1 : ((dir.X < 0.0f) ? -1 : 0);
+	stepy = (dir.Y > 0.0f) ? 1 : ((dir.Y < 0.0f) ? -1 : 0);
+	stepz = (dir.Z > 0.0f) ? 1 : ((dir.Z < 0.0f) ? -1 : 0);
+
+	if(stepx != 0)
+	{
+		tmaxx = (((stepx > 0) ? (float)(x + 1) : (float)x) * s - origin.X) / dir.X;
+		tdeltax = s / (float)fabs(dir.X);
+	}
+	else { tmaxx = BLK_RAY_INFINITE; tdeltax = BLK_RAY_INFINITE; }
+
+	if(stepy != 0)
+	{
+		tmaxy = (((stepy > 0) ? (float)(y + 1) : (float)y) * s - origin.Y) / dir.Y;
+		tdeltay = s / (float)fabs(dir.Y);
+	}
+	else { tmaxy = BLK_RAY_INFINITE; tdeltay = BLK_RAY_INFINITE; }
+
+	if(stepz != 0)
+	{
+		tmaxz = (((stepz > 0) ? (float)(z + 1) : (float)z) * s - origin.Z) / dir.Z;
+		tdeltaz = s / (float)fabs(dir.Z);
+	}
+	else { tmaxz = BLK_RAY_INFINITE; tdeltaz = BLK_RAY_INFINITE; }
+
+	while(t <= max_dist && guard++ < 1024)
+	{
+		if(blk_Get(x, y, z) == BLK_AIR)
+		{
+			int	d;
+
+			for(d = 0; d < 6; d++)
+			{
+				if(blk_Get(x + blk_face_dir[d][0],
+					   y + blk_face_dir[d][1],
+					   z + blk_face_dir[d][2]) != BLK_AIR)
+				{
+					*out_x = x;
+					*out_y = y;
+					*out_z = z;
+					return true;
+				}
+			}
+		}
+
+		if(tmaxx < tmaxy && tmaxx < tmaxz)	{ x += stepx; t = tmaxx; tmaxx += tdeltax; }
+		else if(tmaxy < tmaxz)			{ y += stepy; t = tmaxy; tmaxy += tdeltay; }
+		else					{ z += stepz; t = tmaxz; tmaxz += tdeltaz; }
+	}
+
+	return false;
+}
+
+
+// Refuse de poser un bloc a l'endroit ou se tient le joueur : sinon on
+// s'emmure soi meme d'une pression de touche.
+static hBool blk_CellFreeForPlayer(int x, int y, int z)
+{
+	pEntity	PlayerEnt = o_FindEntity(PERSO);
+	vect_t	radius;
+	float	s = blocksize.value;
+	int	px0, px1, py0, py1, pz0, pz1;
+
+	if(PlayerEnt == NULL)
+		return true;
+
+	if(s <= 0.0f)
+		s = 32.0f;
+
+	radius = PlayerEnt->Radius;
+
+	px0 = (int)floor((gCamera.Pos.X - radius.X) / s);
+	px1 = (int)floor((gCamera.Pos.X + radius.X) / s);
+	py0 = (int)floor((gCamera.Pos.Y - radius.Y) / s);
+	py1 = (int)floor((gCamera.Pos.Y + radius.Y) / s);
+	pz0 = (int)floor((gCamera.Pos.Z - radius.Z) / s);
+	pz1 = (int)floor((gCamera.Pos.Z + radius.Z) / s);
+
+	if(x >= px0 && x <= px1 && y >= py0 && y <= py1 && z >= pz0 && z <= pz1)
+		return false;
+
+	return true;
+}
+
+void blk_ProcessInput()
+{
+	static hBool	place_was_down = false;
+	static hBool	remove_was_down = false;
+	static hBool	cycle_was_down = false;
+	static hBool	blockify_was_down = false;
+	static hBool	only_was_down = false;
+
+	hBool		blockify_down;
+	hBool		only_down;
+	hBool		pad_place = false;
+	hBool		pad_remove = false;
+	hBool		pad_cycle = false;
+	hBool		pad_blockify = false;
+	vect_t		dir;
+	float		reach;
+	int		hx, hy, hz;
+	int		px, py, pz;
+	hBool		place_down;
+	hBool		remove_down;
+	hBool		cycle_down;
+	hBool		touched;
+
+	// Avant toute chose : rattraper une chute hors de la map. Doit
+	// tourner meme sans blocs poses.
+	blk_CheckFall();
+
+	if(blk_ready == false)
+		return;
+
+	// Ne pas construire pendant qu'on tape dans la console.
+	if(IsConsoleActive)
+		return;
+
+#ifdef H_LINUX
+	// Manette Xbox : les croix, A/B/X/Y, gachettes et gachettes hautes
+	// sont deja prises par le jeu. Restent les clics de sticks et
+	// Back/Start, qu'on utilise pour la construction.
+	{
+		extern hBool	gControllerButtons[];
+
+		pad_place = gControllerButtons[SDL_CONTROLLER_BUTTON_RIGHTSTICK];
+		pad_remove = gControllerButtons[SDL_CONTROLLER_BUTTON_LEFTSTICK];
+		pad_cycle = gControllerButtons[SDL_CONTROLLER_BUTTON_BACK];
+		pad_blockify = gControllerButtons[SDL_CONTROLLER_BUTTON_START];
+	}
+
+	place_down = IN_IsPressed(SDL_SCANCODE_G) || pad_place;
+	remove_down = IN_IsPressed(SDL_SCANCODE_B) || pad_remove;
+	cycle_down = IN_IsPressed(SDL_SCANCODE_T) || pad_cycle;
+	blockify_down = IN_IsPressed(SDL_SCANCODE_Y) || pad_blockify;
+	only_down = IN_IsPressed(SDL_SCANCODE_U);
+#else
+	place_down = false;
+	remove_down = false;
+	cycle_down = false;
+	blockify_down = false;
+	only_down = false;
+#endif
+
+	// Y : cubise la geometrie BSP autour du joueur.
+	if(blockify_down && blockify_was_down == false)
+		blk_Blockify(gCamera.Pos, 16);
+	blockify_was_down = blockify_down;
+
+	// U : bascule la collision BSP, sans quoi un tunnel creuse dans les
+	// cubes reste infranchissable.
+	if(only_down && only_was_down == false)
+	{
+		blockonly.value = (blockonly.value != 0.0f) ? 0.0f : 1.0f;
+		m_ConsPrint((char *)"block: collision BSP %s",
+			blockonly.value ? "IGNOREE (on peut creuser)" : "active");
+	}
+	only_was_down = only_down;
+
+	if(cycle_down && cycle_was_down == false)
+	{
+		// La selection parcourt toute la palette — types integres puis
+		// textures recuperees de la map — et se prolonge sur les
+		// entites.
+		blk_current_type++;
+
+		if(blk_current_type >= blk_type_count + BLK_ENTITY_COUNT)
+			blk_current_type = BLK_PIERRE;
+
+		m_ConsPrint((char *)"block: %s", blk_SelectionName());
+	}
+	cycle_was_down = cycle_down;
+
+	if((place_down && place_was_down == false) ||
+	   (remove_down && remove_was_down == false))
+	{
+		dir = blk_ViewDir();
+		reach = blocksize.value * 8.0f;
+
+		touched = blk_RayCast(gCamera.Pos, dir, reach, &hx, &hy, &hz, &px, &py, &pz);
+
+		if(remove_down)
+		{
+			if(touched)
+				blk_Edit(hx, hy, hz, BLK_AIR);
+		}
+		else
+		{
+			if(touched)
+			{
+				// Pose sur la face visee.
+				if(blk_CellFreeForPlayer(px, py, pz))
+				{
+					if(blk_current_type >= blk_type_count)
+						blk_SpawnEntity(blk_current_type - blk_type_count, px, py, pz);
+					else
+						blk_Edit(px, py, pz, (byte)blk_current_type);
+				}
+			}
+			else
+			{
+				int	tx, ty, tz;
+
+				// Rien droit devant : on tente d'abord de
+				// s'accrocher a une surface rencontree le long
+				// de la visee — c'est ce qui permet de
+				// prolonger un sol au dessus du vide.
+				if(blk_RayAttach(gCamera.Pos, dir, reach, &tx, &ty, &tz) == false)
+				{
+					// Vraiment rien : pose a portee fixe,
+					// sinon impossible de demarrer dans un
+					// monde vide.
+					vect_t	target;
+					float	dist = blocksize.value * 3.0f;
+
+					target.X = gCamera.Pos.X + dir.X * dist;
+					target.Y = gCamera.Pos.Y + dir.Y * dist;
+					target.Z = gCamera.Pos.Z + dir.Z * dist;
+
+					blk_WorldToBlock(target, &tx, &ty, &tz);
+				}
+
+				if(blk_CellFreeForPlayer(tx, ty, tz))
+				{
+					if(blk_current_type >= blk_type_count)
+						blk_SpawnEntity(blk_current_type - blk_type_count, tx, ty, tz);
+					else
+						blk_Edit(tx, ty, tz, (byte)blk_current_type);
+				}
+			}
+		}
+	}
+
+	place_was_down = place_down;
+	remove_was_down = remove_down;
+}
+
+
+
+//======================================================================
+//	Journal d'editions
+//
+//	On ne sauvegarde pas les chunks mais la suite des modifications
+//	volontaires. La cubisation etant deterministe, base + journal
+//	redonne exactement le monde, pour quelques octets par edition au
+//	lieu de plusieurs megaoctets. C'est aussi la forme exacte dont le
+//	serveur aura besoin pour synchroniser : une edition est un
+//	evenement, pas un etat. Voir ROADMAP.md.
+//======================================================================
+
+#define BLK_JOURNAL_MAGIC	"# halloween world journal v1"
+
+static FILE	*blk_journal = NULL;
+static char	blk_journal_map[256] = { 0 };
+
+
+// Repertoire des mondes. Il ne peut PAS etre dans le bundle : l'app est
+// signee avec com.apple.security.app-sandbox, et un programme sandboxe
+// n'a pas le droit d'ecrire chez lui. Sous sandbox, HOME pointe deja sur
+// le conteneur de l'application, donc ce chemin y atterrit tout seul.
+static void blk_JournalDir(char *out, int size)
+{
+	const char	*home = getenv("HOME");
+
+	if(home && *home)
+		snprintf(out, size, "%s/.halloween", home);
+	else
+		snprintf(out, size, "%s%s", SYSDIR, SVGDIR);
+
+#ifdef H_WINDOWS
+	_mkdir(out);
+#else
+	mkdir(out, 0755);
+#endif
+}
+
+
+// <repertoire des mondes>/<nom de map>.journal
+static void blk_JournalPath(char *out, int size)
+{
+	char	dir[400];
+	char	base[256];
+	char	*dot;
+
+	strncpy(base, mapfile.string, sizeof(base) - 1);
+	base[sizeof(base) - 1] = '\0';
+
+	dot = strrchr(base, '.');
+	if(dot)
+		*dot = '\0';
+
+	blk_JournalDir(dir, sizeof(dir));
+
+	snprintf(out, size, "%s/%s.journal", dir, base);
+}
+
+
+static void blk_JournalClose()
+{
+	if(blk_journal)
+	{
+		fclose(blk_journal);
+		blk_journal = NULL;
+	}
+
+	blk_journal_map[0] = '\0';
+}
+
+
+static hBool blk_JournalOpen()
+{
+	char	path[512];
+	hBool	fresh;
+
+	// Changement de map : le journal precedent ne s'applique plus.
+	if(blk_journal && strcmp(blk_journal_map, mapfile.string) != 0)
+		blk_JournalClose();
+
+	if(blk_journal)
+		return true;
+
+	blk_JournalPath(path, sizeof(path));
+
+	{
+		FILE	*probe = fopen(path, "r");
+
+		fresh = (probe == NULL) ? true : false;
+		if(probe)
+			fclose(probe);
+	}
+
+	blk_journal = fopen(path, "a");
+	if(blk_journal == NULL)
+	{
+		m_ConsPrint((char *)"block: journal non ouvrable (%s)", path);
+		return false;
+	}
+
+	if(fresh)
+		fprintf(blk_journal, "%s\n", BLK_JOURNAL_MAGIC);
+
+	m_ConsPrint((char *)"block: journal %s", path);
+
+	strncpy(blk_journal_map, mapfile.string, sizeof(blk_journal_map) - 1);
+
+	return true;
+}
+
+
+void blk_Edit(int x, int y, int z, byte type)
+{
+	blk_Set(x, y, z, type);
+
+	if(blk_JournalOpen() == false)
+		return;
+
+	// Ecriture immediate : un journal append-only n'a d'interet que
+	// s'il survit a une fermeture brutale.
+	fprintf(blk_journal, "%d %d %d %d\n", x, y, z, (int)type);
+	fflush(blk_journal);
+}
+
+
+void blk_JournalReplay()
+{
+	char	path[512];
+	char	line[256];
+	FILE	*file;
+	int	applied = 0;
+
+	blk_JournalPath(path, sizeof(path));
+
+	file = fopen(path, "r");
+	if(file == NULL)
+		return;
+
+	while(fgets(line, sizeof(line), file))
+	{
+		int	x, y, z, type;
+
+		if(line[0] == '#' || line[0] == '\n')
+			continue;
+
+		if(sscanf(line, "%d %d %d %d", &x, &y, &z, &type) != 4)
+			continue;
+
+		if(type < 0 || type >= BLK_TYPE_COUNT)
+			continue;
+
+		blk_Set(x, y, z, (byte)type);
+		applied++;
+	}
+
+	fclose(file);
+
+	if(applied)
+		m_ConsPrint((char *)"block: %d editions rejouees", applied);
+}
+
+
+void blk_JournalReset()
+{
+	char	path[512];
+
+	blk_JournalClose();
+	blk_JournalPath(path, sizeof(path));
+
+	if(remove(path) == 0)
+		m_ConsPrint((char *)"block: journal efface (%s)", path);
+	else
+		m_ConsPrint((char *)"block: aucun journal a effacer");
+}
+
+//======================================================================
+//	Collision
+//
+//	Resolution axe par axe contre la grille : on tente le deplacement
+//	sur X, puis Y, puis Z, en annulant l'axe qui ferait chevaucher un
+//	bloc plein. C'est ce qui donne le glissement le long des murs.
+//======================================================================
+
+static hBool blk_SolidAt(vect_t pos, vect_t radius)
+{
+	float	s = blocksize.value;
+	int	x0, x1, y0, y1, z0, z1;
+	int	x, y, z;
+
+	if(s <= 0.0f)
+		s = 32.0f;
+
+	x0 = (int)floor((pos.X - radius.X) / s);
+	x1 = (int)floor((pos.X + radius.X) / s);
+	y0 = (int)floor((pos.Y - radius.Y) / s);
+	y1 = (int)floor((pos.Y + radius.Y) / s);
+	z0 = (int)floor((pos.Z - radius.Z) / s);
+	z1 = (int)floor((pos.Z + radius.Z) / s);
+
+	for(z = z0; z <= z1; z++)
+	for(y = y0; y <= y1; y++)
+	for(x = x0; x <= x1; x++)
+	{
+		if(blk_Get(x, y, z) != BLK_AIR)
+			return true;
+	}
+
+	return false;
+}
+
+
+// Deplacement d'un axe sur un sous-pas. Renvoie true si l'axe est
+// bloque, auquel cas la position n'avance pas sur cet axe.
+static hBool blk_TryAxis(vect_t *cur, vect_t radius, int axis, float delta)
+{
+	vect_t	probe = *cur;
+
+	if(delta == 0.0f)
+		return false;
+
+	if(axis == 0)		probe.X += delta;
+	else if(axis == 1)	probe.Y += delta;
+	else			probe.Z += delta;
+
+	if(blk_SolidAt(probe, radius))
+		return true;
+
+	*cur = probe;
+	return false;
+}
+
+
+hBool blk_ClipMoveTrace(vect_t start, vect_t *end, vect_t radius, CTRACE *trace)
+{
+	vect_t	cur;
+	vect_t	box;
+	vect_t	delta;
+	vect_t	normal;
+	float	s = blocksize.value;
+	float	longest;
+	float	step_height;
+	int	steps, i, axis;
+	hBool	blocked = false;
+
+	normal.X = normal.Y = normal.Z = 0.0f;
+
+	if(blk_ready == false || blk_chunk_count == 0)
+		return false;
+
+	if(s <= 0.0f)
+		s = 32.0f;
+
+	// Le moteur raisonne en ellipsoide, la grille en boite. Prendre le
+	// rayon tel quel donne une boite circonscrite, donc un gabarit plus
+	// large que la realite : les monstres, dont le rayon vient de la
+	// boite englobante du modele, se coincaient dans les couloirs
+	// cubises. On rentre le gabarit pour approcher l'ellipsoide.
+	box.X = radius.X * 0.72f;
+	box.Y = radius.Y * 0.92f;	// la hauteur, elle, doit rester juste
+	box.Z = radius.Z * 0.72f;
+
+	// Depart en interpenetration : cela arrive des qu'une entite est
+	// posee au ras d'un bloc, son gabarit mordant le sol. Laisser
+	// passer sans rien faire la rendrait insensible a toute collision
+	// et elle traverserait le decor. On tente donc de la degager vers
+	// le haut avant de resoudre normalement.
+	if(blk_SolidAt(start, box))
+	{
+		vect_t	freed = start;
+		int	lift;
+		hBool	rescued = false;
+
+		for(lift = 1; lift <= 24; lift++)
+		{
+			freed.Y = start.Y + (float)lift * s * 0.1f;
+
+			if(blk_SolidAt(freed, box) == false)
+			{
+				rescued = true;
+				break;
+			}
+		}
+
+		// Vraiment enfermee : on laisse passer, sinon elle resterait
+		// prisonniere pour de bon.
+		if(rescued == false)
+			return false;
+
+		start = freed;
+	}
+
+	delta.X = end->X - start.X;
+	delta.Y = end->Y - start.Y;
+	delta.Z = end->Z - start.Z;
+
+	// Sous-decoupage : un test de destination seul laisse traverser un
+	// bloc des que le pas depasse sa taille. On borne chaque sous-pas a
+	// un tiers de bloc.
+	longest = (float)fabs(delta.X);
+	if((float)fabs(delta.Y) > longest)	longest = (float)fabs(delta.Y);
+	if((float)fabs(delta.Z) > longest)	longest = (float)fabs(delta.Z);
+
+	steps = (int)(longest / (s * 0.33f)) + 1;
+	if(steps > 64)
+		steps = 64;
+
+	delta.X /= (float)steps;
+	delta.Y /= (float)steps;
+	delta.Z /= (float)steps;
+
+	// Hauteur de marche : ce qui permet de gravir un bloc sans sauter.
+	// Au dela d'un demi-bloc on escaladerait les murs.
+	step_height = s * 0.55f;
+
+	cur = start;
+
+	for(i = 0; i < steps; i++)
+	{
+		for(axis = 0; axis < 3; axis++)
+		{
+			float	d = (axis == 0) ? delta.X : (axis == 1) ? delta.Y : delta.Z;
+
+			if(blk_TryAxis(&cur, box, axis, d) == false)
+				continue;
+
+			// Axe bloque. Sur un axe horizontal, on tente une
+			// montee de marche avant d'abandonner.
+			if(axis != 1 && d != 0.0f)
+			{
+				vect_t	lifted = cur;
+
+				if(blk_TryAxis(&lifted, box, 1, step_height) == false &&
+				   blk_TryAxis(&lifted, box, axis, d) == false)
+				{
+					// La marche est franchissable : on
+					// redescend au contact.
+					vect_t	settled = lifted;
+
+					blk_TryAxis(&settled, box, 1, -step_height);
+					cur = settled;
+					continue;
+				}
+			}
+
+			blocked = true;
+
+			if(axis == 0)		normal.X = (d > 0.0f) ? -1.0f : 1.0f;
+			else if(axis == 1)	normal.Y = (d > 0.0f) ? -1.0f : 1.0f;
+			else			normal.Z = (d > 0.0f) ? -1.0f : 1.0f;
+
+			// Inutile de continuer a pousser sur cet axe.
+			if(axis == 0)		delta.X = 0.0f;
+			else if(axis == 1)	delta.Y = 0.0f;
+			else			delta.Z = 0.0f;
+		}
+	}
+
+	*end = cur;
+
+	// La physique ne se contente pas de la position : elle lit col,
+	// impact et la normale du plan pour decider du sol, du glissement
+	// et du comportement des monstres. Sans ca, le joueur flotte.
+	if(trace && blocked)
+	{
+		trace->col = true;
+		trace->impact = cur;
+		trace->IsPlan = true;
+		trace->Plan.VecteurNormal = normal;
+		trace->Plan.PointOnPlane = cur;
+		trace->type = 0;
+	}
+
+	return blocked;
+}
+
+
+void blk_ClipMove(vect_t start, vect_t *end, vect_t radius)
+{
+	blk_ClipMoveTrace(start, end, radius, NULL);
+}
+
+
+//======================================================================
+//	Cubisation de la geometrie BSP
+//
+//	bsp_FindCamera renvoie -1 hors de toute feuille, c'est a dire dans
+//	la matiere. Le moteur sait donc deja repondre a « ce point est-il
+//	dans un mur » : il suffit d'echantillonner la grille.
+//======================================================================
+
+// Boite englobante de la map = union de celles de ses feuilles BSP.
+static hBool blk_MapBounds(vect_t *out_min, vect_t *out_max)
+{
+	vect_t	bmin, bmax;
+	hBool	got = false;
+	int	i;
+
+	if(LeafArray == NULL || gNb_Leafs <= 0)
+		return false;
+
+	bmin.X = bmin.Y = bmin.Z = 0.0f;
+	bmax.X = bmax.Y = bmax.Z = 0.0f;
+
+	for(i = 0; i < gNb_Leafs; i++)
+	{
+		vect_t	lmin = LeafArray[i].bbox.BoxMin;
+		vect_t	lmax = LeafArray[i].bbox.BoxMax;
+
+		if(got == false)
+		{
+			bmin = lmin;
+			bmax = lmax;
+			got = true;
+			continue;
+		}
+
+		if(lmin.X < bmin.X) bmin.X = lmin.X;
+		if(lmin.Y < bmin.Y) bmin.Y = lmin.Y;
+		if(lmin.Z < bmin.Z) bmin.Z = lmin.Z;
+		if(lmax.X > bmax.X) bmax.X = lmax.X;
+		if(lmax.Y > bmax.Y) bmax.Y = lmax.Y;
+		if(lmax.Z > bmax.Z) bmax.Z = lmax.Z;
+	}
+
+	if(got == false)
+		return false;
+
+	*out_min = bmin;
+	*out_max = bmax;
+
+	return true;
+}
+
+
+// Retour au point de depart quand on tombe sous la map. En mode cubise
+// le sol peut comporter un trou, et rien n'arrete plus la chute.
+void blk_CheckFall()
+{
+	static hBool	limit_ready = false;
+	static float	fall_limit = 0.0f;
+	pEntity		PlayerEnt;
+
+	if(ProgramState != PS_GAME)
+		return;
+
+	if(limit_ready == false)
+	{
+		vect_t	bmin, bmax;
+		float	s = blocksize.value;
+
+		if(s <= 0.0f)
+			s = 32.0f;
+
+		if(blk_MapBounds(&bmin, &bmax) == false)
+			return;
+
+		// Sous le plancher de la map, avec une bonne marge : on ne
+		// veut pas teleporter quelqu'un qui saute dans une fosse.
+		fall_limit = bmin.Y - s * 10.0f;
+		limit_ready = true;
+	}
+
+	if(gCamera.Pos.Y > fall_limit)
+		return;
+
+	bsp_InitStartPosition(gStart, gAngleView_player);
+
+	// bsp_InitStartPosition repose la position mais pas la vitesse :
+	// sans ca on repart en chute libre depuis le spawn.
+	PlayerEnt = o_FindEntity(PERSO);
+	if(PlayerEnt)
+	{
+		PlayerEnt->ent_anim.Pos_Vel.X = 0.0f;
+		PlayerEnt->ent_anim.Pos_Vel.Y = 0.0f;
+		PlayerEnt->ent_anim.Pos_Vel.Z = 0.0f;
+		PlayerEnt->ent_anim.Pos_Acc.X = 0.0f;
+		PlayerEnt->ent_anim.Pos_Acc.Y = 0.0f;
+		PlayerEnt->ent_anim.Pos_Acc.Z = 0.0f;
+	}
+
+	m_ConsPrint((char *)"block: chute hors de la map, retour au depart");
+}
+
+
+// Une cloison plus fine qu'un bloc ne contient aucun centre de cellule :
+// echantillonner le seul centre fait disparaitre des pans entiers de mur.
+// On teste donc aussi les 8 coins, et on declare la cellule pleine des
+// que le centre l'est ou qu'une majorite de coins l'est. Le seuil evite
+// de dilater la geometrie au point de sceller les passages etroits.
+static hBool blk_CellIsSolid(vect_t p, float s)
+{
+	float	o = s * 0.34f;
+	int	i, j, k;
+	int	solid = 0;
+
+	if(bsp_FindCamera(p) < 0)
+		return true;
+
+	for(i = -1; i <= 1; i += 2)
+	for(j = -1; j <= 1; j += 2)
+	for(k = -1; k <= 1; k += 2)
+	{
+		vect_t	q;
+
+		q.X = p.X + (float)i * o;
+		q.Y = p.Y + (float)j * o;
+		q.Z = p.Z + (float)k * o;
+
+		if(bsp_FindCamera(q) < 0)
+			solid++;
+	}
+
+	return (solid >= 5) ? true : false;
+}
+
+
+void blk_Blockify(vect_t center, int radius_blocks)
+{
+	float	s = blocksize.value;
+	int	cx, cy, cz;
+	int	x, y, z;
+	int	solid = 0;
+	int	tested = 0;
+
+	if(blk_Init() == false)
+		return;
+
+	if(s <= 0.0f)
+		s = 32.0f;
+
+	if(radius_blocks < 1)
+		radius_blocks = 1;
+
+	if(radius_blocks > 40)
+		radius_blocks = 40;	// garde-fou memoire
+
+	blk_WorldToBlock(center, &cx, &cy, &cz);
+
+	for(z = cz - radius_blocks; z <= cz + radius_blocks; z++)
+	for(y = cy - radius_blocks; y <= cy + radius_blocks; y++)
+	for(x = cx - radius_blocks; x <= cx + radius_blocks; x++)
+	{
+		vect_t	p;
+
+		// Centre de la cellule.
+		p.X = ((float)x + 0.5f) * s;
+		p.Y = ((float)y + 0.5f) * s;
+		p.Z = ((float)z + 0.5f) * s;
+
+		tested++;
+
+		if(blk_CellIsSolid(p, s))
+		{
+			blk_Set(x, y, z, BLK_PIERRE);
+			solid++;
+		}
+	}
+
+	m_ConsPrint((char *)"block: %d cellules testees, %d pleines", tested, solid);
+	m_ConsPrint((char *)"block: 'blockonly 1' pour ignorer la collision BSP et pouvoir creuser");
+}
+
+
+
+// Repeint la coque des blocs avec les textures des faces d'origine :
+// sans ca, toute la map serait de la meme pierre et les niveaux
+// deviendraient meconnaissables. On echantillonne chaque face et on
+// teinte la cellule situee juste derriere elle, du cote matiere.
+static void blk_PaintFromFaces(float s)
+{
+	int	leaf;
+	int	painted = 0;
+
+	if(LeafArray == NULL || gNb_Leafs <= 0)
+		return;
+
+	for(leaf = 0; leaf < gNb_Leafs; leaf++)
+	{
+		Face_t	*face = LeafArray[leaf].faceliste;
+
+		while(face)
+		{
+			int	type = blk_TypeForTexture(face->TextureID);
+			int	v;
+
+			// Eventail de triangles depuis le premier sommet.
+			for(v = 1; v + 1 < face->NumberOfVertices; v++)
+			{
+				vect_t	a, b, c;
+				float	len;
+				int	steps, i, j;
+
+				a.X = face->Vertice[0].X;
+				a.Y = face->Vertice[0].Y;
+				a.Z = face->Vertice[0].Z;
+				b.X = face->Vertice[v].X;
+				b.Y = face->Vertice[v].Y;
+				b.Z = face->Vertice[v].Z;
+				c.X = face->Vertice[v + 1].X;
+				c.Y = face->Vertice[v + 1].Y;
+				c.Z = face->Vertice[v + 1].Z;
+
+				// Pas d'echantillonnage : environ un demi bloc,
+				// pour ne laisser aucune cellule de bord sans
+				// texture.
+				len = (float)fabs(b.X - a.X) + (float)fabs(b.Y - a.Y) + (float)fabs(b.Z - a.Z);
+				{
+					float len2 = (float)fabs(c.X - a.X) + (float)fabs(c.Y - a.Y) + (float)fabs(c.Z - a.Z);
+					if(len2 > len)
+						len = len2;
+				}
+
+				steps = (int)(len / (s * 0.5f)) + 1;
+				if(steps > 48)
+					steps = 48;
+
+				for(i = 0; i <= steps; i++)
+				for(j = 0; i + j <= steps; j++)
+				{
+					float	w1 = (float)i / (float)steps;
+					float	w2 = (float)j / (float)steps;
+					float	w0 = 1.0f - w1 - w2;
+					vect_t	p;
+					int	bx, by, bz;
+					int	k;
+
+					p.X = a.X * w0 + b.X * w1 + c.X * w2;
+					p.Y = a.Y * w0 + b.Y * w1 + c.Y * w2;
+					p.Z = a.Z * w0 + b.Z * w1 + c.Z * w2;
+
+					// La normale pointe vers la salle : on
+					// vise la cellule situee derriere. On
+					// tente les deux sens, certaines faces
+					// ayant une orientation inversee.
+					for(k = 0; k < 2; k++)
+					{
+						vect_t	q;
+						float	dir = (k == 0) ? -0.5f : 0.5f;
+
+						q.X = p.X + face->Plan.VecteurNormal.X * dir * s;
+						q.Y = p.Y + face->Plan.VecteurNormal.Y * dir * s;
+						q.Z = p.Z + face->Plan.VecteurNormal.Z * dir * s;
+
+						blk_WorldToBlock(q, &bx, &by, &bz);
+
+						if(blk_Get(bx, by, bz) == BLK_AIR)
+							continue;
+
+						blk_Set(bx, by, bz, (byte)type);
+						painted++;
+						break;
+					}
+				}
+			}
+
+			face = face->Next;
+		}
+	}
+
+	m_ConsPrint((char *)"block: %d faces texturees, %d types",
+		painted, blk_type_count - BLK_TYPE_COUNT);
+}
+
+void blk_BlockifyMap()
+{
+	float		s = blocksize.value;
+	vect_t		bmin, bmax;
+	hBool		got = false;
+	int		i;
+	int		x0, y0, z0, x1, y1, z1;
+	int		x, y, z;
+	double		cells;
+	int		solid = 0;
+
+	if(blk_Init() == false)
+		return;
+
+	if(LeafArray == NULL || gNb_Leafs <= 0)
+	{
+		m_ConsPrint((char *)"block: aucune map BSP chargee");
+		return;
+	}
+
+	if(s <= 0.0f)
+		s = 32.0f;
+
+	// Boite englobante de la map = union des boites de ses feuilles.
+	bmin.X = bmin.Y = bmin.Z = 0.0f;
+	bmax.X = bmax.Y = bmax.Z = 0.0f;
+
+	for(i = 0; i < gNb_Leafs; i++)
+	{
+		vect_t	lmin = LeafArray[i].bbox.BoxMin;
+		vect_t	lmax = LeafArray[i].bbox.BoxMax;
+
+		if(got == false)
+		{
+			bmin = lmin;
+			bmax = lmax;
+			got = true;
+			continue;
+		}
+
+		if(lmin.X < bmin.X) bmin.X = lmin.X;
+		if(lmin.Y < bmin.Y) bmin.Y = lmin.Y;
+		if(lmin.Z < bmin.Z) bmin.Z = lmin.Z;
+		if(lmax.X > bmax.X) bmax.X = lmax.X;
+		if(lmax.Y > bmax.Y) bmax.Y = lmax.Y;
+		if(lmax.Z > bmax.Z) bmax.Z = lmax.Z;
+	}
+
+	if(got == false)
+	{
+		m_ConsPrint((char *)"block: boite englobante introuvable");
+		return;
+	}
+
+	// Marge de 2 blocs : sans elle, les murs exterieurs n'auraient
+	// aucune epaisseur et on deboucherait dans le vide en creusant.
+	x0 = (int)floor(bmin.X / s) - 2;	x1 = (int)floor(bmax.X / s) + 2;
+	y0 = (int)floor(bmin.Y / s) - 2;	y1 = (int)floor(bmax.Y / s) + 2;
+	z0 = (int)floor(bmin.Z / s) - 2;	z1 = (int)floor(bmax.Z / s) + 2;
+
+	cells = (double)(x1 - x0 + 1) * (double)(y1 - y0 + 1) * (double)(z1 - z0 + 1);
+
+	m_ConsPrint((char *)"block: map %d x %d x %d blocs (%.0f cellules)",
+		x1 - x0 + 1, y1 - y0 + 1, z1 - z0 + 1, cells);
+
+	if(cells > 12000000.0)
+	{
+		m_ConsPrint((char *)"block: trop volumineux, augmente blocksize ou utilise blockify N");
+		return;
+	}
+
+	for(z = z0; z <= z1; z++)
+	for(y = y0; y <= y1; y++)
+	for(x = x0; x <= x1; x++)
+	{
+		vect_t	p;
+
+		p.X = ((float)x + 0.5f) * s;
+		p.Y = ((float)y + 0.5f) * s;
+		p.Z = ((float)z + 0.5f) * s;
+
+		if(blk_CellIsSolid(p, s))
+		{
+			blk_Set(x, y, z, BLK_PIERRE);
+			solid++;
+		}
+	}
+
+	m_ConsPrint((char *)"block: %d blocs pleins, %d chunks", solid, blk_chunk_count);
+
+	// Deuxieme passe : rendre aux blocs les textures du niveau.
+	blk_PaintFromFaces(s);
+}
+
+
+//======================================================================
+//	Affichage
+//======================================================================
+
+// Libelle de la selection courante, blocs et entites confondus.
+const char *blk_SelectionName()
+{
+	static char	buffer[64];
+
+	if(blk_current_type >= blk_type_count)
+	{
+		int	kind = blk_current_type - blk_type_count;
+
+		if(kind >= 0 && kind < BLK_ENTITY_COUNT)
+			return blk_entity[kind].name;
+
+		return "?";
+	}
+
+	if(blk_current_type < BLK_TYPE_COUNT)
+		return blk_type_name[blk_current_type];
+
+	// Types crees a la cubisation : ils n'ont pas de nom, on affiche
+	// leur rang dans la palette.
+	snprintf(buffer, sizeof(buffer), "texture map %d",
+		blk_current_type - BLK_TYPE_COUNT + 1);
+
+	return buffer;
+}
+
+
+void blk_DispHUD()
+{
+	if(blk_ready == false)
+		return;
+
+	g_DispString(14, (char *)"%s   (G poser / B retirer / T changer)",
+		blk_SelectionName());
+	g_DispString(14, (char *)"Y cubiser la map   U collision BSP: %s",
+		blockonly.value ? "ignoree" : "active");
+}
+
+
+//======================================================================
+//	Commandes console
+//======================================================================
+
+static void blk_BuildTestStructure()
+{
+	int	px, py, pz;
+	int	x, y, z;
+	int	placed = 0;
+
+	if(blk_Init() == false)
+	{
+		m_ConsPrint((char *)"block: socle indisponible");
+		return;
+	}
+
+	// Devant le joueur, pas sous ses pieds : une structure noyee dans le
+	// sol BSP ne sert a rien pour juger l'echelle.
+	{
+		vect_t	dir = blk_ViewDir();
+		vect_t	target;
+		float	dist = blocksize.value * 5.0f;
+
+		target.X = gCamera.Pos.X + dir.X * dist;
+		target.Y = gCamera.Pos.Y + dir.Y * dist;
+		target.Z = gCamera.Pos.Z + dir.Z * dist;
+
+		blk_WorldToBlock(target, &px, &py, &pz);
+	}
+
+	// Un mur de reference : 5 de large, 3 de haut, avec une rangee de
+	// citrouilles en haut pour reperer l'orientation.
+	for(x = -2; x <= 2; x++)
+	for(y = 0; y < 3; y++)
+	{
+		blk_Set(px + x, py + y, pz,
+			(y == 2) ? BLK_CITROUILLE : ((y == 0) ? BLK_PIERRE : BLK_BOIS));
+		placed++;
+	}
+
+	// Un bloc isole a cote, pour juger la taille d'un cube seul.
+	blk_Set(px + 4, py, pz, BLK_TERRE);
+	placed++;
+
+	(void)z;
+
+	m_ConsPrint((char *)"block: %d blocs poses en (%d %d %d)", placed, px, py, pz);
+}
+
+
+static void blk_cons_Clear()
+{
+	int	i;
+
+	if(blk_chunks == NULL)
+		return;
+
+	for(i = 0; i < blk_chunk_count; i++)
+	{
+		if(blk_chunks[i].vbo)
+			GFX_DeleteBuffers(1, &blk_chunks[i].vbo);
+	}
+
+	memset(blk_chunks, 0, sizeof(blkchunk_t) * BLK_MAX_CHUNKS);
+
+	for(i = 0; i < BLK_HASH_SIZE; i++)
+		blk_hash_head[i] = -1;
+
+	blk_chunk_count = 0;
+
+	m_ConsPrint((char *)"block: monde vide");
+}
+
+
+static void blk_cons_Blockify()
+{
+	int	radius = 16;
+
+	if(CmdLineArg != NULL)
+	{
+		int	value = atoi(CmdLineArg);
+
+		if(value > 0)
+			radius = value;
+	}
+
+	blk_Blockify(gCamera.Pos, radius);
+}
+
+
+// Enregistrement precoce : appele AVANT m_InitConsole, sans quoi ces
+// variables ne seraient pas connues au moment ou la config est lue et
+// startmap resterait sans effet.
+void dev_RegisterVars()
+{
+	Cvar_RegisterVariable(&blocksize);
+	Cvar_RegisterVariable(&blockdemo);
+	Cvar_RegisterVariable(&blockifyauto);
+	Cvar_RegisterVariable(&blocktexsize);
+	Cvar_RegisterVariable(&blockonly);
+	Cvar_RegisterVariable(&mousegrab);
+	Cvar_RegisterVariable(&startmap);
+	Cvar_RegisterVariable(&gfx_smoke);
+
+	Cmd_AddCommand((char *)GFXINFO, gfx_Info);
+	Cmd_AddCommand((char *)BLOCKTEST, blk_BuildTestStructure);
+	Cmd_AddCommand((char *)BLOCKCLEAR, blk_cons_Clear);
+	Cmd_AddCommand((char *)BLOCKIFY, blk_cons_Blockify);
+	Cmd_AddCommand((char *)WORLDRESET, blk_JournalReset);
+}

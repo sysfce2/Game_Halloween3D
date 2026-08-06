@@ -25,6 +25,7 @@ endfunction(configure_deps)
 
 
 add_executable(halloween
+        block.cpp
         bspfile.cpp
         bsptree.cpp
         camera.cpp

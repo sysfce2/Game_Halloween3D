@@ -96,6 +96,11 @@ struct
 } maps [MAX_MAPFILE];
 
 
+// Map chargee directement au demarrage, sans passer par la presentation
+// ni le hub. -1 = demarrage normal. Enregistree par dev_RegisterVars.
+cvar_t	startmap = { STARTMAP, "-1", -1.0f, NULL };
+
+
 
 void DispLogo(int txid)
 {
@@ -1145,6 +1150,7 @@ hBool GameProcess()
 		m_ConsoleProcess();
 		m_ReadInputs(&MouseInput);
 		m_ProcessInputs(MouseInput);
+		blk_ProcessInput();	// construction : poser / retirer un bloc
 		break;
 
 		case PS_LOADCLIENT:
@@ -1210,13 +1216,50 @@ hBool GameProcess()
 			sys_end();
 		}
 
-		if(!gIsMultiplayer)
+		// En demarrage direct (mode dev) la presentation est sautee :
+		// pas de musique de presentation a lancer.
+		if(!gIsMultiplayer && startmap.value < 0.0f)
 			game_LaunchPresMusic();
-		
+
 		game_Init();
                 
 		ds_AdjustSoundVolumes();
 		ds_AdjustMusicVolumes();
+
+		// Demarrage direct sur une map : raccourcit la boucle de test en
+		// sautant presentation et hub. startmap -1 = demarrage normal,
+		// sinon id de map (0 = h1m0). Voir ROADMAP.md, phase 1.
+		if(gIsMultiplayer == false && startmap.value >= 0.0f)
+		{
+			int	warmup;
+
+			game_LoadMap((int)startmap.value);
+
+			// game_LoadMap s'arrete sur l'ecran d'objectifs
+			// (PS_SELECTMAP). On enchaine comme le fait le clic
+			// sur PLAY, warm-up de frames compris : il cale le
+			// timer et evite un premier delta enorme.
+			if(ProgramState == PS_SELECTMAP)
+			{
+				// Pas de musique de map en mode dev.
+				ProgramState = PS_GAME;
+				gMenu_InitFirstSel = false;
+
+				// game_Init a arme un fondu vers la presentation :
+				// on le neutralise, sinon il se joue par dessus la
+				// map qu'on vient de charger.
+				gFadingDir = -1;
+				gFadingTime = 0;
+
+				for(warmup = 0; warmup < 30; warmup++)
+				{
+					gl_ClearScreen();
+					disp_Scene();
+				}
+			}
+
+			break;
+		}
 
 		// si on est en mode multiplayer on saute la presentation
 		if(gIsMultiplayer)

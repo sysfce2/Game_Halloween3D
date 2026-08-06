@@ -220,7 +220,10 @@ hBool o_IsVisible(pEntity Ent)
 	Is_visible = true;
 	if(MapDataFormat == MAP_BSP)
 	{
-		if(visent.value)
+		// En mode cubise, la visibilite BSP ne decrit plus le monde :
+		// une entite posee sur un bloc se retrouve en espace solide
+		// et serait masquee alors qu'elle est parfaitement visible.
+		if(visent.value || blockonly.value)
 			return true;
 		leaf_ent = bsp_FindCamera(Ent->ent_anim.Pos);
 		if(leaf_ent == -1)

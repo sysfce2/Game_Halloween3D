@@ -769,6 +769,9 @@ void MACStarter()
 	WorldColorG = 1;
 	WorldColorB = 1;
 	
+	// Doit preceder m_InitConsole, qui charge la config.
+	dev_RegisterVars();
+
 	if(!m_InitConsole())
 	{
 		game_QuitMessage("m_InitConsole FAILED");
@@ -861,6 +864,9 @@ int main(int argc, char **argv)
 	WorldColorG = 1;
 	WorldColorB = 1;
 
+	// Doit preceder m_InitConsole, qui charge la config.
+	dev_RegisterVars();
+
 	if(!m_InitConsole())
 	{
 		game_QuitMessage("m_InitConsole FAILED");
@@ -921,7 +927,9 @@ int main(int argc, char **argv)
 			break;
 		}
 #ifdef H_LINUX
-		if(ProgramState == PS_GAME && !grabbing)
+		// mousegrab 0 : la souris reste libre (mode dev, on joue a la
+		// manette et on garde la main sur le reste du bureau).
+		if(ProgramState == PS_GAME && !grabbing && mousegrab.value)
 		{
 			SDL_SetRelativeMouseMode(SDL_TRUE);
 			grabbing = true;
@@ -931,7 +939,7 @@ int main(int argc, char **argv)
 			SDL_SetRelativeMouseMode(SDL_FALSE);
 			grabbing = false;
 		}
-		if(warpmouse && ProgramState == PS_GAME)
+		if(warpmouse && ProgramState == PS_GAME && mousegrab.value)
 		{
 			int centerx = ScreenX[(int)videomode.value] / 2;
 			int centery = ScreenY[(int)videomode.value] / 2;

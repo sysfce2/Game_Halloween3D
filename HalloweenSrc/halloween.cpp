@@ -1188,6 +1188,9 @@ int WIN_main(void)
 //	hWndDialog = CreateDialog (ghInstance,MAKEINTRESOURCE(IDD_DIALOG4),NULL,DialogProc4);
 //	ShowWindow(hWndDialog, true);
 
+	// Doit preceder m_InitConsole, qui charge la config.
+	dev_RegisterVars();
+
 	if(!m_InitConsole())
 	{
 		game_QuitMessage("m_InitConsole FAILED");

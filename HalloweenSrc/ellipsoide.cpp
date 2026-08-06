@@ -45,7 +45,17 @@ void col_Handle(vect_t *pos, vect_t nextpos, CTRACE *trace)
 
 	if(MapDataFormat == MAP_BSP)
 	{
-		if(!trace->NoRadius)
+		// Mode cubise : le decor statique est desormais la grille de
+		// blocs. On vide la liste de feuilles pour que la passe
+		// suivante ne teste plus que les actionbrush — portes,
+		// plateformes, lave : de la geometrie animee que la grille
+		// ne sait pas representer et qui doit rester solide.
+		if(blockonly.value)
+		{
+			NLlist.NbNL = 0;
+			trace->solidspace = false;
+		}
+		else if(!trace->NoRadius)
 		{
 			MaxRadius = o_GetMaxRadius(trace->ellipsoid) + (float)Norme(dir);
 			//m_ConsPrint(">MaxRadius: %f\n", MaxRadius);
@@ -91,6 +101,15 @@ void col_Handle(vect_t *pos, vect_t nextpos, CTRACE *trace)
 	else
 	{
 		col_Unstuck(&collision, trace, pos, nextpos);		
+	}
+
+	// Les blocs poses par le joueur s'ajoutent a la geometrie BSP : on
+	// rabote la position resolue contre la grille.
+	{
+		vect_t	dest = *pos;
+
+		blk_ClipMoveTrace(VeryLastPos, &dest, trace->ellipsoid, trace);
+		*pos = dest;
 	}
 
 ok:
@@ -207,8 +226,12 @@ return destinationPoint; //
 	collision->nPass++;
 	if(collision->nPass > 4) // 6
 	{
-	//	if(developer.value)
-		m_ConsPrint("recusive error\n");
+		// Un monstre coince declenche ce cas a chaque frame. Le
+		// message inondait la console, et chaque ecriture reparcourt
+		// tout le tampon : a 166 images par seconde et plusieurs
+		// monstres, ca devient un cout reel.
+		if(developer.value)
+			m_ConsPrint("recusive error\n");
 //		collision->stuck = true;
 
 		/*

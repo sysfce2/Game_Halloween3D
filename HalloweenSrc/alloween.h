@@ -194,6 +194,7 @@ static int		ScreenY[] = { 720, 900, 1080, 1440, 2160 };
 #include "textdraw.h"
 #include "camera.h"
 #include "console.h"
+#include "block.h"
 #include "filesys.h"
 #include "ellipsoide.h"
 #include "liste.h"
@@ -220,6 +221,13 @@ extern	cvar_t	player_rvel;
 extern	cvar_t	draw_face;
 extern	cvar_t	draw_tris;
 extern	cvar_t	gfx_smoke;
+extern	cvar_t	startmap;
+extern	cvar_t	mousegrab;
+
+// Enregistre les cvars/commandes des nouveaux modules. A appeler AVANT
+// m_InitConsole, qui charge la config : sinon startmap et blocksize ne
+// seraient pas connus au moment de la lecture du fichier.
+void	dev_RegisterVars();
 extern	cvar_t	draw_one;
 extern	cvar_t	draw_portal;
 extern	cvar_t	invert_mouse;
@@ -648,6 +656,7 @@ extern	float		gAlphaFont;
 extern	int		new_fullscreen, new_videomode, new_colordepth;
 extern	float	gStoryDisp_time;
 extern	float	gFadingTime;
+extern	int	gFadingDir;
 
 
 extern	hBool	gIsMultiplayer;

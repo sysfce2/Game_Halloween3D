@@ -39,6 +39,17 @@
 #define	DRAWTRIS			"drawtris"
 #define	GFXINFO				"gfxinfo"
 #define	GFXSMOKE			"gfxsmoke"
+#define	BLOCKSIZE			"blocksize"
+#define	BLOCKTEST			"blocktest"
+#define	BLOCKCLEAR			"blockclear"
+#define	BLOCKDEMO			"blockdemo"
+#define	BLOCKONLY			"blockonly"
+#define	BLOCKIFY			"blockify"
+#define	MOUSEGRAB			"mousegrab"
+#define	BLOCKIFYAUTO			"blockifyauto"
+#define	WORLDRESET			"worldreset"
+#define	BLOCKTEXSIZE			"blocktexsize"
+#define	STARTMAP			"startmap"
 #define	DRAWONE				"drawone"
 #define	DRAWPORTAL			"drawportal"
 #define	INVERTMOUSE			"invertmouse"
@@ -232,6 +243,9 @@ void	m_cons_ChangeTerminator();
 
 
 void	Cmd_AddCommand(char *cmd_name, xcommand_t function);
+
+// Argument de la commande console en cours, NULL si aucun.
+extern	char	*CmdLineArg;
 void	m_RegisterConsoleVar();
 void	Cvar_RegisterVariable(cvar_t *variable);
 cvar_t	*Cvar_FindVar (char *var_name);

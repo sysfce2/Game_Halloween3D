@@ -19,7 +19,9 @@ gfxcaps_t	gfx_caps;
 
 // La valeur est renseignee ici en plus de la chaine : le test de fumee
 // est lu avant que Cvar_RegisterVariable ne parse le .string.
-cvar_t		gfx_smoke = { GFXSMOKE, "1", 1.0f, NULL };
+// Desactive par defaut : le test de fumee a valide la phase 0, le garder
+// affiche ne fait plus que polluer l'ecran. gfxsmoke 1 pour le rallumer.
+cvar_t		gfx_smoke = { GFXSMOKE, "0", 0.0f, NULL };
 
 static hBool	gfx_init_done = false;
 
@@ -155,10 +157,9 @@ hBool gfx_Init()
 	if(gfx_caps.ready == false)
 		m_ConsPrint((char *)"gfx: socle indisponible (%d entrees GL manquantes)", missing);
 
-	// Enregistrement tardif : la console est deja initialisee quand on
-	// arrive ici, et ca evite de toucher console.cpp (encode en ISO-8859).
-	Cvar_RegisterVariable(&gfx_smoke);
-	Cmd_AddCommand((char *)GFXINFO, gfx_Info);
+	// La cvar gfx_smoke et la commande gfxinfo sont enregistrees tot,
+	// par dev_RegisterVars (voir block.cpp), pour etre lisibles depuis
+	// le fichier de configuration.
 
 	return gfx_caps.ready;
 }
@@ -240,6 +241,35 @@ void gfx_EndModern()
 
 	glPopClientAttrib();
 	glPopAttrib();
+}
+
+
+//======================================================================
+//	Pont de matrices
+//======================================================================
+
+void gfx_GetMVP(float out_mvp[16])
+{
+	float	proj[16];
+	float	modelview[16];
+	int	col, row, k;
+	float	sum;
+
+	glGetFloatv(GL_PROJECTION_MATRIX, proj);
+	glGetFloatv(GL_MODELVIEW_MATRIX, modelview);
+
+	// Matrices colonne-majeures : M[colonne * 4 + ligne].
+	for(col = 0; col < 4; col++)
+	{
+		for(row = 0; row < 4; row++)
+		{
+			sum = 0.0f;
+			for(k = 0; k < 4; k++)
+				sum += proj[k * 4 + row] * modelview[col * 4 + k];
+
+			out_mvp[col * 4 + row] = sum;
+		}
+	}
 }
 
 
