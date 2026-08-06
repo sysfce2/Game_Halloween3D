@@ -2510,6 +2510,36 @@ void game_LoadMap(int map_id)
 	game_InitStatutBar();
 }
 
+
+// Charge une map et enchaine jusqu'au jeu, sans passer par l'ecran
+// d'objectifs. Meme sequence que le clic sur PLAY : c'est ce qui permet
+// de naviguer d'une map a l'autre depuis une sortie posee dans le monde.
+void game_GotoMap(int map_id)
+{
+	int	warmup;
+
+	if(map_id < 0)
+		map_id = 0;
+
+	game_LoadMap(map_id);
+
+	if(ProgramState != PS_SELECTMAP)
+		return;
+
+	ProgramState = PS_GAME;
+	gMenu_InitFirstSel = false;
+
+	gFadingDir = -1;
+	gFadingTime = 0;
+
+	for(warmup = 0; warmup < 30; warmup++)
+	{
+		gl_ClearScreen();
+		disp_Scene();
+	}
+}
+
+
 void game_InitCameraShow_letter()
 {
 	float	duree = 4000;

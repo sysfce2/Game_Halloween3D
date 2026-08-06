@@ -1056,6 +1056,10 @@ void gl_SwapBuffer()
 	// Chemin de rendu moderne (VBO + shaders). Dessine en dernier, par
 	// dessus la scene fixed-function. Voir ROADMAP.md, phase 0.
 	gfx_DrawSmokeTest();
+
+	// Viseur et vignette : ici et pas avant, car la vignette efface le
+	// tampon de profondeur.
+	blk_DrawOverlay();
 	/*
 	if(ProgramState != PS_LOGO)
 	{

@@ -49,6 +49,7 @@
 #define	BLOCKIFYAUTO			"blockifyauto"
 #define	WORLDRESET			"worldreset"
 #define	BLOCKTEXSIZE			"blocktexsize"
+#define	EDITMODE			"editmode"
 #define	STARTMAP			"startmap"
 #define	DRAWONE				"drawone"
 #define	DRAWPORTAL			"drawportal"

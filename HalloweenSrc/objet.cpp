@@ -220,11 +220,31 @@ hBool o_IsVisible(pEntity Ent)
 	Is_visible = true;
 	if(MapDataFormat == MAP_BSP)
 	{
-		// En mode cubise, la visibilite BSP ne decrit plus le monde :
-		// une entite posee sur un bloc se retrouve en espace solide
-		// et serait masquee alors qu'elle est parfaitement visible.
-		if(visent.value || blockonly.value)
+		if(visent.value)
 			return true;
+
+		// En mode cubise, la visibilite BSP ne decrit plus le monde :
+		// une entite posee sur un bloc se retrouve en espace solide.
+		// On la remplace par une ligne de vue dans la grille, sinon
+		// toutes les entites de la map seraient visibles a travers
+		// les murs.
+		if(blockonly.value)
+		{
+			// Le joueur reste soumis au traitement d'origine : en
+			// vue subjective son propre modele ne doit pas etre
+			// dessine autour de la camera.
+			if(Ent->entity_id == PERSO)
+				return false;
+
+			// Tres proche : toujours visible. La ligne de vue
+			// traverserait le sol sur lequel l'objet repose et le
+			// masquerait a tort — c'est le cas des lettres a
+			// ramasser, posees au ras du sol.
+			if(m_Distance(gCamera.Pos, Ent->ent_anim.Pos) < blocksize.value * 3.0f)
+				return true;
+
+			return blk_LineOfSight(gCamera.Pos, Ent->ent_anim.Pos);
+		}
 		leaf_ent = bsp_FindCamera(Ent->ent_anim.Pos);
 		if(leaf_ent == -1)
 		{

@@ -15,7 +15,7 @@
 // scripts de map, une porte s'ouvre de 90 unites et la distance
 // d'activation vaut 45. Le joueur fait donc environ 65 de haut, ce qui
 // place le bloc autour de 32 (joueur ~2 blocs, porte ~3).
-cvar_t		blocksize = { BLOCKSIZE, "20", 20.0f, NULL };
+cvar_t		blocksize = { BLOCKSIZE, "12", 12.0f, NULL };
 
 // Ignore la collision BSP : seuls les blocs arretent le joueur. C'est la
 // condition pour qu'un tunnel creuse dans une zone cubisee soit
@@ -41,6 +41,10 @@ cvar_t		blockifyauto = { BLOCKIFYAUTO, "0", 0.0f, NULL };
 // se repeter sur chaque cube.
 cvar_t		blocktexsize = { BLOCKTEXSIZE, "128", 128.0f, NULL };
 
+// Mode edition. A 0 on joue : ni construction, ni viseur de pose, ni
+// vignette — le jeu se comporte normalement. A 1 on edite.
+cvar_t		editmode = { EDITMODE, "1", 1.0f, NULL };
+
 
 static blkchunk_t	*blk_chunks = NULL;
 static int		blk_chunk_count = 0;
@@ -56,6 +60,10 @@ static hBool		blk_auto_done = false;
 static float		blk_last_size = 0.0f;
 static float		blk_last_texsize = 0.0f;
 static hBool		blk_journal_replayed = false;
+static char		blk_loaded_map[256] = { 0 };
+static int		blk_pending_map = -1;
+
+static void		blk_ClearWorld();
 
 static void		blk_BuildTestStructure();
 static vect_t		blk_ViewDir();
@@ -77,7 +85,7 @@ typedef struct tag_blktype
 
 static const char	*blk_type_name[BLK_TYPE_COUNT] =
 {
-	"air", "pierre", "terre", "bois", "citrouille"
+	"air", "pierre", "terre", "bois", "citrouille", "SORTIE (map suivante)", "lave"
 };
 
 // Type pose par la touche de construction.
@@ -90,7 +98,9 @@ static const blktype_t	blk_palette[BLK_TYPE_COUNT] =
 	{ 1.00f, 1.00f, 1.00f },	// BLK_PIERRE
 	{ 0.85f, 0.68f, 0.48f },	// BLK_TERRE
 	{ 1.00f, 0.95f, 0.85f },	// BLK_BOIS
-	{ 1.00f, 0.55f, 0.15f }		// BLK_CITROUILLE
+	{ 1.00f, 0.55f, 0.15f },	// BLK_CITROUILLE
+	{ 0.35f, 1.00f, 0.55f },	// BLK_SORTIE, vert franc pour la reperer
+	{ 1.00f, 1.00f, 1.00f }		// BLK_LAVA, teinte donnee par le shader
 };
 
 // Textures du jeu reutilisees par type. im_Load renvoie un index de la
@@ -101,7 +111,9 @@ static const char	*blk_tex_name[BLK_TYPE_COUNT] =
 	"murfinal.tga",		// BLK_PIERRE
 	"Asphalt2.tga",		// BLK_TERRE
 	"Oldwood.tga",		// BLK_BOIS
-	"Oldwood.tga"		// BLK_CITROUILLE, teinte en orange
+	"Oldwood.tga",		// BLK_CITROUILLE, teinte en orange
+	"murfinal.tga",		// BLK_SORTIE
+	NULL			// BLK_LAVA, texture prise sur la map
 };
 
 // Table dynamique : un type par texture. Les premiers slots sont les
@@ -837,6 +849,305 @@ static void blk_DrawPreview()
 	if(a_wuv >= 0)	GFX_DisableVertexAttribArray(a_wuv);
 }
 
+
+//======================================================================
+//	Lave
+//
+//	Le moteur animait la lave par un simple defilement d'UV en
+//	fixed-function. On la sort de ce chemin pour la rendre en GLSL :
+//	deux couches de texture qui derivent en sens contraires, chacune
+//	deformee par une sinusoide, plus une pulsation de braise.
+//======================================================================
+
+#define BLK_MAX_LAVA_FACES	512
+
+typedef struct tag_blklava
+{
+	Face_t	*face;
+	int	brush;		// index d'actionbrush, -1 si decor statique
+
+} blklava_t;
+
+static blklava_t	blk_lava_face[BLK_MAX_LAVA_FACES];
+static int		blk_lava_count = 0;
+static hBool		blk_lava_scanned = false;
+static int		blk_lava_tex = 0;
+static GLuint		blk_lava_prog = 0;
+static GLuint		blk_lava_vbo = 0;
+
+static const char *blk_lava_vs =
+	"#version 120\n"
+	"attribute vec3 a_pos;\n"
+	"attribute vec2 a_uv;\n"
+	"uniform mat4 u_mvp;\n"
+	"varying vec2 v_uv;\n"
+	"void main()\n"
+	"{\n"
+	"	v_uv = a_uv;\n"
+	"	gl_Position = u_mvp * vec4(a_pos, 1.0);\n"
+	"}\n";
+
+static const char *blk_lava_fs =
+	"#version 120\n"
+	"uniform sampler2D u_tex;\n"
+	"uniform float u_time;\n"
+	"varying vec2 v_uv;\n"
+	"void main()\n"
+	"{\n"
+	"	// Deux couches qui derivent en sens opposes : c'est le\n"
+	"	// croisement des deux qui donne le brassage.\n"
+	"	vec2 a = v_uv + vec2(u_time * 0.030, u_time * 0.017);\n"
+	"	vec2 b = v_uv * 0.70 - vec2(u_time * 0.021, u_time * 0.011);\n"
+	"	a += 0.030 * vec2(sin(v_uv.y * 12.0 + u_time * 1.7),\n"
+	"			  cos(v_uv.x * 11.0 + u_time * 1.3));\n"
+	"	b += 0.022 * vec2(cos(v_uv.x *  9.0 - u_time * 1.1),\n"
+	"			  sin(v_uv.y * 10.0 - u_time * 0.9));\n"
+	"	vec3 c = mix(texture2D(u_tex, a).rgb, texture2D(u_tex, b).rgb, 0.5);\n"
+	"	// Pulsation de braise, decalee dans l'espace pour eviter que\n"
+	"	// toute la surface batte en meme temps.\n"
+	"	float glow = 0.78 + 0.34 * sin(u_time * 2.0 + v_uv.x * 6.0 + v_uv.y * 4.0);\n"
+	"	c *= vec3(1.45, 0.80, 0.45) * glow;\n"
+	"	gl_FragColor = vec4(c, 1.0);\n"
+	"}\n";
+
+
+static void blk_LavaCollectList(Face_t *list, int brush)
+{
+	Face_t	*f;
+
+	for(f = list; f; f = f->Next)
+	{
+		if(f->Type != LAVA)
+			continue;
+
+		if(blk_lava_count >= BLK_MAX_LAVA_FACES)
+			return;
+
+		blk_lava_face[blk_lava_count].face = f;
+		blk_lava_face[blk_lava_count].brush = brush;
+		blk_lava_count++;
+
+		if(blk_lava_tex == 0)
+			blk_lava_tex = f->TextureID;
+	}
+}
+
+
+static void blk_LavaScan()
+{
+	int	i;
+
+	blk_lava_count = 0;
+	blk_lava_tex = 0;
+
+	if(LeafArray)
+	{
+		for(i = 0; i < gNb_Leafs; i++)
+			blk_LavaCollectList(LeafArray[i].faceliste, -1);
+	}
+
+	for(i = 0; i < gNb_ActionBrush; i++)
+		blk_LavaCollectList(ActionBrushTab[i].FaceList, i);
+
+	if(blk_lava_prog == 0)
+		blk_lava_prog = gfx_BuildProgram(blk_lava_vs, blk_lava_fs);
+
+	if(blk_lava_count)
+		m_ConsPrint((char *)"block: %d faces de lave", blk_lava_count);
+}
+
+
+static void blk_DrawLava_unused(const float *mvp)
+{
+	static blkvertex_t	verts[BLK_MAX_LAVA_FACES * 24];
+	int			count = 0;
+	int			i, v, t;
+	float			ts = blocktexsize.value;
+	GLint			a_pos, a_uv, u_mvp, u_tex, u_time;
+
+	if(blk_lava_scanned == false)
+	{
+		blk_lava_scanned = true;
+		blk_LavaScan();
+	}
+
+	if(blk_lava_count == 0 || blk_lava_prog == 0)
+		return;
+
+	if(ts <= 0.0f)
+		ts = 128.0f;
+
+	// Reconstruit a chaque frame : les faces portees par un actionbrush
+	// se deplacent, et elles sont trop peu nombreuses pour que ca pese.
+	for(i = 0; i < blk_lava_count; i++)
+	{
+		Face_t	*f = blk_lava_face[i].face;
+		vect_t	off;
+
+		off.X = off.Y = off.Z = 0.0f;
+
+		if(blk_lava_face[i].brush >= 0)
+			off = ActionBrushTab[blk_lava_face[i].brush].script.Pos;
+
+		for(v = 1; v + 1 < f->NumberOfVertices; v++)
+		{
+			int	idx[3];
+
+			idx[0] = 0;
+			idx[1] = v;
+			idx[2] = v + 1;
+
+			for(t = 0; t < 3; t++)
+			{
+				Point_t	*pt = &f->Vertice[idx[t]];
+
+				if(count >= BLK_MAX_LAVA_FACES * 24)
+					break;
+
+				verts[count].x = pt->X + off.X;
+				verts[count].y = pt->Y + off.Y;
+				verts[count].z = pt->Z + off.Z;
+				verts[count].u = pt->U;
+				verts[count].v = pt->V;
+				verts[count].wu = pt->U;
+				verts[count].wv = pt->V;
+				verts[count].r = 1.0f;
+				verts[count].g = 1.0f;
+				verts[count].b = 1.0f;
+				count++;
+			}
+		}
+	}
+
+	if(count == 0)
+		return;
+
+	if(blk_lava_vbo == 0)
+		GFX_GenBuffers(1, &blk_lava_vbo);
+
+	GFX_BindBuffer(GL_ARRAY_BUFFER, blk_lava_vbo);
+	GFX_BufferData(GL_ARRAY_BUFFER, count * sizeof(blkvertex_t), verts, GL_DYNAMIC_DRAW);
+
+	GFX_UseProgram(blk_lava_prog);
+
+	u_mvp = GFX_GetUniformLocation(blk_lava_prog, "u_mvp");
+	if(u_mvp >= 0)
+		GFX_UniformMatrix4fv(u_mvp, 1, GL_FALSE, mvp);
+
+	u_time = GFX_GetUniformLocation(blk_lava_prog, "u_time");
+	if(u_time >= 0)
+		GFX_Uniform1f(u_time, (float)disp_GetClock() * 0.001f);
+
+	u_tex = GFX_GetUniformLocation(blk_lava_prog, "u_tex");
+	if(u_tex >= 0)
+	{
+		GFX_ActiveTexture(GL_TEXTURE0);
+		glEnable(GL_TEXTURE_2D);
+		glBindTexture(GL_TEXTURE_2D, (GLuint)blk_lava_tex);
+		GFX_Uniform1i(u_tex, 0);
+	}
+
+	a_pos = GFX_GetAttribLocation(blk_lava_prog, "a_pos");
+	a_uv = GFX_GetAttribLocation(blk_lava_prog, "a_uv");
+
+	if(a_pos >= 0)
+	{
+		GFX_EnableVertexAttribArray(a_pos);
+		GFX_VertexAttribPointer(a_pos, 3, GL_FLOAT, GL_FALSE,
+			sizeof(blkvertex_t), (void *)0);
+	}
+	if(a_uv >= 0)
+	{
+		GFX_EnableVertexAttribArray(a_uv);
+		GFX_VertexAttribPointer(a_uv, 2, GL_FLOAT, GL_FALSE,
+			sizeof(blkvertex_t), (void *)(6 * sizeof(float)));
+	}
+
+	glEnable(GL_DEPTH_TEST);
+	glDepthMask(GL_TRUE);
+	glDisable(GL_BLEND);
+	glDisable(GL_CULL_FACE);
+
+	glDrawArrays(GL_TRIANGLES, 0, count);
+
+	if(a_pos >= 0)	GFX_DisableVertexAttribArray(a_pos);
+	if(a_uv >= 0)	GFX_DisableVertexAttribArray(a_uv);
+}
+
+
+// Seconde passe : les blocs de lave, avec leur programme anime. Ils sont
+// deja dans le VBO des chunks, il suffit de redessiner leur plage.
+static void blk_DrawLavaBlocks(const float *mvp)
+{
+	GLint	a_pos, a_uv, u_mvp, u_tex, u_time;
+	int	i;
+
+	if(blk_lava_prog == 0)
+	{
+		blk_lava_prog = gfx_BuildProgram(blk_lava_vs, blk_lava_fs);
+
+		if(blk_lava_prog == 0)
+			return;
+	}
+
+	if(blk_tex[BLK_LAVA] == 0)
+		return;
+
+	GFX_UseProgram(blk_lava_prog);
+
+	u_mvp = GFX_GetUniformLocation(blk_lava_prog, "u_mvp");
+	if(u_mvp >= 0)
+		GFX_UniformMatrix4fv(u_mvp, 1, GL_FALSE, mvp);
+
+	u_time = GFX_GetUniformLocation(blk_lava_prog, "u_time");
+	if(u_time >= 0)
+		GFX_Uniform1f(u_time, (float)disp_GetClock() * 0.001f);
+
+	u_tex = GFX_GetUniformLocation(blk_lava_prog, "u_tex");
+	if(u_tex >= 0)
+	{
+		GFX_ActiveTexture(GL_TEXTURE0);
+		glEnable(GL_TEXTURE_2D);
+		glBindTexture(GL_TEXTURE_2D, (GLuint)blk_tex[BLK_LAVA]);
+		GFX_Uniform1i(u_tex, 0);
+	}
+
+	a_pos = GFX_GetAttribLocation(blk_lava_prog, "a_pos");
+	a_uv = GFX_GetAttribLocation(blk_lava_prog, "a_uv");
+
+	for(i = 0; i < blk_chunk_count; i++)
+	{
+		blkchunk_t	*chunk = &blk_chunks[i];
+
+		if(chunk->range_count[BLK_LAVA] <= 0)
+			continue;
+
+		GFX_BindBuffer(GL_ARRAY_BUFFER, chunk->vbo);
+
+		if(a_pos >= 0)
+		{
+			GFX_EnableVertexAttribArray(a_pos);
+			GFX_VertexAttribPointer(a_pos, 3, GL_FLOAT, GL_FALSE,
+				sizeof(blkvertex_t), (void *)0);
+		}
+
+		// Le shader de lave echantillonne en coordonnees monde : on
+		// lui passe donc wu/wv, pas l'UV de face.
+		if(a_uv >= 0)
+		{
+			GFX_EnableVertexAttribArray(a_uv);
+			GFX_VertexAttribPointer(a_uv, 2, GL_FLOAT, GL_FALSE,
+				sizeof(blkvertex_t), (void *)(8 * sizeof(float)));
+		}
+
+		glDrawArrays(GL_TRIANGLES, chunk->range_start[BLK_LAVA],
+			chunk->range_count[BLK_LAVA]);
+	}
+
+	if(a_pos >= 0)	GFX_DisableVertexAttribArray(a_pos);
+	if(a_uv >= 0)	GFX_DisableVertexAttribArray(a_uv);
+}
+
 //======================================================================
 //	Surlignage du bloc vise
 //======================================================================
@@ -1095,6 +1406,21 @@ void blk_Draw()
 	if(blk_Init() == false)
 		return;
 
+	// Changement de map : le monde de blocs precedent n'a plus rien a
+	// voir avec celui-ci. Sans cette remise a zero on garderait les
+	// chunks de l'ancienne carte.
+	if(strcmp(blk_loaded_map, mapfile.string) != 0)
+	{
+		strncpy(blk_loaded_map, mapfile.string, sizeof(blk_loaded_map) - 1);
+
+		blk_ClearWorld();
+
+		blk_auto_done = false;
+		blk_demo_done = false;
+		blk_journal_replayed = false;
+		blk_lava_scanned = false;
+	}
+
 	// Cubisation automatique de la map a la premiere frame. On enchaine
 	// sur blockonly (sinon le BSP continue de bloquer et creuser ne sert
 	// a rien) et on masque les faces BSP, qui feraient doublon avec les
@@ -1133,15 +1459,31 @@ void blk_Draw()
 	if(blk_chunk_count == 0)
 		return;
 
-	// Changer blocksize ou blocktexsize invalide toute la geometrie :
-	// on remarque les chunks pour qu'ils soient remaillees.
-	if(blocksize.value != blk_last_size || blocktexsize.value != blk_last_texsize)
+	// Changer la taille de tuile ne touche qu'au placage : un simple
+	// remaillage suffit.
+	if(blocktexsize.value != blk_last_texsize)
 	{
-		blk_last_size = blocksize.value;
 		blk_last_texsize = blocktexsize.value;
 
 		for(i = 0; i < blk_chunk_count; i++)
 			blk_chunks[i].dirty = true;
+	}
+
+	// Changer la taille de bloc, en revanche, change la grille elle
+	// meme : les coordonnees stockees ne designent plus les memes
+	// endroits du monde. Il faut refaire la cubisation, pas remailler.
+	if(blocksize.value != blk_last_size)
+	{
+		blk_last_size = blocksize.value;
+
+		if(blk_auto_done)
+		{
+			blk_ClearWorld();
+			blk_auto_done = false;
+			blk_journal_replayed = false;
+
+			m_ConsPrint((char *)"block: taille changee, recubisation");
+		}
 	}
 
 	// Les matrices doivent etre lues avant de toucher a l'etat GL.
@@ -1220,6 +1562,11 @@ void blk_Draw()
 			if(chunk->range_count[t] <= 0)
 				continue;
 
+			// La lave a son propre programme : elle est traitee
+			// dans une seconde passe.
+			if(t == BLK_LAVA)
+				continue;
+
 			if(u_tex >= 0)
 			{
 				GFX_ActiveTexture(GL_TEXTURE0);
@@ -1238,23 +1585,11 @@ void blk_Draw()
 	if(a_uv >= 0)	GFX_DisableVertexAttribArray(a_uv);
 	if(a_wuv >= 0)	GFX_DisableVertexAttribArray(a_wuv);
 
+	// Lave animee : seconde passe, avec son programme.
+	blk_DrawLavaBlocks(mvp);
+
 	// Contour du bloc vise, par dessus la geometrie.
 	blk_DrawHighlight(mvp);
-
-	// Viseur, toujours visible, en dernier.
-	{
-		vect_t	dir = blk_ViewDir();
-		int	hx, hy, hz, px, py, pz;
-		hBool	on_target;
-
-		on_target = blk_RayCast(gCamera.Pos, dir,
-			blocksize.value * 8.0f, &hx, &hy, &hz, &px, &py, &pz);
-
-		blk_DrawCrosshair(on_target);
-	}
-
-	// Vignette de la selection, en dernier pour rester au premier plan.
-	blk_DrawPreview();
 
 	gfx_EndModern();
 }
@@ -1337,11 +1672,93 @@ static void blk_SpawnEntity(int kind, int x, int y, int z)
 		blk_entity[kind].name, x, y, z);
 }
 
+
+#define BLK_RAY_INFINITE	1.0e30f
+
+// Ligne de vue dans la grille : traverse les cellules de "from" vers
+// "to" et s'arrete des qu'un bloc plein barre le passage. C'est ce qui
+// remplace le PVS du BSP en mode cubise — sans ce test, toutes les
+// entites de la map seraient dessinees, y compris a travers les murs.
+hBool blk_LineOfSight(vect_t from, vect_t to)
+{
+	float	s = blocksize.value;
+	int	x, y, z;
+	int	tx, ty, tz;
+	int	stepx, stepy, stepz;
+	float	tmaxx, tmaxy, tmaxz;
+	float	tdeltax, tdeltay, tdeltaz;
+	vect_t	dir;
+	int	guard = 0;
+
+	if(blk_ready == false || blk_chunk_count == 0)
+		return true;
+
+	if(s <= 0.0f)
+		s = 32.0f;
+
+	dir.X = to.X - from.X;
+	dir.Y = to.Y - from.Y;
+	dir.Z = to.Z - from.Z;
+
+	x = (int)floor(from.X / s);
+	y = (int)floor(from.Y / s);
+	z = (int)floor(from.Z / s);
+
+	tx = (int)floor(to.X / s);
+	ty = (int)floor(to.Y / s);
+	tz = (int)floor(to.Z / s);
+
+	stepx = (dir.X > 0.0f) ? 1 : ((dir.X < 0.0f) ? -1 : 0);
+	stepy = (dir.Y > 0.0f) ? 1 : ((dir.Y < 0.0f) ? -1 : 0);
+	stepz = (dir.Z > 0.0f) ? 1 : ((dir.Z < 0.0f) ? -1 : 0);
+
+	if(stepx != 0)
+	{
+		tmaxx = (((stepx > 0) ? (float)(x + 1) : (float)x) * s - from.X) / dir.X;
+		tdeltax = s / (float)fabs(dir.X);
+	}
+	else { tmaxx = BLK_RAY_INFINITE; tdeltax = BLK_RAY_INFINITE; }
+
+	if(stepy != 0)
+	{
+		tmaxy = (((stepy > 0) ? (float)(y + 1) : (float)y) * s - from.Y) / dir.Y;
+		tdeltay = s / (float)fabs(dir.Y);
+	}
+	else { tmaxy = BLK_RAY_INFINITE; tdeltay = BLK_RAY_INFINITE; }
+
+	if(stepz != 0)
+	{
+		tmaxz = (((stepz > 0) ? (float)(z + 1) : (float)z) * s - from.Z) / dir.Z;
+		tdeltaz = s / (float)fabs(dir.Z);
+	}
+	else { tmaxz = BLK_RAY_INFINITE; tdeltaz = BLK_RAY_INFINITE; }
+
+	while(guard++ < 256)
+	{
+		// Arrive sur la cellule de l'entite : on ne la teste pas, une
+		// lampe fixee a un mur occupe justement une cellule pleine.
+		if(x == tx && y == ty && z == tz)
+			return true;
+
+		if(tmaxx < tmaxy && tmaxx < tmaxz)	{ x += stepx; tmaxx += tdeltax; }
+		else if(tmaxy < tmaxz)			{ y += stepy; tmaxy += tdeltay; }
+		else					{ z += stepz; tmaxz += tdeltaz; }
+
+		if(x == tx && y == ty && z == tz)
+			return true;
+
+		if(blk_Get(x, y, z) != BLK_AIR)
+			return false;
+	}
+
+	// Trop loin pour trancher : on laisse visible, le culling de
+	// distance du moteur fera le reste.
+	return true;
+}
+
 //======================================================================
 //	Raycast et construction
 //======================================================================
-
-#define BLK_RAY_INFINITE	1.0e30f
 
 hBool blk_RayCast(vect_t origin, vect_t dir, float max_dist,
 	int *hit_x, int *hit_y, int *hit_z,
@@ -1569,12 +1986,69 @@ void blk_ProcessInput()
 	// tourner meme sans blocs poses.
 	blk_CheckFall();
 
+	// Bloc de sortie sous les pieds : on change de map. Le chargement
+	// est differe a la fin de la fonction, pour ne pas liberer la map
+	// au milieu du traitement des entrees.
+	if(blk_ready && blk_pending_map < 0)
+	{
+		int	fx, fy, fz;
+
+		blk_WorldToBlock(gCamera.Pos, &fx, &fy, &fz);
+
+		// La camera est a hauteur des yeux, soit environ trois blocs
+		// au dessus des pieds : tester la seule cellule du dessous ne
+		// voyait jamais le sol.
+		{
+			int	d;
+
+			for(d = 0; d <= 5; d++)
+			{
+				if(blk_Get(fx, fy - d, fz) != BLK_SORTIE)
+					continue;
+
+				blk_pending_map = (game_MapID + 1) % 9;
+				m_ConsPrint((char *)"block: sortie, passage a la map %d",
+					blk_pending_map);
+				break;
+			}
+		}
+	}
+
+	if(blk_pending_map >= 0)
+	{
+		int	target = blk_pending_map;
+
+		blk_pending_map = -1;
+		game_GotoMap(target);
+		return;
+	}
+
 	if(blk_ready == false)
 		return;
 
 	// Ne pas construire pendant qu'on tape dans la console.
 	if(IsConsoleActive)
 		return;
+
+	// En mode jeu, seule la bascule de mode reste active.
+	if(editmode.value == 0.0f)
+	{
+#ifdef H_LINUX
+		{
+			static hBool	toggle_was_down = false;
+			hBool		toggle_down = IN_IsPressed(SDL_SCANCODE_F1);
+
+			if(toggle_down && toggle_was_down == false)
+			{
+				editmode.value = 1.0f;
+				m_ConsPrint((char *)"mode EDITION");
+			}
+
+			toggle_was_down = toggle_down;
+		}
+#endif
+		return;
+	}
 
 #ifdef H_LINUX
 	// Manette Xbox : les croix, A/B/X/Y, gachettes et gachettes hautes
@@ -1594,6 +2068,20 @@ void blk_ProcessInput()
 	cycle_down = IN_IsPressed(SDL_SCANCODE_T) || pad_cycle;
 	blockify_down = IN_IsPressed(SDL_SCANCODE_Y) || pad_blockify;
 	only_down = IN_IsPressed(SDL_SCANCODE_U);
+
+	// F1 : bascule jouer / editer.
+	{
+		static hBool	toggle_was_down = false;
+		hBool		toggle_down = IN_IsPressed(SDL_SCANCODE_F1);
+
+		if(toggle_down && toggle_was_down == false)
+		{
+			editmode.value = 0.0f;
+			m_ConsPrint((char *)"mode JEU");
+		}
+
+		toggle_was_down = toggle_down;
+	}
 #else
 	place_down = false;
 	remove_down = false;
@@ -2268,6 +2756,7 @@ static void blk_PaintFromFaces(float s)
 {
 	int	leaf;
 	int	painted = 0;
+	int	filled = 0;
 
 	if(LeafArray == NULL || gNb_Leafs <= 0)
 		return;
@@ -2278,8 +2767,22 @@ static void blk_PaintFromFaces(float s)
 
 		while(face)
 		{
-			int	type = blk_TypeForTexture(face->TextureID);
+			// Les faces de lave donnent un type dedie, rendu par le
+			// shader anime au lieu du programme des blocs.
+			int	type;
 			int	v;
+
+			if(face->Type == LAVA)
+			{
+				type = BLK_LAVA;
+
+				if(blk_tex[BLK_LAVA] == 0)
+					blk_tex[BLK_LAVA] = face->TextureID;
+			}
+			else
+			{
+				type = blk_TypeForTexture(face->TextureID);
+			}
 
 			// Eventail de triangles depuis le premier sommet.
 			for(v = 1; v + 1 < face->NumberOfVertices; v++)
@@ -2330,23 +2833,45 @@ static void blk_PaintFromFaces(float s)
 					// vise la cellule situee derriere. On
 					// tente les deux sens, certaines faces
 					// ayant une orientation inversee.
-					for(k = 0; k < 2; k++)
 					{
-						vect_t	q;
-						float	dir = (k == 0) ? -0.5f : 0.5f;
+						hBool	found = false;
 
-						q.X = p.X + face->Plan.VecteurNormal.X * dir * s;
-						q.Y = p.Y + face->Plan.VecteurNormal.Y * dir * s;
-						q.Z = p.Z + face->Plan.VecteurNormal.Z * dir * s;
+						for(k = 0; k < 2; k++)
+						{
+							vect_t	q;
+							float	dir = (k == 0) ? -0.5f : 0.5f;
 
-						blk_WorldToBlock(q, &bx, &by, &bz);
+							q.X = p.X + face->Plan.VecteurNormal.X * dir * s;
+							q.Y = p.Y + face->Plan.VecteurNormal.Y * dir * s;
+							q.Z = p.Z + face->Plan.VecteurNormal.Z * dir * s;
 
-						if(blk_Get(bx, by, bz) == BLK_AIR)
-							continue;
+							blk_WorldToBlock(q, &bx, &by, &bz);
 
-						blk_Set(bx, by, bz, (byte)type);
-						painted++;
-						break;
+							if(blk_Get(bx, by, bz) == BLK_AIR)
+								continue;
+
+							blk_Set(bx, by, bz, (byte)type);
+							painted++;
+							found = true;
+							break;
+						}
+
+						// Aucun bloc derriere cette surface : la
+						// cubisation a laisse un trou. On le
+						// bouche du cote matiere — jamais du cote
+						// salle, pour ne pas obstruer un passage.
+						if(found == false)
+						{
+							vect_t	q;
+
+							q.X = p.X - face->Plan.VecteurNormal.X * 0.5f * s;
+							q.Y = p.Y - face->Plan.VecteurNormal.Y * 0.5f * s;
+							q.Z = p.Z - face->Plan.VecteurNormal.Z * 0.5f * s;
+
+							blk_WorldToBlock(q, &bx, &by, &bz);
+							blk_Set(bx, by, bz, (byte)type);
+							filled++;
+						}
 					}
 				}
 			}
@@ -2357,6 +2882,8 @@ static void blk_PaintFromFaces(float s)
 
 	m_ConsPrint((char *)"block: %d faces texturees, %d types",
 		painted, blk_type_count - BLK_TYPE_COUNT);
+	m_ConsPrint((char *)"block: %d trous combles (%.2f%% des surfaces)",
+		filled, (painted + filled) ? (100.0 * filled / (painted + filled)) : 0.0);
 }
 
 void blk_BlockifyMap()
@@ -2490,7 +3017,13 @@ void blk_DispHUD()
 	if(blk_ready == false)
 		return;
 
-	g_DispString(14, (char *)"%s   (G poser / B retirer / T changer)",
+	if(editmode.value == 0.0f)
+	{
+		g_DispString(14, (char *)"mode JEU   (F1 : editer)");
+		return;
+	}
+
+	g_DispString(14, (char *)"EDITION - %s   (G poser / B retirer / T changer / F1 jouer)",
 		blk_SelectionName());
 	g_DispString(14, (char *)"Y cubiser la map   U collision BSP: %s",
 		blockonly.value ? "ignoree" : "active");
@@ -2547,6 +3080,29 @@ static void blk_BuildTestStructure()
 }
 
 
+static void blk_ClearWorld()
+{
+	int	i;
+
+	if(blk_chunks == NULL)
+		return;
+
+	for(i = 0; i < blk_chunk_count; i++)
+	{
+		if(blk_chunks[i].vbo)
+			GFX_DeleteBuffers(1, &blk_chunks[i].vbo);
+	}
+
+	memset(blk_chunks, 0, sizeof(blkchunk_t) * BLK_MAX_CHUNKS);
+
+	for(i = 0; i < BLK_HASH_SIZE; i++)
+		blk_hash_head[i] = -1;
+
+	blk_chunk_count = 0;
+	blk_type_count = BLK_TYPE_COUNT;
+}
+
+
 static void blk_cons_Clear()
 {
 	int	i;
@@ -2596,6 +3152,7 @@ void dev_RegisterVars()
 	Cvar_RegisterVariable(&blockdemo);
 	Cvar_RegisterVariable(&blockifyauto);
 	Cvar_RegisterVariable(&blocktexsize);
+	Cvar_RegisterVariable(&editmode);
 	Cvar_RegisterVariable(&blockonly);
 	Cvar_RegisterVariable(&mousegrab);
 	Cvar_RegisterVariable(&startmap);
@@ -2606,4 +3163,38 @@ void dev_RegisterVars()
 	Cmd_AddCommand((char *)BLOCKCLEAR, blk_cons_Clear);
 	Cmd_AddCommand((char *)BLOCKIFY, blk_cons_Blockify);
 	Cmd_AddCommand((char *)WORLDRESET, blk_JournalReset);
+}
+
+
+// Viseur et vignette de selection. Doit etre appele en toute fin de
+// frame : la vignette efface le tampon de profondeur pour se dessiner
+// correctement, ce qui ecraserait la profondeur de la scene si quoi que
+// ce soit etait rendu apres — plateformes, portes ou entites se
+// retrouvaient alors devant les murs.
+void blk_DrawOverlay()
+{
+	vect_t	dir;
+	int	hx, hy, hz, px, py, pz;
+	hBool	on_target;
+
+	if(blk_ready == false)
+		return;
+
+	if(ProgramState != PS_GAME)
+		return;
+
+	// Viseur et vignette n'appartiennent qu'a l'edition.
+	if(editmode.value == 0.0f)
+		return;
+
+	dir = blk_ViewDir();
+	on_target = blk_RayCast(gCamera.Pos, dir, blocksize.value * 8.0f,
+		&hx, &hy, &hz, &px, &py, &pz);
+
+	gfx_BeginModern();
+
+	blk_DrawCrosshair(on_target);
+	blk_DrawPreview();
+
+	gfx_EndModern();
 }

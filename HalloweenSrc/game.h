@@ -119,4 +119,6 @@ void	QuitGame();
 void	g_LoadMultiMap();
 
 
+void	game_GotoMap(int map_id);
+
 #endif // GAME___

@@ -37,6 +37,8 @@ enum
 	BLK_TERRE,
 	BLK_BOIS,
 	BLK_CITROUILLE,
+	BLK_SORTIE,		// marche dessus : passe a la map suivante
+	BLK_LAVA,		// rendu par le shader anime
 
 	BLK_TYPE_COUNT
 };
@@ -101,6 +103,9 @@ void	blk_CheckFall();
 // Affiche l'etat de construction (type courant) a l'ecran.
 void	blk_DispHUD();
 
+// Viseur + vignette. A appeler en toute fin de frame.
+void	blk_DrawOverlay();
+
 // Libelle de la selection courante (bloc ou entite).
 const char *blk_SelectionName();
 
@@ -128,6 +133,8 @@ extern cvar_t	blockonly;
 // Lance un rayon dans la grille (traversee DDA). Renvoie true si un bloc
 // plein est touche ; hit = le bloc touche, prev = la cellule vide juste
 // avant, celle ou l'on pose.
+hBool	blk_LineOfSight(vect_t from, vect_t to);
+
 hBool	blk_RayCast(vect_t origin, vect_t dir, float max_dist,
 		int *hit_x, int *hit_y, int *hit_z,
 		int *prev_x, int *prev_y, int *prev_z);
