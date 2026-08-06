@@ -253,6 +253,7 @@ int bsp_LoadEntity(FILE *file)
 	fscanf(file,"<ENTITIES> %d\n",&Nb_Entities);
 	gNumberOfMonsters=0;
 
+
 	nb_L = 0;
 	nb_E = 0;
 	nb_Pumpkin = 0;

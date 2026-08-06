@@ -1233,6 +1233,7 @@ hBool GameProcess()
 		{
 			int	warmup;
 
+			game_HitBestScoreMode = false;
 			game_LoadMap((int)startmap.value);
 
 			// game_LoadMap s'arrete sur l'ecran d'objectifs
@@ -1256,6 +1257,11 @@ hBool GameProcess()
 					gl_ClearScreen();
 					disp_Scene();
 				}
+
+				// Les frames de prechauffage traversent l'ecran
+				// d'objectifs, qui rearme le mode meilleur score
+				// pour le chargement suivant.
+				game_HitBestScoreMode = false;
 			}
 
 			break;
@@ -2521,6 +2527,11 @@ void game_GotoMap(int map_id)
 	if(map_id < 0)
 		map_id = 0;
 
+	// L'ecran d'objectifs arme le mode "meilleur score" quand la map est
+	// deja terminee dans la sauvegarde — et ce mode retire les lettres a
+	// ramasser. On le desarme, il n'a pas de sens ici.
+	game_HitBestScoreMode = false;
+
 	game_LoadMap(map_id);
 
 	if(ProgramState != PS_SELECTMAP)
@@ -2537,6 +2548,8 @@ void game_GotoMap(int map_id)
 		gl_ClearScreen();
 		disp_Scene();
 	}
+
+	game_HitBestScoreMode = false;
 }
 
 

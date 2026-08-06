@@ -40,6 +40,14 @@ enum
 	BLK_SORTIE,		// marche dessus : passe a la map suivante
 	BLK_LAVA,		// rendu par le shader anime
 
+	// Pentes : un type par orientation. Le bloc monte vers la direction
+	// nommee. Une grille ne sait representer que des cubes ; sans elles
+	// une rampe d'origine devient un escalier.
+	BLK_PENTE_X_PLUS,
+	BLK_PENTE_X_MOINS,
+	BLK_PENTE_Z_PLUS,
+	BLK_PENTE_Z_MOINS,
+
 	BLK_TYPE_COUNT
 };
 

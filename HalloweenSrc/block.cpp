@@ -88,7 +88,8 @@ typedef struct tag_blktype
 
 static const char	*blk_type_name[BLK_TYPE_COUNT] =
 {
-	"air", "pierre", "terre", "bois", "citrouille", "SORTIE (map suivante)", "lave"
+	"air", "pierre", "terre", "bois", "citrouille", "SORTIE (map suivante)", "lave",
+	"pente X+", "pente X-", "pente Z+", "pente Z-"
 };
 
 // Type pose par la touche de construction.
@@ -103,7 +104,11 @@ static const blktype_t	blk_palette[BLK_TYPE_COUNT] =
 	{ 1.00f, 0.95f, 0.85f },	// BLK_BOIS
 	{ 1.00f, 0.55f, 0.15f },	// BLK_CITROUILLE
 	{ 0.35f, 1.00f, 0.55f },	// BLK_SORTIE, vert franc pour la reperer
-	{ 1.00f, 1.00f, 1.00f }		// BLK_LAVA, teinte donnee par le shader
+	{ 1.00f, 1.00f, 1.00f },	// BLK_LAVA, teinte donnee par le shader
+	{ 1.00f, 1.00f, 1.00f },	// pentes : teinte neutre, texture de la map
+	{ 1.00f, 1.00f, 1.00f },
+	{ 1.00f, 1.00f, 1.00f },
+	{ 1.00f, 1.00f, 1.00f }
 };
 
 // Textures du jeu reutilisees par type. im_Load renvoie un index de la
@@ -116,7 +121,11 @@ static const char	*blk_tex_name[BLK_TYPE_COUNT] =
 	"Oldwood.tga",		// BLK_BOIS
 	"Oldwood.tga",		// BLK_CITROUILLE, teinte en orange
 	"murfinal.tga",		// BLK_SORTIE
-	NULL			// BLK_LAVA, texture prise sur la map
+	NULL,			// BLK_LAVA, texture prise sur la map
+	"murfinal.tga",		// pentes
+	"murfinal.tga",
+	"murfinal.tga",
+	"murfinal.tga"
 };
 
 // Table dynamique : un type par texture. Les premiers slots sont les
@@ -527,6 +536,109 @@ static void blk_BuildChunkMesh(blkchunk_t *chunk)
 			for(oz = -1; oz <= 1; oz++)
 				neighbour[ox + 1][oy + 1][oz + 1] =
 					(blk_Get(bx + ox, by + oy, bz + oz) != BLK_AIR) ? 1 : 0;
+		}
+
+		// Biseau : le bloc n'est plus un cube, son maillage est ecrit a
+		// part. La hauteur de chaque coin superieur vaut 0 du cote bas
+		// de la pente et 1 du cote haut.
+		if(type >= BLK_PENTE_X_PLUS && type <= BLK_PENTE_Z_MOINS)
+		{
+			static const float	slope_h[4][4] =
+			{
+				// coins dans l'ordre (x,z) = (0,0) (1,0) (1,1) (0,1)
+				{ 0.0f, 1.0f, 1.0f, 0.0f },	// monte vers X+
+				{ 1.0f, 0.0f, 0.0f, 1.0f },	// monte vers X-
+				{ 0.0f, 0.0f, 1.0f, 1.0f },	// monte vers Z+
+				{ 1.0f, 1.0f, 0.0f, 0.0f }	// monte vers Z-
+			};
+
+			static const int	slope_xz[4][2] =
+			{
+				{ 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 }
+			};
+
+			const float	*h = slope_h[type - BLK_PENTE_X_PLUS];
+			float		jit = blk_Jitter(bx, by, bz);
+			int		quad[6] = { 0, 1, 2, 0, 2, 3 };
+			int		k;
+
+			// Rampe : le quad superieur incline.
+			for(k = 0; k < 6; k++)
+			{
+				int	c = quad[k];
+
+				verts[count].x = (float)(bx + slope_xz[c][0]) * s;
+				verts[count].y = ((float)by + h[c]) * s;
+				verts[count].z = (float)(bz + slope_xz[c][1]) * s;
+				verts[count].r = blk_tint[type].r * 0.95f * jit;
+				verts[count].g = blk_tint[type].g * 0.95f * jit;
+				verts[count].b = blk_tint[type].b * 0.95f * jit;
+				verts[count].u = (float)slope_xz[c][0];
+				verts[count].v = (float)slope_xz[c][1];
+				verts[count].wu = verts[count].x / ts;
+				verts[count].wv = verts[count].z / ts;
+				count++;
+			}
+
+			// Faces laterales et arriere, uniquement la ou il y a de la
+			// matiere a fermer.
+			for(k = 0; k < 4; k++)
+			{
+				int	c0 = k;
+				int	c1 = (k + 1) & 3;
+				int	seq[6] = { 0, 1, 2, 0, 2, 3 };
+				int	q;
+
+				// Arete entierement au sol : rien a fermer.
+				if(h[c0] == 0.0f && h[c1] == 0.0f)
+					continue;
+
+				for(q = 0; q < 6; q++)
+				{
+					int	idx = seq[q];
+					int	c = (idx == 0 || idx == 3) ? c0 : c1;
+					float	hy = (idx == 0 || idx == 1) ? 0.0f
+						: ((c == c0) ? h[c0] : h[c1]);
+
+					verts[count].x = (float)(bx + slope_xz[c][0]) * s;
+					verts[count].y = ((float)by + hy) * s;
+					verts[count].z = (float)(bz + slope_xz[c][1]) * s;
+					verts[count].r = blk_tint[type].r * 0.72f * jit;
+					verts[count].g = blk_tint[type].g * 0.72f * jit;
+					verts[count].b = blk_tint[type].b * 0.72f * jit;
+					verts[count].u = (float)((idx == 0 || idx == 3) ? 0.0f : 1.0f);
+					verts[count].v = hy;
+					verts[count].wu = verts[count].x / ts;
+					verts[count].wv = verts[count].y / ts;
+					count++;
+				}
+			}
+
+			// Dessous, si le bloc du dessous est vide.
+			if(blk_Get(bx, by - 1, bz) == BLK_AIR)
+			{
+				int	seq[6] = { 0, 1, 2, 0, 2, 3 };
+				int	q;
+
+				for(q = 0; q < 6; q++)
+				{
+					int	c = seq[q];
+
+					verts[count].x = (float)(bx + slope_xz[c][0]) * s;
+					verts[count].y = (float)by * s;
+					verts[count].z = (float)(bz + slope_xz[c][1]) * s;
+					verts[count].r = blk_tint[type].r * 0.55f * jit;
+					verts[count].g = blk_tint[type].g * 0.55f * jit;
+					verts[count].b = blk_tint[type].b * 0.55f * jit;
+					verts[count].u = (float)slope_xz[c][0];
+					verts[count].v = (float)slope_xz[c][1];
+					verts[count].wu = verts[count].x / ts;
+					verts[count].wv = verts[count].z / ts;
+					count++;
+				}
+			}
+
+			continue;
 		}
 
 		for(face = 0; face < 6; face++)
@@ -3160,6 +3272,7 @@ static void blk_PaintFromFaces(float s)
 			// Les faces de lave donnent un type dedie, rendu par le
 			// shader anime au lieu du programme des blocs.
 			int	type;
+			int	slope_type;
 			int	v;
 
 			if(face->Type == LAVA)
@@ -3172,6 +3285,24 @@ static void blk_PaintFromFaces(float s)
 			else
 			{
 				type = blk_TypeForTexture(face->TextureID);
+			}
+
+			// Face inclinee vers le haut : c'est une rampe. On note
+			// son orientation pour poser un biseau plutot qu'un cube.
+			slope_type = 0;
+			{
+				float	ny = face->Plan.VecteurNormal.Y;
+				float	nx = face->Plan.VecteurNormal.X;
+				float	nz = face->Plan.VecteurNormal.Z;
+
+				// Ni horizontale ni verticale : entre les deux.
+				if(ny > 0.20f && ny < 0.94f)
+				{
+					if((float)fabs(nx) >= (float)fabs(nz))
+						slope_type = (nx < 0.0f) ? BLK_PENTE_X_PLUS : BLK_PENTE_X_MOINS;
+					else
+						slope_type = (nz < 0.0f) ? BLK_PENTE_Z_PLUS : BLK_PENTE_Z_MOINS;
+				}
 			}
 
 			// Eventail de triangles depuis le premier sommet.
@@ -3240,7 +3371,21 @@ static void blk_PaintFromFaces(float s)
 							if(blk_Get(bx, by, bz) == BLK_AIR)
 								continue;
 
-							blk_Set(bx, by, bz, (byte)type);
+							// Une pente ne s'applique qu'au bloc de
+							// surface : si le bloc au dessus est plein,
+							// on est dans la masse, un cube convient.
+							if(slope_type && blk_Get(bx, by + 1, bz) == BLK_AIR)
+							{
+								blk_Set(bx, by, bz, (byte)slope_type);
+
+								if(blk_tex[slope_type] == 0)
+									blk_tex[slope_type] = face->TextureID;
+							}
+							else
+							{
+								blk_Set(bx, by, bz, (byte)type);
+							}
+
 							painted++;
 							found = true;
 							break;
