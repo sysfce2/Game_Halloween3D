@@ -131,6 +131,33 @@ Outil hors-ligne `.map` + `.hsl` → `.hworld` : voxelisation des volumes, repor
 extraction des entités, spawns et scripts depuis le `.hsl`, et les modèles décoratifs conservés en
 props plutôt que voxelisés.
 
+
+### Décision : des formes alignées sur la grille, pas seulement des cubes
+
+Le monde reste une grille — on modèle en posant des éléments qui s'y alignent — mais **un élément
+n'est pas forcément un cube**. Pente, demi-dalle, coin, arête biseautée : autant de formes qui
+occupent une cellule et se raccordent proprement à leurs voisines. C'est ce qui permet de repartir
+des maps existantes sans détruire leur lecture, tout en gardant un monde éditable bloc à bloc.
+
+⚠️ **Conséquence sur le stockage, à traiter avant d'ajouter des formes.** Aujourd'hui un bloc est un
+octet qui confond deux notions : sa **forme** et sa **matière**. Les quatre orientations de pente ont
+donc chacune leur entrée et leur texture, dupliquée. Avec une dizaine de formes et les ~200 matières
+récupérées des maps, ce produit explose et ne tient plus dans un octet.
+
+→ **Séparer forme et matière** : deux octets par bloc au lieu d'un. La palette devient combinatoire
+— n'importe quelle forme avec n'importe quelle matière — au lieu d'énumérer les couples. Le coût est
+de 4 Ko par chunk, négligeable au regard de ce que ça débloque.
+
+Ce que ça touche, dans l'ordre :
+1. le stockage du chunk et les accesseurs ;
+2. le mailleur, qui aiguille déjà sur la forme pour les pentes — il devient une table de formes ;
+3. la passe de peinture, qui affecte séparément la forme (déduite de la normale d'origine) et la
+   matière (déduite de la texture) ;
+4. le **format du journal**, qui enregistre aujourd'hui un seul type par édition : il faut monter sa
+   version et écrire les deux champs. Les journaux existants restent lisibles en migration.
+
+La collision suit : une forme porte son propre test, le cube gardant le chemin AABB actuel.
+
 **Cubiser la map existante** (creuser dans les murs, percer des tunnels) repose sur une propriété
 déjà présente dans le moteur : `bsp_FindCamera` renvoie -1 hors de toute feuille, c'est-à-dire dans
 la matière. Échantillonner le centre de chaque cellule de la grille suffit donc à savoir si elle est
