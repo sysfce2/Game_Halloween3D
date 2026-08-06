@@ -50,6 +50,7 @@
 #define	WORLDRESET			"worldreset"
 #define	BLOCKTEXSIZE			"blocktexsize"
 #define	EDITMODE			"editmode"
+#define	BLOCKRELIEF			"blockrelief"
 #define	STARTMAP			"startmap"
 #define	DRAWONE				"drawone"
 #define	DRAWPORTAL			"drawportal"

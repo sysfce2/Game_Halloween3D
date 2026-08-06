@@ -45,6 +45,15 @@ cvar_t		blocktexsize = { BLOCKTEXSIZE, "128", 128.0f, NULL };
 // vignette — le jeu se comporte normalement. A 1 on edite.
 cvar_t		editmode = { EDITMODE, "1", 1.0f, NULL };
 
+// Profondeur apparente du relief, en fraction de tuile. A 0 le
+// parallaxe est inactif et la texture reste intacte.
+//
+// Desactive par defaut : sur les textures d'origine, dont la luminance
+// fait un champ de hauteur bruite, le decalage brouille le detail de la
+// pierre plus qu'il ne le creuse. Le code reste la, la cvar permet de
+// juger — blockrelief 0.02 pour l'essayer.
+cvar_t		blockrelief = { BLOCKRELIEF, "0", 0.0f, NULL };
+
 
 static blkchunk_t	*blk_chunks = NULL;
 static int		blk_chunk_count = 0;
@@ -163,33 +172,115 @@ static const char *blk_vs =
 	"attribute vec3 a_col;\n"
 	"attribute vec2 a_uv;\n"
 	"attribute vec2 a_wuv;\n"
+	"attribute vec3 a_normal;\n"
 	"uniform mat4 u_mvp;\n"
 	"varying vec3 v_col;\n"
 	"varying vec2 v_uv;\n"
 	"varying vec2 v_wuv;\n"
+	"varying vec3 v_normal;\n"
+	"varying vec3 v_world;\n"
 	"void main()\n"
 	"{\n"
 	"	v_col = a_col;\n"
 	"	v_uv = a_uv;\n"
 	"	v_wuv = a_wuv;\n"
+	"	v_normal = a_normal;\n"
+	"	v_world = a_pos;\n"
 	"	gl_Position = u_mvp * vec4(a_pos, 1.0);\n"
 	"}\n";
 
 static const char *blk_fs =
 	"#version 120\n"
 	"uniform sampler2D u_tex;\n"
+	"uniform vec3 u_eye;\n"
+	"uniform float u_time;\n"
+	"uniform float u_texel;\n"
+	"uniform float u_relief;\n"
 	"varying vec3 v_col;\n"
 	"varying vec2 v_uv;\n"
 	"varying vec2 v_wuv;\n"
+	"varying vec3 v_normal;\n"
+	"varying vec3 v_world;\n"
+	"\n"
+	"float hauteur(vec2 uv)\n"
+	"{\n"
+	"	// La luminance sert de champ de hauteur : le sombre est creux.\n"
+	"	return dot(texture2D(u_tex, uv).rgb, vec3(0.299, 0.587, 0.114));\n"
+	"}\n"
+	"\n"
 	"void main()\n"
 	"{\n"
-	"	vec3 t = texture2D(u_tex, v_wuv).rgb;\n"
-	"	// Lisere discret sur les aretes : la texture porte deja le\n"
-	"	// detail, il ne sert plus qu'a marquer la grille.\n"
+	"	vec3 n = normalize(v_normal);\n"
+	"	vec3 up = (abs(n.y) > 0.9) ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);\n"
+	"	vec3 tx = normalize(cross(up, n));\n"
+	"	vec3 ty = cross(n, tx);\n"
+	"\n"
+	"	vec3 vdir = u_eye - v_world;\n"
+	"	float dist = length(vdir);\n"
+	"	vdir /= max(dist, 0.001);\n"
+	"\n"
+	"	// Vue exprimee dans le repere de la surface.\n"
+	"	// Le plancher sur la composante normale borne le decalage : sans\n"
+	"	// lui, un regard rasant etire la texture sur des dizaines de\n"
+	"	// texels et la brouille au lieu de la creuser.\n"
+	"	vec3 vts = vec3(dot(vdir, tx), dot(vdir, ty), max(dot(vdir, n), 0.55));\n"
+	"\n"
+	"	// Parallaxe par pas : on avance dans la texture jusqu'a passer\n"
+	"	// sous le relief. C'est ce qui donne une profondeur reelle et\n"
+	"	// pas seulement un ombrage — les pierres se creusent vraiment.\n"
+	"	vec2 uv = v_wuv;\n"
+	"	{\n"
+	"		const int PAS = 8;\n"
+	"		vec2 total = (vts.xy / vts.z) * u_relief;\n"
+	"		vec2 dstep = total / float(PAS);\n"
+	"		float couche = 1.0 / float(PAS);\n"
+	"		float h = 1.0;\n"
+	"		int i;\n"
+	"\n"
+	"		for(i = 0; i < PAS; i++)\n"
+	"		{\n"
+	"			if(hauteur(uv) >= h)\n"
+	"				break;\n"
+	"			uv -= dstep;\n"
+	"			h -= couche;\n"
+	"		}\n"
+	"	}\n"
+	"\n"
+	"	vec3 t = texture2D(u_tex, uv).rgb;\n"
+	"\n"
+	"	// Normale perturbee, mesuree sur le relief a l'endroit atteint.\n"
+	"	float l0 = hauteur(uv + vec2(u_texel, 0.0));\n"
+	"	float l1 = hauteur(uv - vec2(u_texel, 0.0));\n"
+	"	float l2 = hauteur(uv + vec2(0.0, u_texel));\n"
+	"	float l3 = hauteur(uv - vec2(0.0, u_texel));\n"
+	"\n"
+	"	n = normalize(n + (tx * (l1 - l0) + ty * (l3 - l2)) * 3.2);\n"
+	"\n"
+	"	// Lampe portee par le joueur, avec une pulsation de torche.\n"
+	"	vec3 ldir = vdir;\n"
+	"	float flicker = 0.93 + 0.07 * sin(u_time * 7.0) * sin(u_time * 3.1);\n"
+	"	float atten = 1.0 / (1.0 + dist * dist * 0.0000012);\n"
+	"	float diff = max(dot(n, ldir), 0.0);\n"
+	"\n"
+	"	// Speculaire : la pierre accroche la lumiere en biais, c'est ce\n"
+	"	// qui la fait paraitre mineralisee plutot que peinte.\n"
+	"	vec3 hvec = normalize(ldir + vdir);\n"
+	"	float spec = pow(max(dot(n, hvec), 0.0), 20.0) * 0.45;\n"
+	"\n"
+	"	vec3 torch = vec3(0.95, 0.66, 0.38) * (0.20 + 0.90 * diff) * atten * flicker;\n"
+	"	// Cette ambiante remplace les lightmaps d'origine : reglee pour\n"
+	"	// retrouver la luminosite d'avant, le relief et la torche venant\n"
+	"	// en plus et non a la place.\n"
+	"	vec3 ambient = vec3(1.48, 1.40, 1.52) * (0.74 + 0.26 * max(n.y, 0.0));\n"
+	"\n"
 	"	vec2 d = min(v_uv, vec2(1.0) - v_uv);\n"
 	"	float edge = min(d.x, d.y);\n"
 	"	float k = smoothstep(0.0, 0.04, edge);\n"
-	"	gl_FragColor = vec4(t * v_col * mix(0.70, 1.0, k), 1.0);\n"
+	"\n"
+	"	vec3 c = t * v_col * (ambient + torch) * mix(0.80, 1.0, k);\n"
+	"	c += vec3(1.0, 0.85, 0.65) * spec * atten * flicker;\n"
+	"\n"
+	"	gl_FragColor = vec4(c, 1.0);\n"
 	"}\n";
 
 
@@ -437,6 +528,7 @@ typedef struct tag_blkvertex
 	float	r, g, b;
 	float	u, v;	// 0..1 sur la face : sert au lisere d'aretes
 	float	wu, wv;	// projection monde : sert a l'echantillonnage texture
+	float	nx, ny, nz;	// normale : eclairage et relief
 
 } blkvertex_t;
 
@@ -570,13 +662,21 @@ static void blk_BuildChunkMesh(blkchunk_t *chunk)
 		// de la pente et 1 du cote haut.
 		if(shape != BLK_FORME_CUBE && shape < BLK_FORME_COUNT)
 		{
-			static const float	slope_h[4][4] =
+			static const float	slope_h[12][4] =
 			{
 				// coins dans l'ordre (x,z) = (0,0) (1,0) (1,1) (0,1)
-				{ 0.0f, 1.0f, 1.0f, 0.0f },	// monte vers X+
-				{ 1.0f, 0.0f, 0.0f, 1.0f },	// monte vers X-
-				{ 0.0f, 0.0f, 1.0f, 1.0f },	// monte vers Z+
-				{ 1.0f, 1.0f, 0.0f, 0.0f }	// monte vers Z-
+				{ 0.0f, 1.0f, 1.0f, 0.0f },	// X+ pleine hauteur
+				{ 1.0f, 0.0f, 0.0f, 1.0f },	// X-
+				{ 0.0f, 0.0f, 1.0f, 1.0f },	// Z+
+				{ 1.0f, 1.0f, 0.0f, 0.0f },	// Z-
+				{ 0.0f, 0.5f, 0.5f, 0.0f },	// X+ moitie basse
+				{ 0.5f, 0.0f, 0.0f, 0.5f },	// X-
+				{ 0.0f, 0.0f, 0.5f, 0.5f },	// Z+
+				{ 0.5f, 0.5f, 0.0f, 0.0f },	// Z-
+				{ 0.5f, 1.0f, 1.0f, 0.5f },	// X+ moitie haute
+				{ 1.0f, 0.5f, 0.5f, 1.0f },	// X-
+				{ 0.5f, 0.5f, 1.0f, 1.0f },	// Z+
+				{ 1.0f, 1.0f, 0.5f, 0.5f }	// Z-
 			};
 
 			static const int	slope_xz[4][2] =
@@ -604,6 +704,11 @@ static void blk_BuildChunkMesh(blkchunk_t *chunk)
 				verts[count].v = (float)slope_xz[c][1];
 				verts[count].wu = verts[count].x / ts;
 				verts[count].wv = verts[count].z / ts;
+
+				// Normale de la rampe : inclinee vers le cote bas.
+				verts[count].nx = -(h[1] - h[0]);
+				verts[count].ny = 1.0f;
+				verts[count].nz = -(h[3] - h[0]);
 				count++;
 			}
 
@@ -637,6 +742,11 @@ static void blk_BuildChunkMesh(blkchunk_t *chunk)
 					verts[count].v = hy;
 					verts[count].wu = verts[count].x / ts;
 					verts[count].wv = verts[count].y / ts;
+					verts[count].nx = (float)(slope_xz[c0][0] == slope_xz[c1][0] ?
+						(slope_xz[c0][0] ? 1 : -1) : 0);
+					verts[count].ny = 0.0f;
+					verts[count].nz = (float)(slope_xz[c0][1] == slope_xz[c1][1] ?
+						(slope_xz[c0][1] ? 1 : -1) : 0);
 					count++;
 				}
 			}
@@ -661,6 +771,9 @@ static void blk_BuildChunkMesh(blkchunk_t *chunk)
 					verts[count].v = (float)slope_xz[c][1];
 					verts[count].wu = verts[count].x / ts;
 					verts[count].wv = verts[count].z / ts;
+					verts[count].nx = 0.0f;
+					verts[count].ny = -1.0f;
+					verts[count].nz = 0.0f;
 					count++;
 				}
 			}
@@ -757,6 +870,9 @@ static void blk_BuildChunkMesh(blkchunk_t *chunk)
 				verts[count].b = blk_tint[type].b * shade * occ;
 				verts[count].u = blk_corner_uv[corner][0];
 				verts[count].v = blk_corner_uv[corner][1];
+				verts[count].nx = (float)blk_face_dir[face][0];
+				verts[count].ny = (float)blk_face_dir[face][1];
+				verts[count].nz = (float)blk_face_dir[face][2];
 
 				// Projection planaire selon l'axe de la face :
 				// deux blocs voisins prolongent le motif au
@@ -923,7 +1039,7 @@ static void blk_DrawPreview()
 	float		cy = -0.66f;
 	float		sx, sy;
 	GLint		viewport[4];
-	GLint		a_pos, a_col, a_uv, a_wuv, u_mvp, u_tex;
+	GLint		a_pos, a_col, a_uv, a_wuv, a_normal, u_mvp, u_tex;
 	int		face, corner, t, count = 0;
 	int		tex_type;
 	hBool		is_entity;
@@ -987,6 +1103,9 @@ static void blk_DrawPreview()
 			// pas un morceau de mur.
 			verts[count].wu = blk_corner_uv[corner][0];
 			verts[count].wv = blk_corner_uv[corner][1];
+			verts[count].nx = (float)blk_face_dir[face][0];
+			verts[count].ny = (float)blk_face_dir[face][1];
+			verts[count].nz = (float)blk_face_dir[face][2];
 			count++;
 		}
 	}
@@ -1014,6 +1133,37 @@ static void blk_DrawPreview()
 	if(u_mvp >= 0)
 		GFX_UniformMatrix4fv(u_mvp, 1, GL_FALSE, mvp);
 
+	{
+		GLint	u_eye = GFX_GetUniformLocation(blk_prog, "u_eye");
+		GLint	u_time = GFX_GetUniformLocation(blk_prog, "u_time");
+		GLint	u_texel = GFX_GetUniformLocation(blk_prog, "u_texel");
+
+		if(u_eye >= 0)
+		{
+			float	eye[3];
+
+			eye[0] = gCamera.Pos.X;
+			eye[1] = gCamera.Pos.Y;
+			eye[2] = gCamera.Pos.Z;
+			GFX_Uniform3fv(u_eye, 1, eye);
+		}
+
+		if(u_time >= 0)
+			GFX_Uniform1f(u_time, (float)disp_GetClock() * 0.001f);
+
+		// Pas d'echantillonnage du relief : un texel environ, exprime
+		// dans le repere de la projection monde.
+		if(u_texel >= 0)
+			GFX_Uniform1f(u_texel, 1.0f / 256.0f);
+
+		{
+			GLint	u_relief = GFX_GetUniformLocation(blk_prog, "u_relief");
+
+			if(u_relief >= 0)
+				GFX_Uniform1f(u_relief, blockrelief.value);
+		}
+	}
+
 	u_tex = GFX_GetUniformLocation(blk_prog, "u_tex");
 	if(u_tex >= 0)
 	{
@@ -1027,6 +1177,7 @@ static void blk_DrawPreview()
 	a_col = GFX_GetAttribLocation(blk_prog, "a_col");
 	a_uv = GFX_GetAttribLocation(blk_prog, "a_uv");
 	a_wuv = GFX_GetAttribLocation(blk_prog, "a_wuv");
+	a_normal = GFX_GetAttribLocation(blk_prog, "a_normal");
 
 	if(a_pos >= 0)
 	{
@@ -1053,6 +1204,25 @@ static void blk_DrawPreview()
 			sizeof(blkvertex_t), (void *)(8 * sizeof(float)));
 	}
 
+	if(a_normal >= 0)
+	{
+		GFX_EnableVertexAttribArray(a_normal);
+		GFX_VertexAttribPointer(a_normal, 3, GL_FLOAT, GL_FALSE,
+			sizeof(blkvertex_t), (void *)(10 * sizeof(float)));
+	}
+
+	// La vignette est hors du monde : on lui donne une lampe fixe et
+	// proche, sinon elle serait eclairee selon la position du joueur.
+	{
+		GLint	u_eye = GFX_GetUniformLocation(blk_prog, "u_eye");
+
+		if(u_eye >= 0)
+		{
+			float	eye[3] = { 0.6f, 0.8f, 1.2f };
+			GFX_Uniform3fv(u_eye, 1, eye);
+		}
+	}
+
 	// Depth test actif mais tampon local : le cube doit se cacher
 	// lui meme sans etre masque par la scene.
 	glClear(GL_DEPTH_BUFFER_BIT);
@@ -1065,6 +1235,7 @@ static void blk_DrawPreview()
 	if(a_col >= 0)	GFX_DisableVertexAttribArray(a_col);
 	if(a_uv >= 0)	GFX_DisableVertexAttribArray(a_uv);
 	if(a_wuv >= 0)	GFX_DisableVertexAttribArray(a_wuv);
+	if(a_normal >= 0)	GFX_DisableVertexAttribArray(a_normal);
 }
 
 
@@ -1620,7 +1791,7 @@ static void blk_DrawCrosshair(hBool on_target)
 void blk_Draw()
 {
 	float	mvp[16];
-	GLint	a_pos, a_col, a_uv, a_wuv, u_mvp, u_tex;
+	GLint	a_pos, a_col, a_uv, a_wuv, a_normal, u_mvp, u_tex;
 	int	i, t;
 
 	if(blk_failed)
@@ -1778,6 +1949,13 @@ void blk_Draw()
 			GFX_EnableVertexAttribArray(a_wuv);
 			GFX_VertexAttribPointer(a_wuv, 2, GL_FLOAT, GL_FALSE,
 				sizeof(blkvertex_t), (void *)(8 * sizeof(float)));
+		}
+
+		if(a_normal >= 0)
+		{
+			GFX_EnableVertexAttribArray(a_normal);
+			GFX_VertexAttribPointer(a_normal, 3, GL_FLOAT, GL_FALSE,
+				sizeof(blkvertex_t), (void *)(10 * sizeof(float)));
 		}
 
 		for(t = 1; t < BLK_MAX_TYPES; t++)
@@ -3314,6 +3492,7 @@ static void blk_PaintFromFaces(float s)
 			// shader anime au lieu du programme des blocs.
 			int	type;
 			int	slope_type;
+			int	slope_dir;
 			int	v;
 
 			if(face->Type == LAVA)
@@ -3332,6 +3511,7 @@ static void blk_PaintFromFaces(float s)
 			// est deduite de la normale, la matiere de la texture —
 			// les deux sont independantes.
 			slope_type = BLK_FORME_CUBE;
+			slope_dir = 0;
 			{
 				float	ny = face->Plan.VecteurNormal.Y;
 				float	nx = face->Plan.VecteurNormal.X;
@@ -3341,9 +3521,11 @@ static void blk_PaintFromFaces(float s)
 				if(ny > 0.12f && ny < 0.96f)
 				{
 					if((float)fabs(nx) >= (float)fabs(nz))
-						slope_type = (nx < 0.0f) ? BLK_FORME_PENTE_X_PLUS : BLK_FORME_PENTE_X_MOINS;
+						slope_dir = (nx < 0.0f) ? 1 : 2;
 					else
-						slope_type = (nz < 0.0f) ? BLK_FORME_PENTE_Z_PLUS : BLK_FORME_PENTE_Z_MOINS;
+						slope_dir = (nz < 0.0f) ? 3 : 4;
+
+					slope_type = BLK_FORME_PENTE_X_PLUS + slope_dir - 1;
 				}
 			}
 
@@ -3419,6 +3601,31 @@ static void blk_PaintFromFaces(float s)
 							if(slope_type != BLK_FORME_CUBE &&
 							   blk_Get(bx, by + 1, bz) == BLK_AIR)
 							{
+								// Hauteur du plan d'origine au centre de
+								// la cellule, ramenee en fraction de
+								// bloc : elle dit quel profil convient.
+								float	ny2 = face->Plan.VecteurNormal.Y;
+								float	locale = 0.5f;
+
+								if(ny2 > 0.001f)
+								{
+									vect_t	po = face->Plan.PointOnPlane;
+									float	cxw = ((float)bx + 0.5f) * s;
+									float	czw = ((float)bz + 0.5f) * s;
+									float	yp;
+
+									yp = po.Y -
+										(face->Plan.VecteurNormal.X * (cxw - po.X) +
+										 face->Plan.VecteurNormal.Z * (czw - po.Z)) / ny2;
+
+									locale = (yp - (float)by * s) / s;
+								}
+
+								if(locale < 0.34f)
+									slope_type = BLK_FORME_PENTE_X_PLUS_BAS + slope_dir - 1;
+								else if(locale > 0.68f)
+									slope_type = BLK_FORME_PENTE_X_PLUS_HAUT + slope_dir - 1;
+
 								blk_SetShaped(bx, by, bz, (byte)type, (byte)slope_type);
 								slopes++;
 							}
@@ -3737,6 +3944,7 @@ void dev_RegisterVars()
 	Cvar_RegisterVariable(&blockifyauto);
 	Cvar_RegisterVariable(&blocktexsize);
 	Cvar_RegisterVariable(&editmode);
+	Cvar_RegisterVariable(&blockrelief);
 	Cvar_RegisterVariable(&blockonly);
 	Cvar_RegisterVariable(&mousegrab);
 	Cvar_RegisterVariable(&startmap);

@@ -54,6 +54,18 @@ enum
 	BLK_FORME_PENTE_Z_PLUS,
 	BLK_FORME_PENTE_Z_MOINS,
 
+	// Demi-pentes : une rampe douce recoit sinon un biseau pleine
+	// hauteur par cellule, ce qui la transforme en dents de scie. Le
+	// profil est choisi d'apres le plan d'origine.
+	BLK_FORME_PENTE_X_PLUS_BAS,
+	BLK_FORME_PENTE_X_MOINS_BAS,
+	BLK_FORME_PENTE_Z_PLUS_BAS,
+	BLK_FORME_PENTE_Z_MOINS_BAS,
+	BLK_FORME_PENTE_X_PLUS_HAUT,
+	BLK_FORME_PENTE_X_MOINS_HAUT,
+	BLK_FORME_PENTE_Z_PLUS_HAUT,
+	BLK_FORME_PENTE_Z_MOINS_HAUT,
+
 	BLK_FORME_COUNT
 };
 
