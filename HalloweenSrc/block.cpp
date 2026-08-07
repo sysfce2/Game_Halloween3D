@@ -3686,8 +3686,11 @@ void blk_MorbakSurface(pEntity Ent)
 		&& blk_Get(x, y - 1, z) == BLK_AIR)
 	{
 		// Plafond au dessus et rien sur les cotes : elle marche la
-		// tete en bas.
+		// tete en bas. Un demi-tour sur l'axe avant du modele — donc
+		// Rot.Z, applique apres le cap — la retourne sans changer la
+		// direction dans laquelle elle regarde.
 		Ent->mst_etat = MST_POSE;
+		Ent->ent_anim.Rot.X = 0.0f;
 		Ent->ent_anim.Rot.Z = 180.0f;
 		Ent->ent_anim.Pos_Vel.Y = 0.0f;
 		Ent->ent_anim.Pos.Y = (float)(y + 1) * blocksize.value
@@ -3716,17 +3719,34 @@ void blk_MorbakSurface(pEntity Ent)
 			return;
 		}
 
-		// Le modele bascule d'un quart de tour vers la paroi.
 		Ent->mst_etat = MST_MONTE;
 		Ent->ent_anim.Pos_Vel.Y = 0.0f;
 
-		if(dx[mur] != 0)
-			Ent->ent_anim.Rot.Z = (dx[mur] > 0) ? -90.0f : 90.0f;
-		else
-			Ent->ent_anim.Rot.X = (dz[mur] > 0) ? 90.0f : -90.0f;
+		// Orientation sur la paroi. Le dessin applique le cap D'ABORD,
+		// puis Rot.X, puis Rot.Z : les deux inclinaisons s'expriment
+		// donc dans le repere DEJA tourne du modele. Poser des valeurs
+		// fixes par direction de mur, comme je l'avais fait, ne pouvait
+		// pas tomber juste — c'est ce que Julien voyait.
+		//
+		// On oriente donc le cap le long de la paroi, puis on couche le
+		// modele d'un quart de tour sur son propre axe avant : le
+		// ventre se retrouve contre le mur, les pattes dessus.
+		{
+			float	nx = (float)-dx[mur];
+			float	nz = (float)-dz[mur];	// normale, du mur vers elle
+			float	cap;
 
-		// Elle progresse le long de la paroi.
-		Ent->ent_anim.Pos.Y += gFrameTime_msec * 0.02f;
+			// Tangente de la paroi : elle marche le long, pas dedans.
+			cap = (float)(atan2((double)nz, (double)nx) * 180.0
+				/ 3.14159265358979) + 90.0f;
+
+			Ent->ent_anim.Rot.Y = cap;
+			Ent->ent_anim.Rot.X = 0.0f;
+			Ent->ent_anim.Rot.Z = 90.0f;
+		}
+
+		// Elle progresse le long de la paroi, doucement.
+		Ent->ent_anim.Pos.Y += gFrameTime_msec * 0.012f;
 		return;
 	}
 

@@ -315,7 +315,9 @@ float phy_GetEntityMaxSpeed(int entid, hBool JumpPossible)
 	}
 	else if(entid == ZEBAT)
 	{
-		factor *= 0.80f;
+		// Ralenties : on ne lisait ni leur approche ni leurs
+		// atterrissages.
+		factor *= 0.50f;
 	}
 	else if(entid == DEPLA)
 	{
@@ -327,6 +329,10 @@ float phy_GetEntityMaxSpeed(int entid, hBool JumpPossible)
 	}
 	else if(entid == MORBAK)
 	{
+		// Ralenties elles aussi : une araignee qui grimpe une paroi ne
+		// se voit que si elle prend le temps de le faire.
+		factor *= 0.55f;
+
 		if(!gIsMultiplayer)
 		{
 			if(JumpPossible == false)
