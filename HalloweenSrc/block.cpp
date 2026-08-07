@@ -115,6 +115,7 @@ static const char	*blk_type_name[BLK_TYPE_COUNT] =
 // Type pose par la touche de construction.
 static int		blk_current_type = BLK_PIERRE;
 static int		blk_ab_vues = 0;
+static int		blk_n_inv = 0, blk_n_moreinv = 0;
 
 // Teinte appliquee sur la texture, pas couleur pleine.
 static const blktype_t	blk_palette[BLK_TYPE_COUNT] =
@@ -2278,6 +2279,12 @@ void blk_Draw()
 			// La lave a son propre programme : elle est traitee
 			// dans une seconde passe.
 			if(t == BLK_LAVA)
+				continue;
+
+			// Le secret de la fiole bleue : ces blocs restent solides
+			// mais ne se montrent que sous l'effet de la fiole, comme
+			// le moteur d'origine le fait pour leurs faces.
+			if(t == BLK_SECRET && game_FalconMode <= 0.0f)
 				continue;
 
 			if(u_tex >= 0)
@@ -5824,11 +5831,31 @@ static void blk_PaintFromFaces(float s)
 				if(blk_tex[BLK_LAVA] == 0)
 					blk_tex[BLK_LAVA] = face->TextureID;
 			}
-			// Note : les faces INVISIBLE et MOREINVISIBLE ne sont PAS
-			// le secret revele par la fiole. Ce sont les faces non
-			// rendues de la geometrie ordinaire, les dos de brosses,
-			// et elles sont partout. Les avoir prises pour un secret
-			// et cachees a troue la map — a ne pas refaire.
+			if(face->Type == INVISIBLE) blk_n_inv++;
+			if(face->Type == MOREINVISIBLE) blk_n_moreinv++;
+
+			// Le secret de la fiole bleue. La chaine est verifiee de
+			// bout en bout : FIOLE3 met game_FalconMode a 10000, et ce
+			// drapeau est exactement celui qui autorise l'affichage des
+			// faces INVISIBLE dans gl_DrawFaces. Elles sont 10 dans
+			// h1m1, aucune MOREINVISIBLE.
+			//
+			// Ces cellules restent pleines — on marche donc toujours
+			// sur le pont — mais elles ne se dessinent que sous l'effet
+			// de la fiole.
+			//
+			// Piege pour plus tard : ces dix faces sont grandes. Les
+			// cacher fait disparaitre des passerelles entieres, ce qui
+			// ressemble a une map trouee alors que c'est le
+			// comportement voulu. J'ai fait le retour arriere une fois
+			// pour cette raison, a tort.
+			else if(face->Type == INVISIBLE || face->Type == MOREINVISIBLE)
+			{
+				type = BLK_SECRET;
+
+				if(blk_tex[BLK_SECRET] == 0)
+					blk_tex[BLK_SECRET] = face->TextureID;
+			}
 			else
 			{
 				type = blk_TypeForTexture(face->TextureID);
@@ -5999,7 +6026,9 @@ static void blk_PaintFromFaces(float s)
 
 	m_ConsPrint((char *)"block: %d faces texturees, %d types",
 		painted, blk_type_count - BLK_TYPE_COUNT);
-	fprintf(stderr, "block: %d faces de brosses scriptees ignorees\n", blk_ab_vues);
+	fprintf(stderr, "block: %d faces de brosses scriptees ignorees, "
+		"%d INVISIBLE, %d MOREINVISIBLE\n",
+		blk_ab_vues, blk_n_inv, blk_n_moreinv);
 	m_ConsPrint((char *)"block: %d trous combles (%.2f%% des surfaces)",
 		filled, (painted + filled) ? (100.0 * filled / (painted + filled)) : 0.0);
 	m_ConsPrint((char *)"block: %d pentes posees", slopes);
