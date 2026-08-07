@@ -19,7 +19,9 @@ void HMove(vect_t *start, vect_t *end, CTRACE *ctrace)
 
 	// Couche de blocs : on rabote la destination avant la passe BSP.
 	// Les deux geometries sont solides, les contraintes se composent.
-	hBool	touche = blk_ClipMove(*start, end, ctrace->ellipsoid);
+	// On passe le compte rendu au raboteur plutot que de le jeter : la
+	// bombe a besoin de la normale du point d'impact pour rebondir.
+	hBool	touche = blk_ClipMoveTrace(*start, end, ctrace->ellipsoid, ctrace);
 
 	// En mode cubise, la geometrie BSP ne doit plus arreter le joueur :
 	// sinon un tunnel creuse dans les blocs reste infranchissable.

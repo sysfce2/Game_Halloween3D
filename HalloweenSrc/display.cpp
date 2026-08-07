@@ -269,7 +269,6 @@ void disp_World()
 				blk_CelEnd();
 		}
 		o_RenderEntitiesList();
-		blk_MarqueProjectiles();
 		o_RendCautchFlask();
 		o_RendCautchletters();
 		DrawGameStatutBar();

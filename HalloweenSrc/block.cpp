@@ -5571,9 +5571,27 @@ hBool blk_ClipMoveTrace(vect_t start, vect_t *end, vect_t radius, CTRACE *trace)
 
 			if(trace)
 			{
+				vect_t	n;
+				int	px, py, pz;
+
+				// Normale du bloc touche : on regarde par quelle face
+				// on y est entre, en comparant la cellule d'arrivee a
+				// celle d'ou l'on venait. Sans elle, pas de rebond
+				// possible.
+				blk_WorldToBlock(*end, &px, &py, &pz);
+
+				n.X = (float)(px - bx);
+				n.Y = (float)(py - by);
+				n.Z = (float)(pz - bz);
+
+				if(n.X == 0.0f && n.Y == 0.0f && n.Z == 0.0f)
+					n.Y = 1.0f;		// contact rasant : on suppose le sol
+
 				trace->col = true;
 				trace->impact = *end;
-				trace->IsPlan = false;
+				trace->IsPlan = true;
+				trace->Plan.VecteurNormal = n;
+				trace->Plan.PointOnPlane = *end;
 				trace->type = (blk_Get(bx, by, bz) == BLK_LAVA)
 					? LAVA : 0;
 			}
