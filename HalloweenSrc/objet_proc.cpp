@@ -183,6 +183,7 @@ pEntity BombProcess(pEntity BombEnt, pEntity PlayerEnt)
 	Dest.Y = Start.Y + BombEnt->ent_anim.Pos_Vel.Y * gFrameTime_msec;
 	Dest.Z = Start.Z + BombEnt->ent_anim.Pos_Vel.Z * gFrameTime_msec;
 
+	blk_move_projectile = true;
 	HMove(&Start,&Dest,&ctrace);
 
 	if(BombEnt->IsBounce)
@@ -319,6 +320,7 @@ pEntity GibProcess(pEntity GibEnt, pEntity PlayerEnt)
 	Dest.Y = Start.Y + GibEnt->ent_anim.Pos_Vel.Y * gFrameTime_msec;
 	Dest.Z = Start.Z + GibEnt->ent_anim.Pos_Vel.Z * gFrameTime_msec;
 
+	blk_move_projectile = true;
 	HMove(&Start,&Dest,&ctrace);
 
 	if(GibEnt->IsBounce)
@@ -654,6 +656,7 @@ pEntity FlecheProcess(pEntity PlayerEnt, pEntity FlecheEnt)
 	Dest.Y = Start.Y + (FlecheEnt->ent_anim.Pos_Vel.Y * gFrameTime_msec);
 	Dest.Z = Start.Z + (FlecheEnt->ent_anim.Pos_Vel.Z * gFrameTime_msec);
 
+	blk_move_projectile = true;
 	HMove(&Start,&Dest,&ctrace);
 
 	if(!ctrace.col)	

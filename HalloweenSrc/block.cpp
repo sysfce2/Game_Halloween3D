@@ -115,6 +115,7 @@ static const char	*blk_type_name[BLK_TYPE_COUNT] =
 // Type pose par la touche de construction.
 static int		blk_current_type = BLK_PIERRE;
 static int		blk_ab_vues = 0;
+hBool			blk_move_projectile = false;
 
 // Teinte appliquee sur la texture, pas couleur pleine.
 static const blktype_t	blk_palette[BLK_TYPE_COUNT] =
@@ -5517,6 +5518,71 @@ hBool blk_ClipMoveTrace(vect_t start, vect_t *end, vect_t radius, CTRACE *trace)
 
 	if(blk_ready == false || blk_chunk_count == 0)
 		return false;
+
+	// Les projectiles traversent librement.
+	//
+	// Fleches et bombes sont exclues du deplacement generique des
+	// entites (objet.cpp) : elles sont pilotees par leurs propres
+	// fonctions, qui calculent une destination puis la font valider
+	// ici. Traiter un objet fin et rapide comme un personnage — avec
+	// gabarit, montee de marche et degagement d'interpenetration — le
+	// refusait a chaque image. La mesure etait sans appel : vitesse
+	// correcte, position figee a l'image pres.
+	//
+	// On se contente donc de chercher le premier point solide le long
+	// de la course, et de s'y arreter. Pas de boite, pas de marche, pas
+	// de sauvetage.
+	if(blk_move_projectile)
+	{
+		vect_t	d;
+		float	lng;
+		int	n, k;
+
+		blk_move_projectile = false;
+
+		d.X = end->X - start.X;
+		d.Y = end->Y - start.Y;
+		d.Z = end->Z - start.Z;
+
+		lng = (float)sqrt(d.X * d.X + d.Y * d.Y + d.Z * d.Z);
+		n = (int)(lng / (s * 0.25f)) + 1;
+		if(n > 64) n = 64;
+
+		for(k = 1; k <= n; k++)
+		{
+			vect_t	p;
+			int	bx, by, bz;
+			float	t = (float)k / (float)n;
+
+			p.X = start.X + d.X * t;
+			p.Y = start.Y + d.Y * t;
+			p.Z = start.Z + d.Z * t;
+
+			blk_WorldToBlock(p, &bx, &by, &bz);
+
+			if(blk_Get(bx, by, bz) == BLK_AIR)
+				continue;
+
+			// Impact : on s'arrete juste avant.
+			t = (float)(k - 1) / (float)n;
+			end->X = start.X + d.X * t;
+			end->Y = start.Y + d.Y * t;
+			end->Z = start.Z + d.Z * t;
+
+			if(trace)
+			{
+				trace->col = true;
+				trace->impact = *end;
+				trace->IsPlan = false;
+				trace->type = (blk_Get(bx, by, bz) == BLK_LAVA)
+					? LAVA : 0;
+			}
+
+			return true;
+		}
+
+		return false;
+	}
 
 	if(s <= 0.0f)
 		s = 32.0f;

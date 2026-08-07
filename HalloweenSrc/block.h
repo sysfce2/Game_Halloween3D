@@ -167,7 +167,7 @@ void	blk_BlockifyMap();
 // joueur. Necessaire pour pouvoir reellement creuser un tunnel.
 extern cvar_t	blockonly;
 
-void	blk_MarqueProjectiles();
+extern hBool	blk_move_projectile;
 void	blk_MarqueProjectiles();
 hBool	blk_CelBegin();
 void	blk_CelEnd();
