@@ -4259,6 +4259,14 @@ void blk_MarqueProjectiles()
 		if(Ent->player_holded || Ent->parent_id == PERSO)
 			continue;
 
+		// Une entite restee a l'origine du monde n'a jamais ete placee.
+		// La map etant entierement sous Y = 0, elle apparait « tout en
+		// haut » et se confond avec un projectile fige : c'est ce que
+		// Julien voyait.
+		if(Ent->ent_anim.Pos.X == 0.0f && Ent->ent_anim.Pos.Y == 0.0f
+			&& Ent->ent_anim.Pos.Z == 0.0f)
+			continue;
+
 		if(Ent->entity_id != BOMBE && Ent->entity_id != FLECHE
 			&& Ent->entity_id != SMOKE && Ent->entity_id != SPIKE
 			&& Ent->entity_id != EXPLOSION)
