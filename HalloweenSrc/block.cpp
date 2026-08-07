@@ -3845,17 +3845,29 @@ void blk_MorbakSurface(pEntity Ent)
 
 			l = (float)sqrt(vers.X * vers.X + vers.Y * vers.Y + vers.Z * vers.Z);
 
-			// Trop pres : elle quitte la paroi pour venir au contact,
-			// par le sol si le joueur est plus bas, par le plafond
-			// sinon. C'est ce que Julien demande, et c'est aussi ce qui
-			// evite qu'elle reste plantee a hauteur de visage.
-			if(dist3d < s * 3.5f && (float)fabs(n.Y) < 0.5f)
+			// Elle voit le joueur : elle lache prise. Une araignee qui
+			// crache sa toile depuis un mur, plaquee de travers et
+			// flottant en l'air, ne tient pas debout — Julien l'a vu.
+			// Elle se laisse donc tomber, se recoit sur ses pattes et
+			// avance au sol. La gravite et l'IA d'origine reprennent
+			// la main des qu'elle est detachee.
+			if(dist3d < s * 14.0f
+				&& blk_LineOfSight(Ent->ent_anim.Pos, Joueur->ent_anim.Pos))
 			{
-				vers.X = 0.0f;
-				vers.Z = 0.0f;
-				vers.Y = (Joueur->ent_anim.Pos.Y < Ent->ent_anim.Pos.Y)
-					? -1.0f : 1.0f;
-				l = 1.0f;
+				Ent->mst_etat = MST_LIBRE;
+				Ent->mst_normale.X = 0.0f;
+				Ent->mst_normale.Y = 1.0f;
+				Ent->mst_normale.Z = 0.0f;
+				Ent->ent_anim.Rot.X = 0.0f;
+				Ent->ent_anim.Rot.Z = 0.0f;
+
+				// Elle se decolle franchement de la paroi, sinon elle
+				// glisse le long en tombant et s'y recolle.
+				Ent->ent_anim.Pos.X += n.X * s * 0.5f;
+				Ent->ent_anim.Pos.Z += n.Z * s * 0.5f;
+
+				Ent->mst_timer = 6000.0f;
+				return;
 			}
 			// Le joueur est pile en face : une fois la composante
 			// perpendiculaire retiree il ne reste presque rien, et
