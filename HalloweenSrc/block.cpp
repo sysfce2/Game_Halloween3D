@@ -2279,6 +2279,12 @@ void blk_Draw()
 			if(t == BLK_LAVA)
 				continue;
 
+			// Les blocs secrets ne se montrent que sous l'effet de la
+			// fiole, comme le faisait le moteur d'origine avec les
+			// faces invisibles.
+			if(t == BLK_SECRET && game_FalconMode == false)
+				continue;
+
 			if(u_tex >= 0)
 			{
 				GFX_ActiveTexture(GL_TEXTURE0);
@@ -3851,7 +3857,12 @@ void blk_MorbakSurface(pEntity Ent)
 			// Elle se laisse donc tomber, se recoit sur ses pattes et
 			// avance au sol. La gravite et l'IA d'origine reprennent
 			// la main des qu'elle est detachee.
-			if(dist3d < s * 14.0f
+			// Le sursis s'ecoule d'abord.
+			if(Ent->mst_timer < 0.0f)
+				Ent->mst_timer += gFrameTime_msec;
+
+			if(Ent->mst_timer >= 0.0f
+				&& dist3d < s * 14.0f
 				&& blk_LineOfSight(Ent->ent_anim.Pos, Joueur->ent_anim.Pos))
 			{
 				Ent->mst_etat = MST_LIBRE;
@@ -3866,7 +3877,21 @@ void blk_MorbakSurface(pEntity Ent)
 				Ent->ent_anim.Pos.X += n.X * s * 0.5f;
 				Ent->ent_anim.Pos.Z += n.Z * s * 0.5f;
 
-				Ent->mst_timer = 6000.0f;
+				Ent->mst_timer = 3000.0f;
+
+				{
+					static int	dit = 0;
+
+					if(dit < 8)
+					{
+						dit++;
+						fprintf(stderr, "araignee: lache prise en "
+							"(%.0f,%.0f,%.0f), normale (%.0f,%.0f,%.0f)\n",
+							Ent->ent_anim.Pos.X, Ent->ent_anim.Pos.Y,
+							Ent->ent_anim.Pos.Z, n.X, n.Y, n.Z);
+					}
+				}
+
 				return;
 			}
 			// Hors de vue, elle vaque a ses affaires : sur une paroi,
@@ -3960,7 +3985,7 @@ void blk_MorbakSurface(pEntity Ent)
 				// retrouve le mur juste a cote en touchant le sol et
 				// remonte aussitot : elle ne descendrait jamais
 				// vraiment jusqu'a toi.
-				Ent->mst_timer = 5000.0f;
+				Ent->mst_timer = 2500.0f;
 				return;
 			}
 		}
@@ -4013,6 +4038,14 @@ void blk_MorbakSurface(pEntity Ent)
 			Ent->mst_normale.Y = 0.0f;
 			Ent->mst_normale.Z = (float)-dz[d];
 			Ent->mst_etat = MST_MONTE;
+
+			// Sursis : pendant deux secondes et demie elle ne lachera
+			// pas prise meme si elle voit le joueur. Sans lui, une
+			// araignee qui grimpe le mur qu'elle vient de rencontrer
+			// se detacherait a l'image suivante et on ne verrait
+			// jamais l'escalade.
+			Ent->mst_timer = -2500.0f;
+
 			blk_OrienteSurSurface(Ent, Ent->mst_normale);
 
 			{
@@ -5717,6 +5750,18 @@ static void blk_PaintFromFaces(float s)
 
 				if(blk_tex[BLK_LAVA] == 0)
 					blk_tex[BLK_LAVA] = face->TextureID;
+			}
+			// Les faces invisibles ne se montrent que sous l'effet de
+			// la fiole : le moteur d'origine les saute tant que
+			// game_FalconMode est faux. La cubisation en faisait des
+			// blocs ordinaires, donc visibles en permanence, ce qui
+			// eventait le secret. Elles gardent leur matiere propre.
+			else if(face->Type == INVISIBLE || face->Type == MOREINVISIBLE)
+			{
+				type = BLK_SECRET;
+
+				if(blk_tex[BLK_SECRET] == 0)
+					blk_tex[BLK_SECRET] = face->TextureID;
 			}
 			else
 			{

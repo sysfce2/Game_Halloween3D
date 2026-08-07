@@ -1074,6 +1074,22 @@ void o_RemoveEntityFromList_ID(float id)
 
 void o_RemoveEntityFromList(pEntity remove)
 {
+	// Trace bornee : les araignees disparaissent au lieu de tomber. On
+	// veut savoir si le moteur les retire ou si elles quittent le
+	// monde.
+	if(remove && remove->entity_id == MORBAK)
+	{
+		static int	dit = 0;
+
+		if(dit < 10)
+		{
+			dit++;
+			fprintf(stderr, "araignee: RETIREE en (%.0f,%.0f,%.0f)\n",
+				remove->ent_anim.Pos.X, remove->ent_anim.Pos.Y,
+				remove->ent_anim.Pos.Z);
+		}
+	}
+
 	pEntity	pTemp = NULL;
 
 	if(!remove)

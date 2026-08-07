@@ -157,6 +157,19 @@ pEntity BombProcess(pEntity BombEnt, pEntity PlayerEnt)
 
 	ab_OnEventActivate(BombEnt->ent_anim.Pos,3);	// hack
 
+	// Trainee de la bombe, pour la meme raison que la fleche.
+	{
+		static float	fumee = 0.0f;
+
+		fumee += gFrameTime_msec;
+
+		if(fumee > 50.0f)
+		{
+			fumee = 0.0f;
+			fx_Particule(BombEnt->ent_anim.Pos, 4, GLYELLOW);
+		}
+	}
+
 	//	GRAVITY
 	factor = gravity.value * gFrameTime_msec * 0.00005f;
 	BombEnt->ent_anim.Pos_Vel.Y -= factor;
@@ -525,6 +538,23 @@ pEntity GunProcess(pEntity GunEnt)
 
 pEntity FlecheProcess(pEntity PlayerEnt, pEntity FlecheEnt)
 {
+	// Trainee de la fleche. Sans elle on ne voit pas ou part le tir :
+	// le projectile est fin, rapide, et rien ne le suit des yeux. On
+	// seme donc quelques particules le long de sa course, espacees
+	// dans le temps pour ne pas noyer l'ecran.
+	if(FlecheEnt)
+	{
+		static float	fumee = 0.0f;
+
+		fumee += gFrameTime_msec;
+
+		if(fumee > 40.0f)
+		{
+			fumee = 0.0f;
+			fx_Particule(FlecheEnt->ent_anim.Pos, 3, GLYELLOW);
+		}
+	}
+
 	vect_t		Start, Dest;
 	CTRACE		ctrace;
 //	ANIMENTITY	anim;

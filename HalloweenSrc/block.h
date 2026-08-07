@@ -39,6 +39,7 @@ enum
 	BLK_CITROUILLE,
 	BLK_SORTIE,		// marche dessus : passe a la map suivante
 	BLK_LAVA,		// rendu par le shader anime
+	BLK_SECRET,		// visible seulement sous l'effet de la fiole
 
 	BLK_TYPE_COUNT
 };
