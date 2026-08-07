@@ -2279,12 +2279,6 @@ void blk_Draw()
 			if(t == BLK_LAVA)
 				continue;
 
-			// Les blocs secrets ne se montrent que sous l'effet de la
-			// fiole, comme le faisait le moteur d'origine avec les
-			// faces invisibles.
-			if(t == BLK_SECRET && game_FalconMode == false)
-				continue;
-
 			if(u_tex >= 0)
 			{
 				GFX_ActiveTexture(GL_TEXTURE0);
@@ -5751,18 +5745,11 @@ static void blk_PaintFromFaces(float s)
 				if(blk_tex[BLK_LAVA] == 0)
 					blk_tex[BLK_LAVA] = face->TextureID;
 			}
-			// Les faces invisibles ne se montrent que sous l'effet de
-			// la fiole : le moteur d'origine les saute tant que
-			// game_FalconMode est faux. La cubisation en faisait des
-			// blocs ordinaires, donc visibles en permanence, ce qui
-			// eventait le secret. Elles gardent leur matiere propre.
-			else if(face->Type == INVISIBLE || face->Type == MOREINVISIBLE)
-			{
-				type = BLK_SECRET;
-
-				if(blk_tex[BLK_SECRET] == 0)
-					blk_tex[BLK_SECRET] = face->TextureID;
-			}
+			// Note : les faces INVISIBLE et MOREINVISIBLE ne sont PAS
+			// le secret revele par la fiole. Ce sont les faces non
+			// rendues de la geometrie ordinaire, les dos de brosses,
+			// et elles sont partout. Les avoir prises pour un secret
+			// et cachees a troue la map — a ne pas refaire.
 			else
 			{
 				type = blk_TypeForTexture(face->TextureID);
