@@ -2800,7 +2800,10 @@ void blk_ProcessInput()
 #ifdef H_LINUX
 	{
 		pEntity	Player = o_FindEntity(PERSO);
-		float	pas = gFrameTime_msec * 0.45f;
+		// Environ 90 degres par seconde. La valeur precedente en
+		// donnait 448 : une pression d'une seconde faisait plus d'un
+		// tour complet, ce qui rend toute orientation impossible.
+		float	pas = gFrameTime_msec * 0.09f;
 
 		if(IN_IsPressed(SDL_SCANCODE_J))	r_TourneY(&gCamera, -pas, Player);
 		if(IN_IsPressed(SDL_SCANCODE_L))	r_TourneY(&gCamera,  pas, Player);
