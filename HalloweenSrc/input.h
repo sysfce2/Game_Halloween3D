@@ -197,6 +197,8 @@ void	IN_SetControllerButton(int button, hBool pressed);
 void	IN_SetControllerAxis(int axis, int value);
 void	IN_GetControllerLook(float *lookX, float *lookY);
 hBool	IN_IsControllerConnected();
+hBool	IN_IsControllerAttack();
+hBool	IN_IsControllerAction();
 hBool	IN_IsControllerStartPressed();
 hBool	IN_IsControllerBackPressed();
 

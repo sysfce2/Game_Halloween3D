@@ -1243,7 +1243,15 @@ void IN_Process(hMOUSEINPUT Mouse, pEntity PlayerEnt)
 		{
 			if(player_view.value)
 			{
-				if(di_IsKeyActivated(gGameIdKeys[6],Mouse))
+				// La manette est testee directement ici. Le detour par
+				// di_IsKeyActivated ne peut pas marcher pour le tir :
+				// il retrouve l'action a partir du code de touche, or
+				// gk_attack et gk_up portent le meme code dans la
+				// config, et la recherche s'arrete au premier index
+				// trouve — toujours « avancer ». Aucun bouton ne
+				// pouvait donc tirer.
+				if(di_IsKeyActivated(gGameIdKeys[6],Mouse)
+					|| IN_IsControllerAttack())
 				{
 					// PLAYER SHOOT
 					switch(gPlayerHasGun)
@@ -1450,7 +1458,7 @@ void m_ReadInputs(hMOUSEINPUT *Mouse)
 	}
 
 	// ACTION KEY
-	if(di_IsKeyActivated(gGameIdKeys[11],*Mouse))
+	if(di_IsKeyActivated(gGameIdKeys[11],*Mouse) || IN_IsControllerAction())
 	{
 		if(ProgramState == PS_GAME)
 		{
@@ -2153,6 +2161,18 @@ static hBool IN_IsControllerActionPressed(int gameKeyIndex)
 }
 
 // Check if Start button is pressed (for pause menu)
+// Tir et action a la manette, sans passer par la table des codes de
+// touches : voir le commentaire au point de tir.
+hBool IN_IsControllerAttack()
+{
+	return IN_IsControllerActionPressed(6);
+}
+
+hBool IN_IsControllerAction()
+{
+	return IN_IsControllerActionPressed(11);
+}
+
 hBool IN_IsControllerStartPressed()
 {
 	if (!gGameController)
@@ -2197,6 +2217,8 @@ void IN_UpdateControllerState() {}
 void IN_SetControllerAxis(int axis, int value) {}
 void IN_GetControllerLook(float *lookX, float *lookY) { *lookX = 0; *lookY = 0; }
 static hBool IN_IsControllerActionPressed(int gameKeyIndex) { return false; }
+hBool IN_IsControllerAttack() { return false; }
+hBool IN_IsControllerAction() { return false; }
 hBool IN_IsControllerStartPressed() { return false; }
 hBool IN_IsControllerBackPressed() { return false; }
 #endif
