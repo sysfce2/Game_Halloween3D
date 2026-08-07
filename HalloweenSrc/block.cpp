@@ -3726,6 +3726,136 @@ hBool blk_MorbakAccrochee(pEntity Ent)
 	return (hBool)(Ent->mst_etat != MST_LIBRE);
 }
 
+
+/* ---------------------------------------------------------------------
+   Meme lumiere pour les portes, les plateformes et le decor mobile.
+
+   Les murs passent par le rendu par blocs et recoivent leurs bandes de
+   lumiere ; les portes et les plateformes, elles, restent dessinees par
+   le chemin d'origine et gardent un eclairage plat. C'est ce decalage
+   que Julien voit, et repeindre les textures une par une ne le comble
+   jamais vraiment : une porte qui s'ouvre change d'orientation, et une
+   texture peinte ne le sait pas.
+
+   On encadre donc leur rendu par un programme qui reproduit exactement
+   l'eclairage des murs. La normale est deduite des derivees de la
+   position : le code d'origine ne fournit pas de normales par sommet,
+   et les demander l'aurait oblige a changer sa facon de dessiner.
+   --------------------------------------------------------------------- */
+
+static const char *blk_cel_vs =
+	"varying vec3 v_pos;\n"
+	"varying vec2 v_uv;\n"
+	"varying vec4 v_col;\n"
+	"void main()\n"
+	"{\n"
+	"	vec4 p = gl_ModelViewMatrix * gl_Vertex;\n"
+	"	v_pos = p.xyz;\n"
+	"	v_uv = gl_MultiTexCoord0.xy;\n"
+	"	v_col = gl_Color;\n"
+	"	gl_Position = gl_ProjectionMatrix * p;\n"
+	"}\n";
+
+static const char *blk_cel_fs =
+	"uniform sampler2D u_tex;\n"
+	"uniform float u_time;\n"
+	"varying vec3 v_pos;\n"
+	"varying vec2 v_uv;\n"
+	"varying vec4 v_col;\n"
+	"void main()\n"
+	"{\n"
+	"	vec4 t = texture2D(u_tex, v_uv);\n"
+	"\n"
+	"	// Normale geometrique, deduite de la surface elle meme.\n"
+	"	vec3 n = normalize(cross(dFdx(v_pos), dFdy(v_pos)));\n"
+	"	vec3 vdir = normalize(-v_pos);\n"
+	"	if(dot(n, vdir) < 0.0) n = -n;\n"
+	"\n"
+	"	float dist = length(v_pos);\n"
+	"	float flicker = 0.93 + 0.07 * sin(u_time * 7.0) * sin(u_time * 3.1);\n"
+	"	float atten = 1.0 / (1.0 + dist * dist * 0.0000012);\n"
+	"	float diff = max(dot(n, vdir), 0.0);\n"
+	"\n"
+	"	// Meme quantification que les murs : quatre marches, avec un\n"
+	"	// fondu etroit sur chacune pour eviter l'escalier d'aliasing.\n"
+	"	float bandes = 4.0;\n"
+	"	float e = diff * bandes;\n"
+	"	diff = (floor(e) + smoothstep(0.0, 0.35, fract(e))) / bandes;\n"
+	"	float ea = atten * bandes;\n"
+	"	atten = (floor(ea) + smoothstep(0.0, 0.35, fract(ea))) / bandes;\n"
+	"\n"
+	"	vec3 hvec = normalize(vdir + vdir);\n"
+	"	float spec = pow(max(dot(n, hvec), 0.0), 20.0) * 0.45;\n"
+	"\n"
+	"	vec3 torch = vec3(0.95, 0.66, 0.38) * (0.20 + 0.90 * diff) * atten * flicker;\n"
+	"	vec3 ambient = vec3(1.48, 1.40, 1.52) * (0.74 + 0.26 * max(n.y, 0.0));\n"
+	"\n"
+	"	float rim = pow(1.0 - max(dot(n, vdir), 0.0), 4.0);\n"
+	"\n"
+	"	vec3 c = t.rgb * v_col.rgb * (ambient + torch);\n"
+	"	c += vec3(1.0, 0.85, 0.65) * spec * atten * flicker;\n"
+	"	c += vec3(0.30, 0.38, 0.58) * rim * 0.14;\n"
+	"\n"
+	"	gl_FragColor = vec4(c, t.a * v_col.a);\n"
+	"}\n";
+
+static GLuint	blk_cel_prog = 0;
+static int	blk_cel_tente = 0;
+static GLint	blk_cel_u_tex = -1, blk_cel_u_time = -1;
+
+// Encadre un rendu du chemin d'origine pour lui donner l'eclairage des
+// murs. Renvoie faux si le programme n'a pas pu etre construit : dans
+// ce cas l'appelant dessine normalement, sans style mais sans casse.
+hBool blk_CelBegin()
+{
+	{
+		static int	dit = 0;
+
+		if(dit == 0)
+		{
+			dit = 1;
+			fprintf(stderr, "cel: blockonly=%g blocktoon=%g vbo=%d\n",
+				blockonly.value, blocktoon.value, (int)gfx_caps.has_vbo);
+		}
+	}
+
+	if(blockonly.value == 0.0f || blocktoon.value == 0.0f)
+		return false;
+
+	if(gfx_caps.has_vbo == false)
+		return false;
+
+	if(blk_cel_tente == 0)
+	{
+		blk_cel_tente = 1;
+		blk_cel_prog = gfx_BuildProgram(blk_cel_vs, blk_cel_fs);
+
+		if(blk_cel_prog)
+		{
+			blk_cel_u_tex = GFX_GetUniformLocation(blk_cel_prog, "u_tex");
+			blk_cel_u_time = GFX_GetUniformLocation(blk_cel_prog, "u_time");
+			m_ConsPrint((char *)"block: eclairage unifie pour portes et plateformes");
+		}
+		else
+			m_ConsPrint((char *)"block: eclairage unifie indisponible");
+	}
+
+	if(blk_cel_prog == 0)
+		return false;
+
+	GFX_UseProgram(blk_cel_prog);
+
+	if(blk_cel_u_tex >= 0) GFX_Uniform1i(blk_cel_u_tex, 0);
+	if(blk_cel_u_time >= 0) GFX_Uniform1f(blk_cel_u_time, gTotalTime_msec * 0.001f);
+
+	return true;
+}
+
+void blk_CelEnd()
+{
+	GFX_UseProgram(0);
+}
+
 void blk_ProcessInput()
 {
 	static hBool	place_was_down = false;

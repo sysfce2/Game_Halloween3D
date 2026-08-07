@@ -166,6 +166,8 @@ void	blk_BlockifyMap();
 // joueur. Necessaire pour pouvoir reellement creuser un tunnel.
 extern cvar_t	blockonly;
 
+hBool	blk_CelBegin();
+void	blk_CelEnd();
 void	blk_ZebatSurface(pEntity Ent);
 hBool	blk_ZebatOccupee(pEntity Ent);
 void	blk_MorbakSurface(pEntity Ent);

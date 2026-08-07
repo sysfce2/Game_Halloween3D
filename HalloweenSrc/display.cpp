@@ -258,7 +258,16 @@ void disp_World()
 
 		blk_Draw();		// couche de blocs, a la place du decor BSP
 		blk_DispHUD();
-		ab_Draw(gCamera.Pos);
+		// Portes, plateformes et decor mobile : meme eclairage que les
+		// murs, sinon ils gardent un rendu plat qui jure avec eux.
+		{
+			hBool	stylise = blk_CelBegin();
+
+			ab_Draw(gCamera.Pos);
+
+			if(stylise)
+				blk_CelEnd();
+		}
 		o_RenderEntitiesList();
 		o_RendCautchFlask();
 		o_RendCautchletters();

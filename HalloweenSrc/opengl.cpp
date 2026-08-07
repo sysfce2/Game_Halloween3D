@@ -734,6 +734,41 @@ void gl_DrawActionBrush(pFace FaceList, vect_t campos, vect_t Mov, vect_t Rot, v
 		glRotatef(Rot.Y, 0.0, 1.0, 0.0);
 		glRotatef(Rot.Z, 0.0, 0.0, 1.0);
 		glScalef(Siz.X,Siz.Y,Siz.Z);
+
+		// Mesure ponctuelle : Julien voit la composition de la nouvelle
+		// texture de porte tomber de travers. On veut la plage de
+		// coordonnees reellement utilisee, pas une supposition.
+		{
+			static int	dit = 0;
+
+			if(dit < 6)
+			{
+				pFace	f = FaceList;
+				float	u0 = 1e9f, u1 = -1e9f, v0 = 1e9f, v1 = -1e9f;
+				int	nf = 0, tex = -1;
+
+				while(f)
+				{
+					int	k;
+
+					tex = f->TextureID;
+					for(k = 0; k < f->NumberOfVertices; k++)
+					{
+						if(f->Vertice[k].U < u0) u0 = f->Vertice[k].U;
+						if(f->Vertice[k].U > u1) u1 = f->Vertice[k].U;
+						if(f->Vertice[k].V < v0) v0 = f->Vertice[k].V;
+						if(f->Vertice[k].V > v1) v1 = f->Vertice[k].V;
+					}
+					nf++;
+					f = f->Next;
+				}
+
+				dit++;
+				fprintf(stderr, "brosse: %d faces, texture %d, "
+					"u[%.2f..%.2f] v[%.2f..%.2f]\n", nf, tex, u0, u1, v0, v1);
+			}
+		}
+
 		gl_DrawFaces(FaceList,campos);
 	}
 	glPopMatrix();
