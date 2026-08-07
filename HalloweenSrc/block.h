@@ -148,7 +148,7 @@ const char *blk_SelectionName();
 
 // Rabote un deplacement contre les blocs pleins. start est suppose
 // valide ; end est ramene a une position legale, axe par axe.
-void	blk_ClipMove(vect_t start, vect_t *end, vect_t radius);
+hBool	blk_ClipMove(vect_t start, vect_t *end, vect_t radius);
 
 // Variante qui renseigne la trace du moteur (col, impact, normale du
 // plan). Indispensable : la physique s'en sert pour le sol et le

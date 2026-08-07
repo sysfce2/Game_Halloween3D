@@ -5719,9 +5719,9 @@ hBool blk_ClipMoveTrace(vect_t start, vect_t *end, vect_t radius, CTRACE *trace)
 }
 
 
-void blk_ClipMove(vect_t start, vect_t *end, vect_t radius)
+hBool blk_ClipMove(vect_t start, vect_t *end, vect_t radius)
 {
-	blk_ClipMoveTrace(start, end, radius, NULL);
+	return blk_ClipMoveTrace(start, end, radius, NULL);
 }
 
 
