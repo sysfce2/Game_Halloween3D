@@ -3656,104 +3656,204 @@ hBool blk_ZebatOccupee(pEntity Ent)
 	return (hBool)(Ent->mst_etat != MST_LIBRE);
 }
 
-// L'araignee : elle s'accroche a la surface qu'elle touche. Le sol
-// reste le cas normal ; des qu'un mur ou un plafond est a portee, elle
-// s'y colle et s'y oriente.
+// L'araignee marche sur la surface qu'elle touche : la paroi devient
+// son sol. Sa « verticale » est la normale de cette surface, stockee
+// dans mst_normale.
+//
+// La premiere version se contentait d'ajouter de la hauteur quand un
+// mur etait a cote. Vu de la salle, cela donnait une araignee qui saute
+// verticalement — ce que Julien a decrit. Il faut au contraire la
+// coller a la paroi et la deplacer DANS le plan de cette paroi.
+
+// La cellule pleine dans la direction opposee a la normale existe-t-elle
+// encore ? C'est le test « ai-je toujours du sol sous les pattes ».
+static hBool blk_SurfacePresente(vect_t pos, vect_t n)
+{
+	int	x, y, z;
+	vect_t	sous;
+	float	s = blocksize.value;
+
+	sous.X = pos.X - n.X * s * 0.8f;
+	sous.Y = pos.Y - n.Y * s * 0.8f;
+	sous.Z = pos.Z - n.Z * s * 0.8f;
+
+	blk_WorldToBlock(sous, &x, &y, &z);
+
+	return (hBool)(blk_Get(x, y, z) != BLK_AIR);
+}
+
+// Oriente le modele pour que sa verticale soit la normale donnee.
+// Le dessin applique le cap d'abord, puis Rot.X, puis Rot.Z : les
+// inclinaisons sont donc exprimees dans le repere deja tourne. En
+// roulant d'un quart de tour sur l'axe avant, le haut du modele part
+// vers son cote gauche ; on choisit donc le cap pour que ce cote gauche
+// tombe exactement sur la normale.
+static void blk_OrienteSurSurface(pEntity Ent, vect_t n)
+{
+	const double	rad = 180.0 / 3.14159265358979;
+
+	if(n.Y > 0.7f)					// sol
+	{
+		Ent->ent_anim.Rot.X = 0.0f;
+		Ent->ent_anim.Rot.Z = 0.0f;
+		return;
+	}
+
+	if(n.Y < -0.7f)					// plafond
+	{
+		Ent->ent_anim.Rot.X = 0.0f;
+		Ent->ent_anim.Rot.Z = 180.0f;
+		return;
+	}
+
+	// Paroi verticale. Apres un roulis de +90 degres, le haut du modele
+	// vaut (-cos(cap), 0, sin(cap)). On veut qu'il vaille la normale.
+	Ent->ent_anim.Rot.Y = (float)(atan2((double)n.Z, (double)-n.X) * rad);
+	Ent->ent_anim.Rot.X = 0.0f;
+	Ent->ent_anim.Rot.Z = 90.0f;
+}
+
 void blk_MorbakSurface(pEntity Ent)
 {
 	static const int	dx[4] = { 1, -1, 0, 0 };
 	static const int	dz[4] = { 0, 0, 1, -1 };
+	pEntity	Joueur;
+	vect_t	n;
 	int	x, y, z, d;
-	int	mur = -1;
+	float	s;
 
 	if(!Ent || blk_ready == false)
 		return;
 
-	blk_WorldToBlock(Ent->ent_anim.Pos, &x, &y, &z);
+	s = blocksize.value;
+	Joueur = o_FindEntity(PERSO);
+	n = Ent->mst_normale;
 
-	// Un mur juste a cote, a hauteur du corps ?
-	for(d = 0; d < 4; d++)
-		if(blk_Get(x + dx[d], y, z + dz[d]) != BLK_AIR)
-		{
-			mur = d;
-			break;
-		}
-
-	// Le plafond n'est un perchoir que si elle n'a plus de sol sous
-	// les pattes. Sans cette condition, une araignee qui marche dans un
-	// couloir bas se collerait instantanement au plafond.
-	if(blk_Get(x, y + 1, z) != BLK_AIR && mur < 0
-		&& blk_Get(x, y - 1, z) == BLK_AIR)
+	// Etat initial : au sol.
+	if(n.X == 0.0f && n.Y == 0.0f && n.Z == 0.0f)
 	{
-		// Plafond au dessus et rien sur les cotes : elle marche la
-		// tete en bas. Un demi-tour sur l'axe avant du modele — donc
-		// Rot.Z, applique apres le cap — la retourne sans changer la
-		// direction dans laquelle elle regarde.
-		Ent->mst_etat = MST_POSE;
-		Ent->ent_anim.Rot.X = 0.0f;
-		Ent->ent_anim.Rot.Z = 180.0f;
-		Ent->ent_anim.Pos_Vel.Y = 0.0f;
-		Ent->ent_anim.Pos.Y = (float)(y + 1) * blocksize.value
-			- Ent->Radius.Y * 1.1f;
-		return;
+		n.X = 0.0f; n.Y = 1.0f; n.Z = 0.0f;
+		Ent->mst_normale = n;
+		Ent->mst_etat = MST_LIBRE;
 	}
 
-	// Elle grimpe quand une paroi est a portee et qu'elle a une raison
-	// de monter : plus de sol sous les pattes, ou le joueur au dessus
-	// d'elle. Exiger le vide sous les pattes ne suffisait pas — le cas
-	// ne se presente presque jamais et l'escalade ne se voyait pas.
-	if(mur >= 0)
+	blk_WorldToBlock(Ent->ent_anim.Pos, &x, &y, &z);
+
+	// --- Deja accrochee ailleurs qu'au sol ---------------------------
+	if(Ent->mst_etat != MST_LIBRE)
 	{
-		pEntity	Joueur = o_FindEntity(PERSO);
-		hBool	monte = (blk_Get(x, y - 1, z) == BLK_AIR);
+		vect_t	vers;
+		float	l;
 
-		if(Joueur && Joueur->ent_anim.Pos.Y
-			> Ent->ent_anim.Pos.Y + blocksize.value * 1.5f)
-			monte = true;
-
-		if(monte == false)
+		// La paroi s'arrete : elle retombe.
+		if(blk_SurfacePresente(Ent->ent_anim.Pos, n) == false)
 		{
 			Ent->mst_etat = MST_LIBRE;
+			Ent->mst_normale.X = 0.0f;
+			Ent->mst_normale.Y = 1.0f;
+			Ent->mst_normale.Z = 0.0f;
 			Ent->ent_anim.Rot.X = 0.0f;
 			Ent->ent_anim.Rot.Z = 0.0f;
 			return;
 		}
 
-		Ent->mst_etat = MST_MONTE;
-		Ent->ent_anim.Pos_Vel.Y = 0.0f;
-
-		// Orientation sur la paroi. Le dessin applique le cap D'ABORD,
-		// puis Rot.X, puis Rot.Z : les deux inclinaisons s'expriment
-		// donc dans le repere DEJA tourne du modele. Poser des valeurs
-		// fixes par direction de mur, comme je l'avais fait, ne pouvait
-		// pas tomber juste — c'est ce que Julien voyait.
-		//
-		// On oriente donc le cap le long de la paroi, puis on couche le
-		// modele d'un quart de tour sur son propre axe avant : le
-		// ventre se retrouve contre le mur, les pattes dessus.
+		// Elle se plaque : on la maintient a un rayon de la paroi, ni
+		// dedans ni flottante.
 		{
-			float	nx = (float)-dx[mur];
-			float	nz = (float)-dz[mur];	// normale, du mur vers elle
-			float	cap;
+			int	bx, by, bz;
+			vect_t	face;
 
-			// Tangente de la paroi : elle marche le long, pas dedans.
-			cap = (float)(atan2((double)nz, (double)nx) * 180.0
-				/ 3.14159265358979) + 90.0f;
+			face.X = Ent->ent_anim.Pos.X - n.X * s * 0.8f;
+			face.Y = Ent->ent_anim.Pos.Y - n.Y * s * 0.8f;
+			face.Z = Ent->ent_anim.Pos.Z - n.Z * s * 0.8f;
+			blk_WorldToBlock(face, &bx, &by, &bz);
 
-			Ent->ent_anim.Rot.Y = cap;
-			Ent->ent_anim.Rot.X = 0.0f;
-			Ent->ent_anim.Rot.Z = 90.0f;
+			// Bord du bloc du cote de l'araignee, plus son rayon.
+			if(n.X > 0.5f)  Ent->ent_anim.Pos.X = (float)(bx + 1) * s + Ent->Radius.X;
+			if(n.X < -0.5f) Ent->ent_anim.Pos.X = (float)bx * s - Ent->Radius.X;
+			if(n.Z > 0.5f)  Ent->ent_anim.Pos.Z = (float)(bz + 1) * s + Ent->Radius.Z;
+			if(n.Z < -0.5f) Ent->ent_anim.Pos.Z = (float)bz * s - Ent->Radius.Z;
+			if(n.Y < -0.5f) Ent->ent_anim.Pos.Y = (float)by * s - Ent->Radius.Y;
 		}
 
-		// Elle progresse le long de la paroi, doucement.
-		Ent->ent_anim.Pos.Y += gFrameTime_msec * 0.012f;
+		// Elle avance vers le joueur, mais uniquement DANS le plan de
+		// la paroi : c'est ce qui fait qu'elle marche dessus au lieu de
+		// s'en detacher.
+		if(Joueur)
+		{
+			vers.X = Joueur->ent_anim.Pos.X - Ent->ent_anim.Pos.X;
+			vers.Y = Joueur->ent_anim.Pos.Y - Ent->ent_anim.Pos.Y;
+			vers.Z = Joueur->ent_anim.Pos.Z - Ent->ent_anim.Pos.Z;
+
+			// On retire la composante le long de la normale.
+			l = vers.X * n.X + vers.Y * n.Y + vers.Z * n.Z;
+			vers.X -= n.X * l;
+			vers.Y -= n.Y * l;
+			vers.Z -= n.Z * l;
+
+			l = (float)sqrt(vers.X * vers.X + vers.Y * vers.Y + vers.Z * vers.Z);
+
+			if(l > 1.0f)
+			{
+				float	pas = gFrameTime_msec * 0.010f;
+
+				Ent->ent_anim.Pos.X += vers.X / l * pas;
+				Ent->ent_anim.Pos.Y += vers.Y / l * pas;
+				Ent->ent_anim.Pos.Z += vers.Z / l * pas;
+			}
+		}
+
+		// La physique ne doit pas la tirer ailleurs.
+		Ent->ent_anim.Pos_Vel.X = 0.0f;
+		Ent->ent_anim.Pos_Vel.Y = 0.0f;
+		Ent->ent_anim.Pos_Vel.Z = 0.0f;
+
+		blk_OrienteSurSurface(Ent, n);
 		return;
 	}
 
-	// Rien de special : retour au sol et a l'aplomb.
-	Ent->mst_etat = MST_LIBRE;
-	Ent->ent_anim.Rot.X = 0.0f;
-	Ent->ent_anim.Rot.Z = 0.0f;
+	// --- Au sol : cherche-t-elle a prendre une paroi ? ---------------
+	{
+		hBool	envie = false;
+
+		// Elle grimpe pour rejoindre le joueur, ou quand le sol se
+		// derobe sous elle.
+		if(Joueur && Joueur->ent_anim.Pos.Y > Ent->ent_anim.Pos.Y + s)
+			envie = true;
+		if(blk_Get(x, y - 1, z) == BLK_AIR)
+			envie = true;
+
+		if(envie == false)
+		{
+			blk_OrienteSurSurface(Ent, n);
+			return;
+		}
+
+		for(d = 0; d < 4; d++)
+		{
+			if(blk_Get(x + dx[d], y, z + dz[d]) == BLK_AIR)
+				continue;
+
+			// Normale : du mur vers l'araignee.
+			Ent->mst_normale.X = (float)-dx[d];
+			Ent->mst_normale.Y = 0.0f;
+			Ent->mst_normale.Z = (float)-dz[d];
+			Ent->mst_etat = MST_MONTE;
+			blk_OrienteSurSurface(Ent, Ent->mst_normale);
+			return;
+		}
+
+		// Pas de paroi mais un plafond juste au dessus et le vide
+		// dessous : elle passe au plafond.
+		if(blk_Get(x, y + 1, z) != BLK_AIR && blk_Get(x, y - 1, z) == BLK_AIR)
+		{
+			Ent->mst_normale.X = 0.0f;
+			Ent->mst_normale.Y = -1.0f;
+			Ent->mst_normale.Z = 0.0f;
+			Ent->mst_etat = MST_POSE;
+			blk_OrienteSurSurface(Ent, Ent->mst_normale);
+		}
+	}
 }
 
 // L'araignee est-elle accrochee ailleurs qu'au sol ? Dans ce cas la
