@@ -426,14 +426,29 @@ pEntity phy_UpdateMoves(pEntity CreatureEnt)
 	if(CreatureEnt->Timing == false && CreatureEnt->entity_id == ZEBAT)
 		goto no_grav;
 
-	// Une araignee au mur ou au plafond ne tombe pas, et une
-	// chauve-souris suspendue non plus.
+	// Une creature accrochee a une surface est pilotee entierement par
+	// le code de surface : ni gravite, ni velocite, ni deplacement.
+	//
+	// Sauter la seule gravite ne suffisait pas. La suite recalcule la
+	// velocite depuis l'acceleration de l'IA, qui pousse vers le
+	// joueur, puis deplace la creature : elle etait donc arrachee de la
+	// paroi juste apres y avoir ete plaquee, et replaquee a l'image
+	// suivante. Vu de la salle, une vibration tres rapide — ce que
+	// Julien a decrit.
 	if(blockonly.value != 0.0f
 		&& ((CreatureEnt->entity_id == MORBAK
 			&& blk_MorbakAccrochee(CreatureEnt))
 		|| (CreatureEnt->entity_id == ZEBAT
 			&& blk_ZebatOccupee(CreatureEnt))))
-		goto no_grav;
+	{
+		CreatureEnt->ent_anim.Pos_Vel.X = 0.0f;
+		CreatureEnt->ent_anim.Pos_Vel.Y = 0.0f;
+		CreatureEnt->ent_anim.Pos_Vel.Z = 0.0f;
+		CreatureEnt->ent_anim.Pos_Acc.X = 0.0f;
+		CreatureEnt->ent_anim.Pos_Acc.Y = 0.0f;
+		CreatureEnt->ent_anim.Pos_Acc.Z = 0.0f;
+		goto no_physic;
+	}
 
 	CreatureEnt = phy_AdjustGravity(CreatureEnt);
 	if(!CreatureEnt)

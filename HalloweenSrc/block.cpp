@@ -3667,15 +3667,34 @@ hBool blk_ZebatOccupee(pEntity Ent)
 
 // La cellule pleine dans la direction opposee a la normale existe-t-elle
 // encore ? C'est le test « ai-je toujours du sol sous les pattes ».
-static hBool blk_SurfacePresente(vect_t pos, vect_t n)
+// La distance de sonde doit etre EXACTEMENT celle qui a servi a
+// s'accrocher. Avec deux distances differentes, la surface est trouvee
+// a l'accrochage puis introuvable a la verification : la creature se
+// decroche a l'image suivante, se raccroche a la suivante, et vibre.
+static float blk_PorteeSonde(pEntity Ent, vect_t n)
+{
+	float	s = blocksize.value;
+	float	r;
+
+	if((float)fabs(n.Y) > 0.5f)
+		r = Ent->Radius.Y;
+	else if((float)fabs(n.X) > 0.5f)
+		r = Ent->Radius.X;
+	else
+		r = Ent->Radius.Z;
+
+	return r + s * 0.6f;
+}
+
+static hBool blk_SurfacePresente(pEntity Ent, vect_t n)
 {
 	int	x, y, z;
 	vect_t	sous;
-	float	s = blocksize.value;
+	float	p = blk_PorteeSonde(Ent, n);
 
-	sous.X = pos.X - n.X * s * 0.8f;
-	sous.Y = pos.Y - n.Y * s * 0.8f;
-	sous.Z = pos.Z - n.Z * s * 0.8f;
+	sous.X = Ent->ent_anim.Pos.X - n.X * p;
+	sous.Y = Ent->ent_anim.Pos.Y - n.Y * p;
+	sous.Z = Ent->ent_anim.Pos.Z - n.Z * p;
 
 	blk_WorldToBlock(sous, &x, &y, &z);
 
@@ -3729,6 +3748,32 @@ void blk_MorbakSurface(pEntity Ent)
 	Joueur = o_FindEntity(PERSO);
 	n = Ent->mst_normale;
 
+	// Trace bornee : sait-on seulement si cette fonction est appelee,
+	// et ce que l'araignee a autour d'elle ?
+	{
+		static float	h = 0.0f;
+		static int	dit = 0;
+
+		h += gFrameTime_msec;
+
+		if(h > 1500.0f && dit < 12)
+		{
+			int	ax, ay, az;
+
+			h = 0.0f; dit++;
+			blk_WorldToBlock(Ent->ent_anim.Pos, &ax, &ay, &az);
+			fprintf(stderr, "araignee: en (%d,%d,%d) etat %d, "
+				"cotes %d%d%d%d, dessous %d, dessus %d\n",
+				ax, ay, az, Ent->mst_etat,
+				(int)(blk_Get(ax + 1, ay, az) != BLK_AIR),
+				(int)(blk_Get(ax - 1, ay, az) != BLK_AIR),
+				(int)(blk_Get(ax, ay, az + 1) != BLK_AIR),
+				(int)(blk_Get(ax, ay, az - 1) != BLK_AIR),
+				(int)(blk_Get(ax, ay - 1, az) != BLK_AIR),
+				(int)(blk_Get(ax, ay + 1, az) != BLK_AIR));
+		}
+	}
+
 	// Etat initial : au sol.
 	if(n.X == 0.0f && n.Y == 0.0f && n.Z == 0.0f)
 	{
@@ -3746,7 +3791,7 @@ void blk_MorbakSurface(pEntity Ent)
 		float	l;
 
 		// La paroi s'arrete : elle retombe.
-		if(blk_SurfacePresente(Ent->ent_anim.Pos, n) == false)
+		if(blk_SurfacePresente(Ent, n) == false)
 		{
 			Ent->mst_etat = MST_LIBRE;
 			Ent->mst_normale.X = 0.0f;
@@ -3763,9 +3808,11 @@ void blk_MorbakSurface(pEntity Ent)
 			int	bx, by, bz;
 			vect_t	face;
 
-			face.X = Ent->ent_anim.Pos.X - n.X * s * 0.8f;
-			face.Y = Ent->ent_anim.Pos.Y - n.Y * s * 0.8f;
-			face.Z = Ent->ent_anim.Pos.Z - n.Z * s * 0.8f;
+			float	p = blk_PorteeSonde(Ent, n);
+
+			face.X = Ent->ent_anim.Pos.X - n.X * p;
+			face.Y = Ent->ent_anim.Pos.Y - n.Y * p;
+			face.Z = Ent->ent_anim.Pos.Z - n.Z * p;
 			blk_WorldToBlock(face, &bx, &by, &bz);
 
 			// Bord du bloc du cote de l'araignee, plus son rayon.
@@ -3814,24 +3861,28 @@ void blk_MorbakSurface(pEntity Ent)
 
 	// --- Au sol : cherche-t-elle a prendre une paroi ? ---------------
 	{
-		hBool	envie = false;
+		// Une paroi a portee suffit : l'araignee la prend pour sol.
+		// Conditionner l'escalade au fait que le joueur soit plus haut
+		// etait une erreur — sur la capture de Julien les araignees
+		// etaient AU DESSUS de lui, donc la condition etait fausse et
+		// aucune ne s'accrochait jamais.
+		blk_OrienteSurSurface(Ent, n);
 
-		// Elle grimpe pour rejoindre le joueur, ou quand le sol se
-		// derobe sous elle.
-		if(Joueur && Joueur->ent_anim.Pos.Y > Ent->ent_anim.Pos.Y + s)
-			envie = true;
-		if(blk_Get(x, y - 1, z) == BLK_AIR)
-			envie = true;
-
-		if(envie == false)
-		{
-			blk_OrienteSurSurface(Ent, n);
-			return;
-		}
-
+		// On sonde a la distance du corps, pas a une cellule du centre :
+		// le centre d'une araignee peut etre a plus d'un bloc de la
+		// paroi qu'elle touche. La trace le montrait — toutes les
+		// cellules voisines rapportees vides alors qu'elles evoluent
+		// bien dans des couloirs.
 		for(d = 0; d < 4; d++)
 		{
-			if(blk_Get(x + dx[d], y, z + dz[d]) == BLK_AIR)
+			vect_t	sonde = Ent->ent_anim.Pos;
+			int	sx, sy, sz;
+
+			sonde.X += (float)dx[d] * (Ent->Radius.X + s * 0.6f);
+			sonde.Z += (float)dz[d] * (Ent->Radius.Z + s * 0.6f);
+			blk_WorldToBlock(sonde, &sx, &sy, &sz);
+
+			if(blk_Get(sx, sy, sz) == BLK_AIR)
 				continue;
 
 			// Normale : du mur vers l'araignee.
@@ -3840,12 +3891,42 @@ void blk_MorbakSurface(pEntity Ent)
 			Ent->mst_normale.Z = (float)-dz[d];
 			Ent->mst_etat = MST_MONTE;
 			blk_OrienteSurSurface(Ent, Ent->mst_normale);
+
+			{
+				static int	dit = 0;
+
+				if(dit < 8)
+				{
+					dit++;
+					fprintf(stderr, "araignee: accrochee, normale "
+						"(%.0f,%.0f,%.0f), cap %.0f rotZ %.0f\n",
+						Ent->mst_normale.X, Ent->mst_normale.Y,
+						Ent->mst_normale.Z, Ent->ent_anim.Rot.Y,
+						Ent->ent_anim.Rot.Z);
+				}
+			}
+
 			return;
 		}
 
-		// Pas de paroi mais un plafond juste au dessus et le vide
-		// dessous : elle passe au plafond.
-		if(blk_Get(x, y + 1, z) != BLK_AIR && blk_Get(x, y - 1, z) == BLK_AIR)
+		// Pas de paroi mais un plafond au dessus et le vide dessous :
+		// elle passe au plafond. Meme remarque, on sonde a la distance
+		// du corps.
+		{
+			vect_t	haut = Ent->ent_anim.Pos;
+			vect_t	bas = Ent->ent_anim.Pos;
+			int	hx, hy, hz, bx2, by2, bz2;
+
+			haut.Y += Ent->Radius.Y + s * 0.6f;
+			bas.Y -= Ent->Radius.Y + s * 0.6f;
+			blk_WorldToBlock(haut, &hx, &hy, &hz);
+			blk_WorldToBlock(bas, &bx2, &by2, &bz2);
+
+			if(blk_Get(hx, hy, hz) == BLK_AIR
+				|| blk_Get(bx2, by2, bz2) != BLK_AIR)
+				return;
+		}
+
 		{
 			Ent->mst_normale.X = 0.0f;
 			Ent->mst_normale.Y = -1.0f;
