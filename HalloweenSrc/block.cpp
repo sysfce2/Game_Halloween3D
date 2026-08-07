@@ -4252,7 +4252,11 @@ void blk_MarqueProjectiles()
 	{
 		float	x, y, z;
 
-		if(Ent->player_holded)
+		// Le modele d'arme tenu par le joueur est une entite comme les
+		// autres, mais son parent est le personnage et sa position
+		// reste fixe : c'est lui qu'on voyait fige au plafond, pas le
+		// projectile lance.
+		if(Ent->player_holded || Ent->parent_id == PERSO)
 			continue;
 
 		if(Ent->entity_id != BOMBE && Ent->entity_id != FLECHE
@@ -4295,6 +4299,36 @@ void blk_MarqueProjectiles()
 	glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
 	glDepthMask(GL_TRUE);
 	glEnable(GL_TEXTURE_2D);
+
+	// Releve une fois par seconde : qui sont les projectiles vivants,
+	// ou sont-ils, et leur position change-t-elle ?
+	{
+		static float	h = 0.0f;
+		static int	dit = 0;
+
+		h += gFrameTime_msec;
+
+		if(h > 1000.0f && dit < 20)
+		{
+			h = 0.0f; dit++;
+
+			for(Ent = gEntitiesList; Ent; Ent = Ent->Next)
+			{
+				if(Ent->entity_id != BOMBE && Ent->entity_id != FLECHE
+					&& Ent->entity_id != SMOKE)
+					continue;
+
+				fprintf(stderr, "projectile vivant: id %d parent %d "
+					"tenu %d en (%.0f,%.0f,%.0f) vitesse (%.2f,%.2f,%.2f)\n",
+					Ent->entity_id, Ent->parent_id,
+					(int)Ent->player_holded,
+					Ent->ent_anim.Pos.X, Ent->ent_anim.Pos.Y,
+					Ent->ent_anim.Pos.Z,
+					Ent->ent_anim.Pos_Vel.X, Ent->ent_anim.Pos_Vel.Y,
+					Ent->ent_anim.Pos_Vel.Z);
+			}
+		}
+	}
 }
 
 void blk_ProcessInput()
