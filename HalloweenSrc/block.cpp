@@ -4024,6 +4024,17 @@ static void blk_PaintFromFaces(float s)
 								blk_SetShaped(bx, by, bz, (byte)type, (byte)slope_type);
 								slopes++;
 							}
+							else if(type == BLK_LAVA && blk_Get(bx, by, bz) != BLK_AIR
+								&& blk_Get(bx, by, bz) != BLK_LAVA)
+							{
+								// La lave ne doit jamais recouvrir une
+								// matiere solide deja posee. Une cellule
+								// touchee a la fois par le dessus d'une
+								// passerelle et par la nappe voisine
+								// prenait la derniere face peinte : le
+								// chemin devenait mortel alors qu'il est
+								// franchissable dans la map d'origine.
+							}
 							else if(blk_GetShape(bx, by, bz) == BLK_FORME_CUBE)
 							{
 								// Ne pas ecraser un biseau deja pose :
