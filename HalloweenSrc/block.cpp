@@ -4177,6 +4177,12 @@ static GLint	blk_cel_u_tex = -1, blk_cel_u_time = -1;
 // Encadre un rendu du chemin d'origine pour lui donner l'eclairage des
 // murs. Renvoie faux si le programme n'a pas pu etre construit : dans
 // ce cas l'appelant dessine normalement, sans style mais sans casse.
+// Le monde de blocs est-il pret pour la map courante ?
+hBool blk_IsReady()
+{
+	return blk_ready;
+}
+
 hBool blk_CelBegin()
 {
 	{

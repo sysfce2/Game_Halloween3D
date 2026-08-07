@@ -253,7 +253,12 @@ void disp_World()
 		// de blocs. On saute donc son rendu ici plutot que de couper
 		// draw_face, qui masquerait aussi les entites. ab_Draw juste
 		// apres continue d'afficher portes, plateformes et lave.
-		if(blockonly.value == 0.0f)
+		// On ne saute le decor d'origine que s'il est reellement
+		// remplace par une grille de blocs. La map hub n'est pas un
+		// BSP et n'est jamais cubisee : la sauter n'affichait plus
+		// rien du tout, juste le ciel et du noir.
+		if(blockonly.value == 0.0f || MapDataFormat != MAP_BSP
+			|| blk_IsReady() == false)
 			bsp_DrawMap(&gCamera);
 
 		blk_Draw();		// couche de blocs, a la place du decor BSP
