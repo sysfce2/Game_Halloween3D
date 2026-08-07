@@ -348,6 +348,12 @@ return destinationPoint; //
 		//	position = collision->lastSafePosition;
 		//	velocity = collision->lastSafeVelocity;
 		//	collision->stuck = false;
+			// Traces de mise au point d'origine. Elles sont dans la boucle
+		// de resolution des collisions : collé contre un mur, le jeu
+		// ecrit des milliers de lignes par seconde, chacune passant par
+		// la console et par la sortie standard. Reservees au mode
+		// developpeur.
+		if(developer.value)
 			m_ConsPrint("stuck (!)\n");
 			return position;
 		}
@@ -356,14 +362,16 @@ return destinationPoint; //
 		
 		if(collision->nearestDistance >= 0.05f) //0.10   0.05f )
 		{
-			m_ConsPrint("A");
+			if(developer.value)
+				m_ConsPrint("A");
 			V = velocity;
 			setLength(&V, (float)collision->nearestDistance-0.05f); // 0.10   0.05f
 			newSourcePoint = m_Vector_Add(collision->sourcePoint,V);
 		}
 		else
 		{
-			m_ConsPrint("B");
+			if(developer.value)
+				m_ConsPrint("B");
 			newSourcePoint = collision->sourcePoint;
 		}
 

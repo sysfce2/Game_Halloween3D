@@ -243,7 +243,32 @@ hBool o_IsVisible(pEntity Ent)
 			if(m_Distance(gCamera.Pos, Ent->ent_anim.Pos) < blocksize.value * 3.0f)
 				return true;
 
-			return blk_LineOfSight(gCamera.Pos, Ent->ent_anim.Pos);
+			{
+				hBool	vu = blk_LineOfSight(gCamera.Pos, Ent->ent_anim.Pos);
+
+				// Trace ciblee : Julien ne voit ni la bombe ni sa
+				// fumee. On veut savoir si elles existent et si c'est
+				// la ligne de vue qui les ecarte.
+				if(Ent->entity_id == BOMBE || Ent->entity_id == SMOKE
+					|| Ent->entity_id == EXPLOSION)
+				{
+					static int	dit = 0;
+
+					if(dit < 30)
+					{
+						dit++;
+						fprintf(stderr, "projectile: id %d en (%.0f,%.0f,%.0f) "
+							"distance %.0f, ligne de vue %s\n",
+							Ent->entity_id,
+							Ent->ent_anim.Pos.X, Ent->ent_anim.Pos.Y,
+							Ent->ent_anim.Pos.Z,
+							m_Distance(gCamera.Pos, Ent->ent_anim.Pos),
+							vu ? "OK" : "BLOQUEE");
+					}
+				}
+
+				return vu;
+			}
 		}
 		leaf_ent = bsp_FindCamera(Ent->ent_anim.Pos);
 		if(leaf_ent == -1)
@@ -818,6 +843,21 @@ void o_ClearAnimFields(ANIMENTITY *anim)
 
 hBool o_AddEntityToList(int id, int parent_id, ANIMENTITY anim, hBool PlayerHolded)
 {
+	// Trace ciblee : Julien ne voit ni la bombe ni sa fumee. On veut
+	// savoir si l'entite est seulement creee, avant de chercher plus
+	// loin dans le rendu.
+	if(id == BOMBE || id == SMOKE || id == EXPLOSION || id == SPIKE)
+	{
+		static int	dit = 0;
+
+		if(dit < 40)
+		{
+			dit++;
+			fprintf(stderr, "projectile: creation id %d en (%.0f,%.0f,%.0f)\n",
+				id, anim.Pos.X, anim.Pos.Y, anim.Pos.Z);
+		}
+	}
+
 	pEntity	pNewEntity = NULL;
 	int		diff;
 
