@@ -4237,7 +4237,7 @@ void blk_DrawHerbe()
 		int	brin;
 
 		// Trois brins par case, decales chacun a leur facon.
-		for(brin = 0; brin < 3; brin++)
+		for(brin = 0; brin < 5; brin++)
 		{
 			x = (float)ix * pas + blk_Hasard(ix, iz, brin) * pas;
 			z = (float)iz * pas + blk_Hasard(ix, iz, brin + 17) * pas;
@@ -4250,7 +4250,7 @@ void blk_DrawHerbe()
 				continue;
 
 			h = 5.0f + blk_Hasard(ix, iz, brin + 31) * 9.0f;
-			larg = 0.8f + blk_Hasard(ix, iz, brin + 47) * 0.7f;
+			larg = 0.7f + blk_Hasard(ix, iz, brin + 47) * 0.5f;
 
 			// Le vent : une ondulation lente qui traverse le terrain,
 			// pas une agitation aleatoire.
@@ -4261,13 +4261,41 @@ void blk_DrawHerbe()
 			// volume sans lumiere calculee.
 			ombre = 0.55f + blk_Hasard(ix, iz, brin + 61) * 0.15f;
 
-			glColor4f(0.26f * ombre, 0.40f * ombre, 0.18f * ombre, 1.0f);
-			glVertex3f(x - larg, sol, z);
-			glVertex3f(x + larg, sol, z);
+			// Un brin n'est pas un rectangle : il s'affine vers la
+			// pointe et se courbe. Trois segments suffisent a le
+			// donner a lire, et la largeur qui tend vers zero fait
+			// toute la difference de silhouette.
+			{
+				int	seg;
+				float	nseg = 3.0f;
 
-			glColor4f(0.46f, 0.68f, 0.30f, 1.0f);
-			glVertex3f(x + larg + pen, sol + h, z + pen * 0.5f);
-			glVertex3f(x - larg + pen, sol + h, z + pen * 0.5f);
+				for(seg = 0; seg < 3; seg++)
+				{
+					float	a = (float)seg / nseg;
+					float	b = (float)(seg + 1) / nseg;
+
+					// Largeur effilee, courbure qui s'accentue vers le
+					// haut : le bas reste droit, la pointe retombe.
+					float	wa = larg * (1.0f - a * 0.92f);
+					float	wb = larg * (1.0f - b * 0.92f);
+					float	ca = pen * a * a;
+					float	cb = pen * b * b;
+					float	va = ombre * (0.55f + 0.45f * a);
+					float	vb = ombre * (0.55f + 0.45f * b);
+
+					glColor4f(0.30f * va + 0.16f * a,
+						0.44f * va + 0.24f * a,
+						0.20f * va + 0.10f * a, 1.0f);
+					glVertex3f(x - wa + ca, sol + h * a, z + ca * 0.5f);
+					glVertex3f(x + wa + ca, sol + h * a, z + ca * 0.5f);
+
+					glColor4f(0.30f * vb + 0.16f * b,
+						0.44f * vb + 0.24f * b,
+						0.20f * vb + 0.10f * b, 1.0f);
+					glVertex3f(x + wb + cb, sol + h * b, z + cb * 0.5f);
+					glVertex3f(x - wb + cb, sol + h * b, z + cb * 0.5f);
+				}
+			}
 		}
 	}
 
