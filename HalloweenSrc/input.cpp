@@ -633,8 +633,20 @@ void IN_GetMouse(hMOUSEINPUT *Mouse)
 
 	//printf("msoffsetX=%f ; msoffsetY=%f\n", msoffsetX, msoffsetY);
 
-	Mouse->offset_X = 2.0f * msoffsetX * player_rvel.value;
-	Mouse->offset_Y = 2.0f * msoffsetY * player_rvel.value;
+	// mouselook ne doit couper QUE la souris. Le stick droit de la
+	// manette arrive dans le meme offset quelques lignes plus bas :
+	// filtrer plus loin coupait aussi la visee a la manette.
+	if(mouselook.value)
+	{
+		Mouse->offset_X = 2.0f * msoffsetX * player_rvel.value;
+		Mouse->offset_Y = 2.0f * msoffsetY * player_rvel.value;
+	}
+	else
+	{
+		Mouse->offset_X = 0.0f;
+		Mouse->offset_Y = 0.0f;
+	}
+
 	msoffsetX = 0;
 	msoffsetY = 0;
 
@@ -1291,13 +1303,10 @@ void IN_Process(hMOUSEINPUT Mouse, pEntity PlayerEnt)
 					}
 				}
 			}
-			// La visee a sa propre commande, distincte de la capture du
-			// curseur : on peut vouloir l'une sans l'autre.
-			if(mouselook.value)
-			{
+				// La visee est deja filtree a la source : la souris est
+				// neutralisee quand mouselook vaut 0, la manette non.
 				r_TourneY(&gCamera, Mouse.offset_X, PlayerEnt);
 				r_TourneX(&gCamera, Mouse.offset_Y, PlayerEnt);
-			}
 		}
 		break;
 	}

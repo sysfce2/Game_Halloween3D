@@ -2448,6 +2448,7 @@ void game_LoadMap(int map_id)
 	key_CheckGame();	// anti pirate
 	ProgramState = PS_GAME;
 
+
 	switch(map_id)
 	{
 		case -1:
@@ -2497,6 +2498,13 @@ void game_LoadMap(int map_id)
 	}
 	sys_AntiPirate();
 	gMenu_InitFirstSel = false;
+
+	// L'ecran d'objectifs arme le mode "meilleur score" en SE DESSINANT
+	// (menu.cpp), pas en etant choisi — et sys_AntiPirate dessine des
+	// frames juste au dessus. Le chargeur retire les entites 15 a 21,
+	// les lettres, dans ce mode : les 9 lettres de h1m1 etaient lues
+	// puis jetees. On desarme ici, au dernier instant avant la lecture
+	// du fichier, ou plus aucun dessin ne peut s'intercaler.
 	LoadMap();
 	if(gMapIntro == false && gMapBonus == false)
 	{

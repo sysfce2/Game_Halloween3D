@@ -254,9 +254,24 @@ int bsp_LoadEntity(FILE *file)
 	gNumberOfMonsters=0;
 
 
+	int	nb_LettresLues, nb_LettresJetees;
+
 	nb_L = 0;
 	nb_E = 0;
 	nb_Pumpkin = 0;
+	nb_LettresLues = 0;
+	nb_LettresJetees = 0;
+
+	// Le mode "meilleur score" retire les entites 15 a 21, les lettres a
+	// ramasser. Or l'ecran d'objectifs l'arme en SE DESSINANT, pas en
+	// etant choisi (menu.cpp), et le chargement dessine des frames : au
+	// demarrage direct sur une map il se retrouvait arme sans que
+	// personne ne l'ait demande, et les 9 lettres de h1m1 etaient lues
+	// puis jetees. Le desarmer plus tot ne suffit pas — un dessin
+	// s'intercale toujours. On le fait donc ici, a l'entree de la
+	// lecture, ou plus rien ne peut passer entre les deux.
+	if(startmap.value >= 0.0f)
+		game_HitBestScoreMode = false;
 
 	for(k=0 ; k<Nb_Entities ; k++)
 	{
@@ -278,11 +293,15 @@ int bsp_LoadEntity(FILE *file)
 			continue;
 		}
 
+		if(Entity_ID >= 15 && Entity_ID <= 21)
+			nb_LettresLues++;
+
 		// En mode HIT BEST SCORE : pas de lettres a ramasser
 		if(game_HitBestScoreMode)
 		{
 			if(	Entity_ID >= 15 && Entity_ID <= 21)
 			{
+				nb_LettresJetees++;
 				continue;
 			}
 		}
@@ -636,6 +655,14 @@ int bsp_LoadEntity(FILE *file)
 	}
 
 	gNb_Respawn = SpawnPos;
+
+	// Diagnostic : Julien constate qu'aucune lettre n'apparait alors que
+	// chaque map en contient. Il faut distinguer un fichier sans lettres
+	// d'un chargeur qui les jette.
+	fprintf(stderr, "map: %d lettres dans le fichier, %d jetees "
+		"(HitBestScore=%d, MapIntro=%d, multi=%d)\n",
+		nb_LettresLues, nb_LettresJetees,
+		(int)game_HitBestScoreMode, (int)gMapIntro, (int)gIsMultiplayer);
 	return Nb_Entities;
 }
 

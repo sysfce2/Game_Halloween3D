@@ -2734,6 +2734,10 @@ static int	blk_auto_annonce = -1;
 static float	blk_auto_horloge = 0.0f;
 static float	blk_auto_trace = 0.0f;
 static int	blk_auto_bloque = -1;
+static int	blk_inventaire_fait = 0;
+static float	blk_inventaire_horloge = 0.0f;
+static long	blk_clip_appels = 0;
+static long	blk_solid_cellules = 0;
 static int	blk_trace_x = 1 << 30, blk_trace_y = 0, blk_trace_z = 0;
 static FILE	*blk_trace_f = NULL;
 static FILE	*blk_auto_journal = NULL;
@@ -3097,6 +3101,30 @@ void blk_CartographieEx(hBool verbeux)
 	if(f)
 		fprintf(f, "depart %d %d %d\natteignables %d\nplat %d\nsauts %d\nchutes %d\n",
 			sx, sy, sz, queue, n_marche, n_saut, n_chute);
+
+	// Inventaire brut de la liste d'entites. Sans lui on ne sait pas si
+	// un objectif manque parce qu'il est injoignable ou parce qu'il
+	// n'existe tout simplement pas.
+	if(verbeux)
+	{
+		int	compte[64];
+		int	k;
+
+		for(k = 0; k < 64; k++) compte[k] = 0;
+
+		for(Ent = gEntitiesList; Ent; Ent = Ent->Next)
+			if(Ent->entity_id >= 0 && Ent->entity_id < 64)
+				compte[Ent->entity_id]++;
+
+		fprintf(stderr, "carto: entites presentes :");
+		for(k = 0; k < 64; k++)
+			if(compte[k]) fprintf(stderr, " id%d x%d", k, compte[k]);
+		fprintf(stderr, "\n");
+		fprintf(stderr, "carto: lettres H..N = ids 33..39, presentes : "
+			"%d %d %d %d %d %d %d\n",
+			compte[H], compte[A], compte[L], compte[O],
+			compte[W], compte[E], compte[N]);
+	}
 
 	// Objectifs : lettres et monstres. On dit pour chacun s'il est
 	// joignable et en combien de pas.
@@ -3672,6 +3700,91 @@ void blk_ProcessInput()
 				fprintf(stderr, "saut: %.1f unites, soit %.2f blocs\n",
 					blk_saut_hmax, blk_saut_hmax / blocksize.value);
 				blk_saut_encours = false;
+			}
+		}
+
+		// Inventaire des entites, une fois par map. Sans lui on ne sait
+		// pas si un objectif manque parce qu'il est injoignable ou
+		// parce qu'il n'a jamais ete cree.
+		// Deux inventaires : au premier affichage, puis dix secondes
+		// plus tard. Les objets a ramasser ne naissent pas au
+		// chargement mais apres un delai de reapparition — un seul
+		// releve, pris trop tot, les compte a zero a tort.
+		blk_inventaire_horloge += gFrameTime_msec;
+
+		if((blk_inventaire_fait == 0 && gEntitiesList)
+			|| (blk_inventaire_fait == 1 && blk_inventaire_horloge > 10000.0f))
+		{
+			int	compte[64];
+			int	k;
+			pEntity	Cur;
+
+			blk_inventaire_fait++;
+
+			for(k = 0; k < 64; k++) compte[k] = 0;
+
+			for(Cur = gEntitiesList; Cur; Cur = Cur->Next)
+				if(Cur->entity_id >= 0 && Cur->entity_id < 64)
+					compte[Cur->entity_id]++;
+
+			fprintf(stderr, "entites:");
+			for(k = 0; k < 64; k++)
+				if(compte[k]) fprintf(stderr, " id%d x%d", k, compte[k]);
+			fprintf(stderr, "\n");
+			// La table de reapparition dit ce que la map contient
+			// vraiment, avant tout delai : c'est elle qui tranche si
+			// une lettre manque au fichier ou n'est pas encore sortie.
+			{
+				int	r[64], sec[64];
+
+				for(k = 0; k < 64; k++) { r[k] = 0; sec[k] = 0; }
+
+				for(k = 0; k < gNb_Respawn; k++)
+					if(RespawnTab[k].entity_id >= 0
+						&& RespawnTab[k].entity_id < 64)
+					{
+						r[RespawnTab[k].entity_id]++;
+						if(RespawnTab[k].pickedup)
+							sec[RespawnTab[k].entity_id] =
+								(int)RespawnTab[k].Timer;
+					}
+
+				fprintf(stderr, "respawn: %d entrees :", gNb_Respawn);
+				for(k = 0; k < 64; k++)
+					if(r[k]) fprintf(stderr, " id%d x%d(delai %d)",
+						k, r[k], sec[k]);
+				fprintf(stderr, "\n");
+			}
+
+			fprintf(stderr, "entites: lettres H A L O W E N = %d %d %d %d %d %d %d\n",
+				compte[H], compte[A], compte[L], compte[O],
+				compte[W], compte[E], compte[N]);
+		}
+
+		// Compteur de charge : combien de collisions de blocs par
+		// seconde, et combien de cellules testees. Un freeze devant une
+		// porte doit se voir ici, pas se deviner.
+		{
+			static float	horloge = 0.0f;
+
+			horloge += gFrameTime_msec;
+
+			if(horloge > 1000.0f)
+			{
+				int	n = 0;
+				pEntity	E;
+
+				for(E = gEntitiesList; E; E = E->Next) n++;
+
+				horloge = 0.0f;
+
+				if(blk_solid_cellules > 2000000)
+					fprintf(stderr, "charge: %d entites, %ld collisions, "
+						"%ld cellules testees en 1 s\n",
+						n, blk_clip_appels, blk_solid_cellules);
+
+				blk_clip_appels = 0;
+				blk_solid_cellules = 0;
 			}
 		}
 
@@ -4372,6 +4485,28 @@ static hBool blk_MenuInput()
 //	bloc plein. C'est ce qui donne le glissement le long des murs.
 //======================================================================
 
+
+// Une valeur exploitable : ni NaN, ni infini, ni assez grande pour que
+// sa conversion en entier soit indefinie.
+static hBool blk_Fini(float v)
+{
+	if(v != v)			return false;	// NaN
+	if(v > 1.0e9f || v < -1.0e9f)	return false;
+	return true;
+}
+
+// Conversion en indice de cellule, bornee. Sans borne, (int)floor d'une
+// valeur enorme est un comportement indefini et donne n'importe quoi.
+static int blk_BorneCellule(float v)
+{
+	double	d = floor((double)v);
+
+	if(d >  1.0e7) d =  1.0e7;
+	if(d < -1.0e7) d = -1.0e7;
+
+	return (int)d;
+}
+
 static hBool blk_SolidAt(vect_t pos, vect_t radius)
 {
 	float	s = blocksize.value;
@@ -4381,23 +4516,48 @@ static hBool blk_SolidAt(vect_t pos, vect_t radius)
 	if(s <= 0.0f)
 		s = 32.0f;
 
-	x0 = (int)floor((pos.X - radius.X) / s);
-	x1 = (int)floor((pos.X + radius.X) / s);
-	y0 = (int)floor((pos.Y - radius.Y) / s);
-	y1 = (int)floor((pos.Y + radius.Y) / s);
-	z0 = (int)floor((pos.Z - radius.Z) / s);
-	z1 = (int)floor((pos.Z + radius.Z) / s);
+	// Une position ou un rayon non numerique se propage jusqu'ici. Le
+	// garde-fou d'origine comparait x1 - x0 en int : avec des bornes
+	// extremes la soustraction deborde, devient negative, et la triple
+	// boucle part sur des milliards d'iterations. Le jeu paraissait
+	// alors fige — c'est exactement le freeze observe pres des portes,
+	// pile d'execution a l'appui, tout le temps passe dans cette
+	// boucle. On refuse donc l'entree invalide avant de calculer.
+	if(blk_Fini(pos.X) == false || blk_Fini(pos.Y) == false
+		|| blk_Fini(pos.Z) == false
+		|| blk_Fini(radius.X) == false || blk_Fini(radius.Y) == false
+		|| blk_Fini(radius.Z) == false)
+	{
+		static int	dit = 0;
 
-	// Garde-fou : une entite au rayon aberrant ou a la position non
-	// numerique produirait ici une boucle de plusieurs milliards
-	// d'iterations — le jeu semblerait planter. Aucun gabarit legitime
-	// ne depasse quelques blocs.
-	if(x1 - x0 > 8)	x1 = x0 + 8;
-	if(y1 - y0 > 8)	y1 = y0 + 8;
-	if(z1 - z0 > 8)	z1 = z0 + 8;
+		if(dit < 5)
+		{
+			dit++;
+			fprintf(stderr, "collision: entree invalide pos(%g,%g,%g) "
+				"rayon(%g,%g,%g) — ignoree\n",
+				pos.X, pos.Y, pos.Z, radius.X, radius.Y, radius.Z);
+		}
+
+		return false;
+	}
+
+	x0 = blk_BorneCellule((pos.X - radius.X) / s);
+	x1 = blk_BorneCellule((pos.X + radius.X) / s);
+	y0 = blk_BorneCellule((pos.Y - radius.Y) / s);
+	y1 = blk_BorneCellule((pos.Y + radius.Y) / s);
+	z0 = blk_BorneCellule((pos.Z - radius.Z) / s);
+	z1 = blk_BorneCellule((pos.Z + radius.Z) / s);
+
+	// Aucun gabarit legitime ne depasse quelques blocs. La comparaison
+	// se fait en long pour qu'elle ne puisse pas deborder.
+	if((long)x1 - (long)x0 > 8)	x1 = x0 + 8;
+	if((long)y1 - (long)y0 > 8)	y1 = y0 + 8;
+	if((long)z1 - (long)z0 > 8)	z1 = z0 + 8;
 
 	if(x1 < x0 || y1 < y0 || z1 < z0)
 		return false;
+
+	blk_solid_cellules += (long)(x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1);
 
 	for(z = z0; z <= z1; z++)
 	for(y = y0; y <= y1; y++)
@@ -4498,6 +4658,8 @@ hBool blk_ClipMoveTrace(vect_t start, vect_t *end, vect_t radius, CTRACE *trace)
 
 	if(s <= 0.0f)
 		s = 32.0f;
+
+	blk_clip_appels++;
 
 	// Le moteur raisonne en ellipsoide, la grille en boite. Prendre le
 	// rayon tel quel donne une boite circonscrite, donc un gabarit plus
