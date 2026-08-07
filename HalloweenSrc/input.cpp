@@ -1291,8 +1291,15 @@ void IN_Process(hMOUSEINPUT Mouse, pEntity PlayerEnt)
 					}
 				}
 			}
-			r_TourneY(&gCamera, Mouse.offset_X, PlayerEnt);
-			r_TourneX(&gCamera, Mouse.offset_Y, PlayerEnt);
+			// mousegrab 0 : le jeu ne capture pas le curseur, il ne doit
+			// donc pas non plus s'en servir pour tourner. Sans ca, le
+			// moindre glissement de souris fait pivoter la vue alors
+			// qu'on joue a la manette.
+			if(mousegrab.value)
+			{
+				r_TourneY(&gCamera, Mouse.offset_X, PlayerEnt);
+				r_TourneX(&gCamera, Mouse.offset_Y, PlayerEnt);
+			}
 		}
 		break;
 	}
