@@ -3828,9 +3828,14 @@ void blk_MorbakSurface(pEntity Ent)
 		// s'en detacher.
 		if(Joueur)
 		{
+			float	dist3d;
+
 			vers.X = Joueur->ent_anim.Pos.X - Ent->ent_anim.Pos.X;
 			vers.Y = Joueur->ent_anim.Pos.Y - Ent->ent_anim.Pos.Y;
 			vers.Z = Joueur->ent_anim.Pos.Z - Ent->ent_anim.Pos.Z;
+
+			dist3d = (float)sqrt(vers.X * vers.X + vers.Y * vers.Y
+				+ vers.Z * vers.Z);
 
 			// On retire la composante le long de la normale.
 			l = vers.X * n.X + vers.Y * n.Y + vers.Z * n.Z;
@@ -3840,13 +3845,70 @@ void blk_MorbakSurface(pEntity Ent)
 
 			l = (float)sqrt(vers.X * vers.X + vers.Y * vers.Y + vers.Z * vers.Z);
 
-			if(l > 1.0f)
+			// Trop pres : elle quitte la paroi pour venir au contact,
+			// par le sol si le joueur est plus bas, par le plafond
+			// sinon. C'est ce que Julien demande, et c'est aussi ce qui
+			// evite qu'elle reste plantee a hauteur de visage.
+			if(dist3d < s * 3.5f && (float)fabs(n.Y) < 0.5f)
+			{
+				vers.X = 0.0f;
+				vers.Z = 0.0f;
+				vers.Y = (Joueur->ent_anim.Pos.Y < Ent->ent_anim.Pos.Y)
+					? -1.0f : 1.0f;
+				l = 1.0f;
+			}
+			// Le joueur est pile en face : une fois la composante
+			// perpendiculaire retiree il ne reste presque rien, et
+			// l'araignee se figeait. Elle longe alors la paroi, en
+			// changeant de bord de temps en temps.
+			else if(l < s * 0.5f)
+			{
+				Ent->mst_timer -= gFrameTime_msec;
+				if(Ent->mst_timer < -2500.0f)
+					Ent->mst_timer = 2500.0f;
+
+				// Tangente horizontale de la paroi.
+				vers.X = n.Z * ((Ent->mst_timer > 0.0f) ? 1.0f : -1.0f);
+				vers.Y = 0.0f;
+				vers.Z = -n.X * ((Ent->mst_timer > 0.0f) ? 1.0f : -1.0f);
+				l = 1.0f;
+			}
+
+			if(l > 0.01f)
 			{
 				float	pas = gFrameTime_msec * 0.010f;
 
 				Ent->ent_anim.Pos.X += vers.X / l * pas;
 				Ent->ent_anim.Pos.Y += vers.Y / l * pas;
 				Ent->ent_anim.Pos.Z += vers.Z / l * pas;
+			}
+		}
+
+		// Arrivee au sol en descendant la paroi : elle reprend une vie
+		// normale, gravite comprise.
+		if((float)fabs(n.Y) < 0.5f)
+		{
+			vect_t	bas = Ent->ent_anim.Pos;
+			int	bx3, by3, bz3;
+
+			bas.Y -= Ent->Radius.Y + s * 0.4f;
+			blk_WorldToBlock(bas, &bx3, &by3, &bz3);
+
+			if(blk_Get(bx3, by3, bz3) != BLK_AIR)
+			{
+				Ent->mst_etat = MST_LIBRE;
+				Ent->mst_normale.X = 0.0f;
+				Ent->mst_normale.Y = 1.0f;
+				Ent->mst_normale.Z = 0.0f;
+				Ent->ent_anim.Rot.X = 0.0f;
+				Ent->ent_anim.Rot.Z = 0.0f;
+
+				// Delai avant de pouvoir se recoller. Sans lui elle
+				// retrouve le mur juste a cote en touchant le sol et
+				// remonte aussitot : elle ne descendrait jamais
+				// vraiment jusqu'a toi.
+				Ent->mst_timer = 5000.0f;
+				return;
 			}
 		}
 
@@ -3861,6 +3923,14 @@ void blk_MorbakSurface(pEntity Ent)
 
 	// --- Au sol : cherche-t-elle a prendre une paroi ? ---------------
 	{
+		// Delai apres une redescente : elle reste au sol un moment.
+		if(Ent->mst_timer > 0.0f)
+		{
+			Ent->mst_timer -= gFrameTime_msec;
+			blk_OrienteSurSurface(Ent, n);
+			return;
+		}
+
 		// Une paroi a portee suffit : l'araignee la prend pour sol.
 		// Conditionner l'escalade au fait que le joueur soit plus haut
 		// etait une erreur — sur la capture de Julien les araignees
