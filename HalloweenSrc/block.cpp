@@ -5637,6 +5637,66 @@ void blk_CheckFall()
 // On teste donc aussi les 8 coins, et on declare la cellule pleine des
 // que le centre l'est ou qu'une majorite de coins l'est. Le seuil evite
 // de dilater la geometrie au point de sceller les passages etroits.
+
+// Une cellule appartient-elle au volume d'une brosse scriptee ?
+//
+// Les ponts qui apparaissent, les portes et les plateformes sont des
+// brosses pilotees par un script : elles se dessinent a part et
+// obeissent a leur script. Si la cubisation les solidifie, elles
+// deviennent du decor permanent — le pont cense n'apparaitre qu'avec la
+// fiole restait visible tout le temps.
+static hBool blk_DansBrosseScriptee(vect_t p)
+{
+	int	i;
+
+	for(i = 0; i < gNb_ActionBrush; i++)
+	{
+		pFace	f = ActionBrushTab[i].FaceList;
+		float	x0 = 1e30f, x1 = -1e30f;
+		float	y0 = 1e30f, y1 = -1e30f;
+		float	z0 = 1e30f, z1 = -1e30f;
+		int	got = 0;
+
+		while(f)
+		{
+			int	k;
+
+			for(k = 0; k < f->NumberOfVertices; k++)
+			{
+				float	vx = f->Vertice[k].X;
+				float	vy = f->Vertice[k].Y;
+				float	vz = f->Vertice[k].Z;
+
+				if(vx < x0) x0 = vx;	if(vx > x1) x1 = vx;
+				if(vy < y0) y0 = vy;	if(vy > y1) y1 = vy;
+				if(vz < z0) z0 = vz;	if(vz > z1) z1 = vz;
+				got = 1;
+			}
+			f = f->Next;
+		}
+
+		if(got == 0)
+			continue;
+
+		// La brosse est decrite a sa position d'origine ; son script la
+		// deplace ensuite. On prend donc sa boite telle qu'elle est
+		// definie, plus la position de depart du script.
+		x0 += ActionBrushTab[i].script.FirstPos.X;
+		x1 += ActionBrushTab[i].script.FirstPos.X;
+		y0 += ActionBrushTab[i].script.FirstPos.Y;
+		y1 += ActionBrushTab[i].script.FirstPos.Y;
+		z0 += ActionBrushTab[i].script.FirstPos.Z;
+		z1 += ActionBrushTab[i].script.FirstPos.Z;
+
+		if(p.X >= x0 && p.X <= x1
+			&& p.Y >= y0 && p.Y <= y1
+			&& p.Z >= z0 && p.Z <= z1)
+			return true;
+	}
+
+	return false;
+}
+
 static hBool blk_CellIsSolid(vect_t p, float s)
 {
 	float	o = s * 0.34f;
@@ -5954,6 +6014,7 @@ void blk_BlockifyMap()
 	int		x0, y0, z0, x1, y1, z1;
 	int		x, y, z;
 	double		cells;
+	int	ignores;
 	int		solid = 0;
 
 	if(blk_Init() == false)
@@ -6022,6 +6083,8 @@ void blk_BlockifyMap()
 		return;
 	}
 
+	ignores = 0;
+
 	for(z = z0; z <= z1; z++)
 	for(y = y0; y <= y1; y++)
 	for(x = x0; x <= x1; x++)
@@ -6032,6 +6095,14 @@ void blk_BlockifyMap()
 		p.Y = ((float)y + 0.5f) * s;
 		p.Z = ((float)z + 0.5f) * s;
 
+		// Une brosse scriptee n'est pas du decor : elle obeit a son
+		// script et se dessine a part. La solidifier la figerait.
+		if(blk_DansBrosseScriptee(p))
+		{
+			ignores++;
+			continue;
+		}
+
 		if(blk_CellIsSolid(p, s))
 		{
 			blk_Set(x, y, z, BLK_PIERRE);
@@ -6040,6 +6111,7 @@ void blk_BlockifyMap()
 	}
 
 	m_ConsPrint((char *)"block: %d blocs pleins, %d chunks", solid, blk_chunk_count);
+	fprintf(stderr, "block: %d cellules laissees aux brosses scriptees\n", ignores);
 
 	// Deuxieme passe : rendre aux blocs les textures du niveau.
 	blk_PaintFromFaces(s);
