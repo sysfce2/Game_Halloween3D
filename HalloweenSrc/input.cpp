@@ -1334,7 +1334,12 @@ void m_ReadInputs(hMOUSEINPUT *Mouse)
 	//==================================================//
 	//	GESTION DU CLAVIER ET CONTROLLER
 	//==================================================//
-	if(IN_IsPressed(DIK_ESCAPE) || IN_IsControllerStartPressed())
+	// Echap n'est pas suivi de facon fiable sur macOS, et l'ecran de fin
+	// de partie n'attend que lui : Julien s'y est retrouve bloque. On
+	// accepte donc aussi le scancode SDL de la touche, et la lettre P,
+	// qui elle est toujours vue.
+	if(IN_IsPressed(DIK_ESCAPE) || IN_IsControllerStartPressed()
+		|| IN_IsPressed(SDL_SCANCODE_ESCAPE) || IN_IsPressed(SDL_SCANCODE_P))
 	{
 		if(gIsMultiplayer && gMultiPodium)
 		{
