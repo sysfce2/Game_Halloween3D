@@ -2689,6 +2689,499 @@ static hBool blk_CellFreeForPlayer(int x, int y, int z)
 	return true;
 }
 
+
+/* ---------------------------------------------------------------------
+   Cartographie de navigation.
+
+   Julien : « si c'est plus simple, n'analyse pas les images de rendu,
+   mets-toi en 3D dans la map ». On raisonne donc directement dans la
+   grille de blocs. Un parcours en largeur depuis les pieds du joueur
+   donne, sans jouer une seule frame, toutes les cellules ou l'on peut
+   se tenir, celles qui exigent un saut, et le chemin vers chaque
+   objectif. C'est mesurable et reproductible, contrairement a la
+   lecture d'une capture ou la lave s'anime toute seule.
+   --------------------------------------------------------------------- */
+
+static int	blk_bnd_x0 = 0, blk_bnd_x1 = -1;
+static int	blk_bnd_y0 = 0, blk_bnd_y1 = -1;
+static int	blk_bnd_z0 = 0, blk_bnd_z1 = -1;
+
+static hBool	blk_saut_arme = true;
+static hBool	blk_carto_arme = true;
+static hBool	blk_saut_encours = false;
+static float	blk_saut_y0 = 0.0f, blk_saut_hmax = 0.0f;
+
+// Etat de la derniere cartographie, garde pour le pilotage.
+static int	*blk_nav_parent = NULL;
+static byte	*blk_nav_move = NULL;		// 0 inconnu, 1 marche, 2 saut, 3 chute
+static int	blk_nav_nx = 0, blk_nav_ny = 0, blk_nav_nz = 0;
+static int	blk_nav_start = -1;
+
+#define BLK_NAV_CHUTE_MAX	24
+// 3,19 blocs mesures en jeu : on garde 3, la derniere marche etant
+// tout juste atteignable.
+#define BLK_NAV_SAUT_MAX	3
+
+static int blk_NavIndex(int x, int y, int z)
+{
+	if(x < blk_bnd_x0 || x > blk_bnd_x1) return -1;
+	if(y < blk_bnd_y0 || y > blk_bnd_y1) return -1;
+	if(z < blk_bnd_z0 || z > blk_bnd_z1) return -1;
+
+	return ((y - blk_bnd_y0) * blk_nav_nz + (z - blk_bnd_z0)) * blk_nav_nx
+		+ (x - blk_bnd_x0);
+}
+
+static hBool blk_NavSolide(int x, int y, int z)
+{
+	byte	t = blk_Get(x, y, z);
+
+	return (hBool)(t != BLK_AIR && t != BLK_LAVA);
+}
+
+// Peut-on tenir debout ici ? Les pieds en (x,y,z), la tete juste au
+// dessus. Une cellule de pente porte le joueur tout en etant pleine :
+// on s'y tient donc les pieds dedans, avec deux cellules libres au
+// dessus.
+static hBool blk_NavPosable(int x, int y, int z)
+{
+	byte	sous;
+
+	if(blk_Get(x, y, z) == BLK_AIR)
+	{
+		if(blk_Get(x, y + 1, z) != BLK_AIR)
+			return false;
+
+		sous = blk_Get(x, y - 1, z);
+		if(sous == BLK_AIR || sous == BLK_LAVA)
+			return false;
+
+		return true;
+	}
+
+	// Pente : on marche dessus, pas dedans.
+	if(blk_GetShape(x, y, z) != BLK_FORME_CUBE
+		&& blk_Get(x, y, z) != BLK_LAVA)
+	{
+		if(blk_Get(x, y + 1, z) != BLK_AIR) return false;
+		if(blk_Get(x, y + 2, z) != BLK_AIR) return false;
+		return true;
+	}
+
+	return false;
+}
+
+static hBool blk_NavEstPente(int x, int y, int z)
+{
+	if(blk_Get(x, y, z) == BLK_AIR) return false;
+	return (hBool)(blk_GetShape(x, y, z) != BLK_FORME_CUBE);
+}
+
+// Cellule ou se tient reellement le joueur : sous la camera, aux pieds.
+static hBool blk_NavPiedsJoueur(int *px, int *py, int *pz)
+{
+	pEntity	Player = o_FindEntity(PERSO);
+	vect_t	pieds = gCamera.Pos;
+	int	x, y, z, d;
+
+	if(Player)
+		pieds.Y -= Player->Radius.Y;
+
+	blk_WorldToBlock(pieds, &x, &y, &z);
+
+	// On peut etre a cheval sur deux cellules : on descend jusqu'a
+	// trouver la premiere ou l'on tient debout.
+	for(d = 0; d <= 3; d++)
+	{
+		if(blk_NavPosable(x, y - d, z))
+		{
+			*px = x; *py = y - d; *pz = z;
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void blk_Cartographie()
+{
+	static const int	dx[4] = { 1, -1, 0, 0 };
+	static const int	dz[4] = { 0, 0, 1, -1 };
+	static const char	*nom_obj[] = { "H", "A", "L", "O", "W", "E", "N" };
+	static const int	id_obj[] = { H, A, L, O, W, E, N };
+
+	int	*file;
+	int	tete = 0, queue = 0;
+	int	total, sx, sy, sz, i;
+	int	n_marche = 0, n_saut = 0, n_chute = 0;
+	pEntity	Ent;
+	char	chemin[512];
+	FILE	*f;
+
+	if(blk_ready == false || blk_bnd_x1 < blk_bnd_x0)
+	{
+		m_ConsPrint((char *)"carto: pas de monde de blocs");
+		return;
+	}
+
+	blk_nav_nx = blk_bnd_x1 - blk_bnd_x0 + 1;
+	blk_nav_ny = blk_bnd_y1 - blk_bnd_y0 + 1;
+	blk_nav_nz = blk_bnd_z1 - blk_bnd_z0 + 1;
+	total = blk_nav_nx * blk_nav_ny * blk_nav_nz;
+
+	if(blk_NavPiedsJoueur(&sx, &sy, &sz) == false)
+	{
+		m_ConsPrint((char *)"carto: le joueur ne tient debout nulle part");
+		return;
+	}
+
+	if(blk_nav_parent) free(blk_nav_parent);
+	if(blk_nav_move) free(blk_nav_move);
+
+	blk_nav_parent = (int *)malloc(sizeof(int) * total);
+	blk_nav_move = (byte *)malloc(total);
+	file = (int *)malloc(sizeof(int) * total);
+
+	if(!blk_nav_parent || !blk_nav_move || !file)
+	{
+		m_ConsPrint((char *)"carto: memoire insuffisante");
+		if(file) free(file);
+		return;
+	}
+
+	for(i = 0; i < total; i++)
+		blk_nav_parent[i] = -2;			// -2 = jamais atteint
+
+	memset(blk_nav_move, 0, total);
+
+	blk_nav_start = blk_NavIndex(sx, sy, sz);
+	blk_nav_parent[blk_nav_start] = -1;		// -1 = depart
+	file[queue++] = blk_nav_start;
+
+	while(tete < queue)
+	{
+		int	cur = file[tete++];
+		int	rest = cur;
+		int	cx, cy, cz, d;
+
+		cx = blk_bnd_x0 + (rest % blk_nav_nx);	rest /= blk_nav_nx;
+		cz = blk_bnd_z0 + (rest % blk_nav_nz);	rest /= blk_nav_nz;
+		cy = blk_bnd_y0 + rest;
+
+		for(d = 0; d < 4; d++)
+		{
+			int	nx = cx + dx[d];
+			int	nz = cz + dz[d];
+			int	dy, idx;
+
+			// Du plus haut au plus bas. Le joueur saute 38,3 unites,
+			// soit 3,19 blocs (mesure en jeu, cvar jumpstep 0.25) :
+			// limiter la montee a une seule marche declarait la map
+			// close alors qu'elle ne l'est pas.
+			for(dy = BLK_NAV_SAUT_MAX; dy >= -BLK_NAV_CHUTE_MAX; dy--)
+			{
+				int	ny = cy + dy;
+				int	h;
+				byte	type;
+
+				if(dy > 0)
+				{
+					// Il faut de la place au dessus de la tete sur
+					// toute la montee, sinon on se cogne au plafond.
+					for(h = 2; h <= dy + 1; h++)
+						if(blk_Get(cx, cy + h, cz) != BLK_AIR)
+							break;
+
+					if(h <= dy + 1)
+						continue;
+				}
+
+				if(blk_NavPosable(nx, ny, nz) == false)
+					continue;
+
+				idx = blk_NavIndex(nx, ny, nz);
+				if(idx < 0 || blk_nav_parent[idx] != -2)
+					break;			// deja connu : rien a ajouter
+
+				if(dy > 0)
+					type = (dy == 1 && blk_NavEstPente(nx, ny, nz)) ? 1 : 2;
+				else if(dy == 0)
+					type = 1;
+				else
+					type = 3;
+
+				blk_nav_parent[idx] = cur;
+				blk_nav_move[idx] = type;
+				file[queue++] = idx;
+
+				if(type == 1) n_marche++;
+				else if(type == 2) n_saut++;
+				else n_chute++;
+
+				break;
+			}
+		}
+	}
+
+	// On reordonne : marcher a plat doit primer sur monter. La boucle
+	// ci-dessus part de dy=1 ; on l'accepte car une marche montante et
+	// un plat ne sont jamais tous deux praticables vers la meme case.
+
+	free(file);
+
+	// Diagnostic : de quoi la zone atteignable est-elle bordee ? Sans
+	// cela on ne sait pas si l'on est bloque par un mur legitime, par
+	// une marche trop haute, par la lave ou par un plafond trop bas.
+	{
+		int	bx0 = 1 << 30, bx1 = -(1 << 30);
+		int	by0 = 1 << 30, by1 = -(1 << 30);
+		int	bz0 = 1 << 30, bz1 = -(1 << 30);
+		int	mur = 0, haut = 0, lave = 0, plafond = 0, vide = 0;
+		int	exemples = 0;
+		int	j;
+
+		for(j = 0; j < total; j++)
+		{
+			int	rest, cx, cy, cz, d;
+
+			if(blk_nav_parent[j] == -2)
+				continue;
+
+			rest = j;
+			cx = blk_bnd_x0 + (rest % blk_nav_nx);	rest /= blk_nav_nx;
+			cz = blk_bnd_z0 + (rest % blk_nav_nz);	rest /= blk_nav_nz;
+			cy = blk_bnd_y0 + rest;
+
+			if(cx < bx0) bx0 = cx;	if(cx > bx1) bx1 = cx;
+			if(cy < by0) by0 = cy;	if(cy > by1) by1 = cy;
+			if(cz < bz0) bz0 = cz;	if(cz > bz1) bz1 = cz;
+
+			for(d = 0; d < 4; d++)
+			{
+				int	nx = cx + dx[d];
+				int	nz = cz + dz[d];
+				int	dy, ok = 0;
+
+				for(dy = BLK_NAV_SAUT_MAX; dy >= -BLK_NAV_CHUTE_MAX; dy--)
+					if(blk_NavPosable(nx, cy + dy, nz)) { ok = 1; break; }
+
+				if(ok)
+					continue;
+
+				// Pourquoi ce voisin est-il refuse ?
+				if(blk_Get(nx, cy, nz) == BLK_LAVA
+					|| blk_Get(nx, cy - 1, nz) == BLK_LAVA)
+					lave++;
+				else if(blk_Get(nx, cy, nz) != BLK_AIR
+					&& blk_Get(nx, cy + 1, nz) != BLK_AIR)
+					mur++;
+				else if(blk_NavPosable(nx, cy + 4, nz)
+					|| blk_NavPosable(nx, cy + 5, nz))
+				{
+					haut++;
+					if(exemples < 12)
+					{
+						fprintf(stderr, "carto:   marche trop haute en "
+							"(%d,%d,%d) depuis (%d,%d,%d)\n",
+							nx, cy + 4, nz, cx, cy, cz);
+						exemples++;
+					}
+				}
+				else if(blk_Get(nx, cy, nz) == BLK_AIR
+					&& blk_Get(nx, cy + 1, nz) != BLK_AIR)
+					plafond++;
+				else
+				{
+					// Vide : on cherche ce qu'il y a au fond, sinon on
+					// ne sait pas si c'est un lac de lave ou un simple
+					// denivele que la limite de chute masquait.
+					int	p, fond = 0;
+
+					for(p = 1; p <= 40; p++)
+					{
+						byte	t = blk_Get(nx, cy - p, nz);
+
+						if(t == BLK_LAVA) { fond = -1; break; }
+						if(t != BLK_AIR) { fond = p; break; }
+					}
+
+					vide++;
+
+					if(exemples < 12)
+					{
+						if(fond == -1)
+							fprintf(stderr, "carto:   vide sur lave en "
+								"(%d,%d,%d)\n", nx, cy, nz);
+						else if(fond == 0)
+							fprintf(stderr, "carto:   gouffre sans fond en "
+								"(%d,%d,%d)\n", nx, cy, nz);
+						else
+							fprintf(stderr, "carto:   denivele de %d blocs "
+								"en (%d,%d,%d)\n", fond, nx, cy, nz);
+						exemples++;
+					}
+				}
+			}
+		}
+
+		fprintf(stderr, "carto: zone atteignable x[%d..%d] y[%d..%d] z[%d..%d]\n",
+			bx0, bx1, by0, by1, bz0, bz1);
+		fprintf(stderr, "carto: bordures -> mur %d, marche trop haute %d, "
+			"lave %d, plafond bas %d, vide %d\n",
+			mur, haut, lave, plafond, vide);
+	}
+
+	snprintf(chemin, sizeof(chemin), "%s/.halloween/nav-map%d.txt",
+		getenv("HOME") ? getenv("HOME") : ".", (int)startmap.value);
+
+	f = fopen(chemin, "w");
+
+	fprintf(stderr, "carto: depart (%d,%d,%d), %d cellules atteignables "
+		"(%d a plat, %d en sautant, %d en tombant)\n",
+		sx, sy, sz, queue, n_marche, n_saut, n_chute);
+
+	if(f)
+		fprintf(f, "depart %d %d %d\natteignables %d\nplat %d\nsauts %d\nchutes %d\n",
+			sx, sy, sz, queue, n_marche, n_saut, n_chute);
+
+	// Objectifs : lettres et monstres. On dit pour chacun s'il est
+	// joignable et en combien de pas.
+	for(Ent = gEntitiesList; Ent; Ent = Ent->Next)
+	{
+		int	ex, ey, ez, idx, k, pas, trouve = -1;
+		const char	*nom = NULL;
+
+		for(k = 0; k < 7; k++)
+			if(Ent->entity_id == id_obj[k]) nom = nom_obj[k];
+
+		if(nom == NULL)
+		{
+			if(Ent->entity_id == MORBAK) nom = "morbak";
+			else if(Ent->entity_id == ZEBAT) nom = "zebat";
+			else if(Ent->entity_id == ZEMUMMY) nom = "momie";
+			else if(Ent->entity_id == SUBZERAT) nom = "subzerat";
+			else if(Ent->entity_id == STOP2) nom = "sortie";
+			else continue;
+		}
+
+		blk_WorldToBlock(Ent->ent_anim.Pos, &ex, &ey, &ez);
+
+		// L'entite ne repose pas forcement sur le centre d'une cellule
+		// atteignable : elle flotte, ou son point de reference tombe
+		// dans un mur. On balaie donc un petit voisinage et on garde la
+		// cellule atteignable la plus proche.
+		{
+			int	rayon, ox, oy, oz, meilleur = 1 << 30;
+
+			for(rayon = 0; rayon <= 3 && trouve < 0; rayon++)
+			{
+				for(oy = -6; oy <= 6; oy++)
+				for(ox = -rayon; ox <= rayon; ox++)
+				for(oz = -rayon; oz <= rayon; oz++)
+				{
+					int	d2;
+
+					if(abs(ox) != rayon && abs(oz) != rayon)
+						continue;
+
+					idx = blk_NavIndex(ex + ox, ey + oy, ez + oz);
+					if(idx < 0 || blk_nav_parent[idx] == -2)
+						continue;
+
+					d2 = ox * ox + oy * oy + oz * oz;
+					if(d2 < meilleur) { meilleur = d2; trouve = idx; }
+				}
+			}
+		}
+
+		if(trouve < 0)
+		{
+			fprintf(stderr, "carto: %-8s (%d,%d,%d) HORS D'ATTEINTE\n",
+				nom, ex, ey, ez);
+			if(f) fprintf(f, "objectif %s %d %d %d injoignable\n", nom, ex, ey, ez);
+			continue;
+		}
+
+		pas = 0;
+		for(idx = trouve; idx >= 0 && blk_nav_parent[idx] >= 0;
+			idx = blk_nav_parent[idx]) pas++;
+
+		fprintf(stderr, "carto: %-8s (%d,%d,%d) joignable en %d pas\n",
+			nom, ex, ey, ez, pas);
+		if(f) fprintf(f, "objectif %s %d %d %d joignable %d\n", nom, ex, ey, ez, pas);
+	}
+
+	// Carte ASCII vue de dessus, autour de la zone atteignable. C'est le
+	// « se mettre en 3D dans la map » demande par Julien : on lit la
+	// geometrie reelle plutot que d'interpreter un rendu.
+	if(f)
+	{
+		int	mx0 = sx - 40, mx1 = sx + 40;
+		int	mz0 = sz - 40, mz1 = sz + 40;
+		int	cx, cz;
+
+		if(mx0 < blk_bnd_x0) mx0 = blk_bnd_x0;
+		if(mx1 > blk_bnd_x1) mx1 = blk_bnd_x1;
+		if(mz0 < blk_bnd_z0) mz0 = blk_bnd_z0;
+		if(mz1 > blk_bnd_z1) mz1 = blk_bnd_z1;
+
+		fprintf(f, "\ncarte x %d..%d  z %d..%d  (une ligne par z)\n",
+			mx0, mx1, mz0, mz1);
+		fprintf(f, "  @ depart  * atteignable  . posable mais isole  "
+			"~ lave  # plein  espace vide\n\n");
+
+		for(cz = mz0; cz <= mz1; cz++)
+		{
+			fprintf(f, "z%+04d ", cz);
+
+			for(cx = mx0; cx <= mx1; cx++)
+			{
+				int	cy, best = -1000, idx, atteint = 0, lave = 0;
+
+				// On resume la colonne par la surface la plus haute
+				// ou l'on pourrait poser les pieds.
+				for(cy = blk_bnd_y0; cy <= blk_bnd_y1 - 2; cy++)
+				{
+					if(blk_Get(cx, cy, cz) == BLK_LAVA) lave = 1;
+
+					if(blk_NavPosable(cx, cy, cz) == false)
+						continue;
+
+					idx = blk_NavIndex(cx, cy, cz);
+
+					if(idx >= 0 && blk_nav_parent[idx] != -2)
+					{
+						best = cy;
+						atteint = 1;
+					}
+					else if(atteint == 0)
+						best = cy;
+				}
+
+				if(cx == sx && cz == sz)
+					fputc('@', f);
+				else if(atteint)
+					fputc('*', f);
+				else if(lave)
+					fputc('~', f);
+				else if(best > -1000)
+					fputc('.', f);
+				else if(blk_Get(cx, sy, cz) != BLK_AIR)
+					fputc('#', f);
+				else
+					fputc(' ', f);
+			}
+
+			fputc('\n', f);
+		}
+	}
+
+	if(f) fclose(f);
+
+	m_ConsPrint((char *)"carto: %d cellules atteignables, %d sauts",
+		queue, n_saut);
+}
+
 void blk_ProcessInput()
 {
 	static hBool	place_was_down = false;
@@ -2727,25 +3220,27 @@ void blk_ProcessInput()
 
 		burn_delay -= gFrameTime_msec;
 
-		blk_WorldToBlock(gCamera.Pos, &fx, &fy, &fz);
-
-		for(d = 0; d <= 5; d++)
 		{
-			pEntity	PlayerEnt;
+			pEntity	PlayerEnt = o_FindEntity(PERSO);
+			vect_t	pieds = gCamera.Pos;
 
-			if(blk_Get(fx, fy - d, fz) != BLK_LAVA)
-				continue;
-
-			if(burn_delay > 0.0f)
-				break;
-
-			burn_delay = 400.0f;
-
-			PlayerEnt = o_FindEntity(PERSO);
+			// Sous les pieds, pas sous la camera : balayer six cellules
+			// vers le bas attrapait la nappe voisine d'une passerelle et
+			// brulait le joueur sur un chemin pourtant sec.
 			if(PlayerEnt)
-				PlayerHurt(PlayerEnt, 8);
+				pieds.Y -= PlayerEnt->Radius.Y;
 
-			break;
+			blk_WorldToBlock(pieds, &fx, &fy, &fz);
+
+			if(blk_Get(fx, fy, fz) == BLK_LAVA && burn_delay <= 0.0f)
+			{
+				burn_delay = 400.0f;
+
+				if(PlayerEnt)
+					PlayerHurt(PlayerEnt, 8);
+			}
+
+			(void)d;
 		}
 	}
 
@@ -2809,6 +3304,60 @@ void blk_ProcessInput()
 		if(IN_IsPressed(SDL_SCANCODE_L))	r_TourneY(&gCamera,  pas, Player);
 		if(IN_IsPressed(SDL_SCANCODE_I))	r_TourneX(&gCamera, -pas * 0.6f, Player);
 		if(IN_IsPressed(SDL_SCANCODE_K))	r_TourneX(&gCamera,  pas * 0.6f, Player);
+
+		// Saut. gk_jump vaut 257, c'est-a-dire K_MAXKEYS+1 : le BOUTON
+		// DROIT DE LA SOURIS. Aucune touche du clavier ne pouvait donc
+		// sauter, ce qui explique qu'on avancait sans jamais franchir
+		// une marche. H saute, en front montant comme le fait l'entree
+		// d'origine (JumpPossible).
+		if(IN_IsPressed(SDL_SCANCODE_H))
+		{
+			if(Player && blk_saut_arme)
+			{
+				JumpCreature(PERSO);
+				Player->JumpPossible = false;
+				blk_saut_arme = false;
+				blk_saut_y0 = Player->ent_anim.Pos.Y;
+				blk_saut_hmax = 0.0f;
+				blk_saut_encours = true;
+			}
+		}
+		else
+		{
+			blk_saut_arme = true;
+			if(Player)
+				Player->JumpPossible = true;
+		}
+
+		// Mesure de la hauteur de saut. La cartographie doit savoir
+		// combien de blocs le joueur franchit reellement, sinon elle
+		// declare infranchissable une marche qu'il monte sans peine.
+		if(blk_saut_encours && Player)
+		{
+			float	h = Player->ent_anim.Pos.Y - blk_saut_y0;
+
+			if(h > blk_saut_hmax)
+				blk_saut_hmax = h;
+
+			if(Player->JumpPossible && h <= 0.5f && blk_saut_hmax > 0.5f)
+			{
+				fprintf(stderr, "saut: %.1f unites, soit %.2f blocs\n",
+					blk_saut_hmax, blk_saut_hmax / blocksize.value);
+				blk_saut_encours = false;
+			}
+		}
+
+		// Y : cartographie de navigation dans la grille.
+		if(IN_IsPressed(SDL_SCANCODE_Y))
+		{
+			if(blk_carto_arme)
+			{
+				blk_carto_arme = false;
+				blk_Cartographie();
+			}
+		}
+		else
+			blk_carto_arme = true;
 	}
 #endif
 
@@ -4024,17 +4573,6 @@ static void blk_PaintFromFaces(float s)
 								blk_SetShaped(bx, by, bz, (byte)type, (byte)slope_type);
 								slopes++;
 							}
-							else if(type == BLK_LAVA && blk_Get(bx, by, bz) != BLK_AIR
-								&& blk_Get(bx, by, bz) != BLK_LAVA)
-							{
-								// La lave ne doit jamais recouvrir une
-								// matiere solide deja posee. Une cellule
-								// touchee a la fois par le dessus d'une
-								// passerelle et par la nappe voisine
-								// prenait la derniere face peinte : le
-								// chemin devenait mortel alors qu'il est
-								// franchissable dans la map d'origine.
-							}
 							else if(blk_GetShape(bx, by, bz) == BLK_FORME_CUBE)
 							{
 								// Ne pas ecraser un biseau deja pose :
@@ -4144,6 +4682,12 @@ void blk_BlockifyMap()
 	z0 = (int)floor(bmin.Z / s) - 2;	z1 = (int)floor(bmax.Z / s) + 2;
 
 	cells = (double)(x1 - x0 + 1) * (double)(y1 - y0 + 1) * (double)(z1 - z0 + 1);
+
+	// Bornes gardees pour la cartographie de navigation, qui raisonne
+	// dans la grille plutot que sur des captures d'ecran.
+	blk_bnd_x0 = x0; blk_bnd_x1 = x1;
+	blk_bnd_y0 = y0; blk_bnd_y1 = y1;
+	blk_bnd_z0 = z0; blk_bnd_z1 = z1;
 
 	m_ConsPrint((char *)"block: map %d x %d x %d blocs (%.0f cellules)",
 		x1 - x0 + 1, y1 - y0 + 1, z1 - z0 + 1, cells);
