@@ -5459,8 +5459,14 @@ hBool blk_ClipMoveTrace(vect_t start, vect_t *end, vect_t radius, CTRACE *trace)
 	delta.Z /= (float)steps;
 
 	// Hauteur de marche : ce qui permet de gravir un bloc sans sauter.
-	// Au dela d'un demi-bloc on escaladerait les murs.
-	step_height = s * 0.55f;
+	//
+	// Elle valait un demi-bloc, par crainte de voir escalader les murs.
+	// Mais en monde cubise le relief est fait de blocs entiers : un
+	// simple bloc pose au sol arretait le joueur net, alors qu'il doit
+	// se monter comme une marche d'escalier. On passe donc juste au
+	// dessus d'un bloc. Deux blocs restent infranchissables sans
+	// sauter, donc les murs tiennent toujours.
+	step_height = s * 1.05f;
 
 	cur = start;
 
