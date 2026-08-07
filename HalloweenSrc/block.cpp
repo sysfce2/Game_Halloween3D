@@ -3869,21 +3869,62 @@ void blk_MorbakSurface(pEntity Ent)
 				Ent->mst_timer = 6000.0f;
 				return;
 			}
-			// Le joueur est pile en face : une fois la composante
-			// perpendiculaire retiree il ne reste presque rien, et
-			// l'araignee se figeait. Elle longe alors la paroi, en
-			// changeant de bord de temps en temps.
-			else if(l < s * 0.5f)
+			// Hors de vue, elle vaque a ses affaires : sur une paroi,
+			// elle monte vers le plafond ; au plafond, elle marche un
+			// moment puis s'immobilise, comme une vraie araignee a
+			// l'affut. C'est la « appetence » demandee par Julien, et
+			// c'est aussi ce qui les rend inquietantes avant l'attaque.
+			else if((float)fabs(n.Y) < 0.5f)
 			{
-				Ent->mst_timer -= gFrameTime_msec;
-				if(Ent->mst_timer < -2500.0f)
-					Ent->mst_timer = 2500.0f;
-
-				// Tangente horizontale de la paroi.
-				vers.X = n.Z * ((Ent->mst_timer > 0.0f) ? 1.0f : -1.0f);
-				vers.Y = 0.0f;
-				vers.Z = -n.X * ((Ent->mst_timer > 0.0f) ? 1.0f : -1.0f);
+				// Paroi : cap vers le haut.
+				vers.X = 0.0f;
+				vers.Y = 1.0f;
+				vers.Z = 0.0f;
 				l = 1.0f;
+
+				// Plafond atteint : elle bascule dessus.
+				{
+					vect_t	haut2 = Ent->ent_anim.Pos;
+					int	tx, ty, tz;
+
+					haut2.Y += Ent->Radius.Y + s * 0.6f;
+					blk_WorldToBlock(haut2, &tx, &ty, &tz);
+
+					if(blk_Get(tx, ty, tz) != BLK_AIR)
+					{
+						Ent->mst_normale.X = 0.0f;
+						Ent->mst_normale.Y = -1.0f;
+						Ent->mst_normale.Z = 0.0f;
+						Ent->mst_etat = MST_POSE;
+						Ent->mst_timer = 2000.0f + (float)(rand() % 3000);
+						blk_OrienteSurSurface(Ent, Ent->mst_normale);
+						return;
+					}
+				}
+			}
+			else
+			{
+				// Plafond : alternance de marche et d'attente.
+				Ent->mst_timer -= gFrameTime_msec;
+
+				if(Ent->mst_timer > 0.0f)
+				{
+					// A l'affut : immobile.
+					l = 0.0f;
+				}
+				else
+				{
+					// Elle se deplace vers l'aplomb du joueur, ce qui
+					// la garde menacante sans la faire descendre.
+					if(l < s * 0.5f)
+					{
+						if(Ent->mst_timer < -4000.0f)
+							Ent->mst_timer = 2000.0f + (float)(rand() % 3000);
+
+						vers.X = 1.0f; vers.Y = 0.0f; vers.Z = 0.0f;
+						l = 1.0f;
+					}
+				}
 			}
 
 			if(l > 0.01f)
