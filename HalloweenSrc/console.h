@@ -46,6 +46,7 @@
 #define	BLOCKONLY			"blockonly"
 #define	BLOCKIFY			"blockify"
 #define	MOUSEGRAB			"mousegrab"
+#define	MOUSELOOK			"mouselook"
 #define	BLOCKIFYAUTO			"blockifyauto"
 #define	WORLDRESET			"worldreset"
 #define	BLOCKTEXSIZE			"blocktexsize"

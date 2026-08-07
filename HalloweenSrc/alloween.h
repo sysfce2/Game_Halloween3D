@@ -223,6 +223,7 @@ extern	cvar_t	draw_tris;
 extern	cvar_t	gfx_smoke;
 extern	cvar_t	startmap;
 extern	cvar_t	mousegrab;
+extern	cvar_t	mouselook;
 extern	cvar_t	editmode;
 
 // Enregistre les cvars/commandes des nouveaux modules. A appeler AVANT

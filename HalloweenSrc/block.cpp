@@ -26,6 +26,13 @@ cvar_t		blockonly = { BLOCKONLY, "0", 0.0f, NULL };
 // a la manette et on garde la main sur le reste du bureau.
 cvar_t		mousegrab = { MOUSEGRAB, "1", 1.0f, NULL };
 
+// Visee a la souris, independante de la capture du curseur. Les deux
+// etaient confondues : couper la capture coupait aussi la visee, et
+// personne ne pouvait plus s'orienter au clavier. Separees, on peut
+// avoir un curseur libre avec une visee active — ce dont un test
+// automatise a besoin — sans imposer la capture au joueur.
+cvar_t		mouselook = { MOUSELOOK, "1", 1.0f, NULL };
+
 // Pose automatiquement la structure de test a l'entree dans une map.
 // Evite d'avoir a ouvrir la console a chaque lancement pendant la mise
 // au point de la phase 1.
@@ -4317,6 +4324,7 @@ void dev_RegisterVars()
 	Cvar_RegisterVariable(&blocktoon);
 	Cvar_RegisterVariable(&blockonly);
 	Cvar_RegisterVariable(&mousegrab);
+	Cvar_RegisterVariable(&mouselook);
 	Cvar_RegisterVariable(&startmap);
 	Cvar_RegisterVariable(&gfx_smoke);
 
