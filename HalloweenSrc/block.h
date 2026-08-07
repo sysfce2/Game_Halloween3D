@@ -168,6 +168,7 @@ void	blk_BlockifyMap();
 extern cvar_t	blockonly;
 
 extern hBool	blk_move_projectile;
+void	blk_DrawHerbe();
 hBool	blk_IsReady();
 void	blk_MarqueProjectiles();
 hBool	blk_CelBegin();

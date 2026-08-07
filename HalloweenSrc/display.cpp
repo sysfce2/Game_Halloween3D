@@ -262,6 +262,7 @@ void disp_World()
 			bsp_DrawMap(&gCamera);
 
 		blk_Draw();		// couche de blocs, a la place du decor BSP
+		blk_DrawHerbe();
 		blk_DispHUD();
 		// Portes, plateformes et decor mobile : meme eclairage que les
 		// murs, sinon ils gardent un rendu plat qui jure avec eux.

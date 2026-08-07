@@ -4178,6 +4178,107 @@ static GLint	blk_cel_u_tex = -1, blk_cel_u_time = -1;
 // murs. Renvoie faux si le programme n'a pas pu etre construit : dans
 // ce cas l'appelant dessine normalement, sans style mais sans casse.
 // Le monde de blocs est-il pret pour la map courante ?
+
+/* ---------------------------------------------------------------------
+   Brins d'herbe en volume, sur le sol de la map hub.
+
+   Julien : « c'est pas juste une texture, j'aimerais qu'il y ait des
+   brins d'herbe un peu en trois dimensions ». Ils sont donc semes en
+   geometrie autour du joueur, pas peints.
+
+   Deux contraintes ont dicte la solution. Le hub n'est pas un BSP et
+   n'a pas de grille : on ne peut pas interroger le sol cellule par
+   cellule, on prend donc l'altitude des pieds du joueur. Et les brins
+   doivent rester en place quand on marche : leur position vient d'un
+   melange deterministe des coordonnees de leur case, jamais d'un
+   tirage par image — sinon ils grouillent.
+   --------------------------------------------------------------------- */
+
+// Bruit deterministe : meme case, meme brin, a jamais.
+static float blk_Hasard(int x, int z, int graine)
+{
+	int	n = x * 73856093 ^ z * 19349663 ^ graine * 83492791;
+
+	n = (n << 13) ^ n;
+	n = n * (n * n * 15731 + 789221) + 1376312589;
+
+	return (float)(n & 0x7fffffff) / 2147483647.0f;
+}
+
+void blk_DrawHerbe()
+{
+	pEntity	Joueur;
+	float	sol, pas = 14.0f, portee = 420.0f;
+	float	t = gTotalTime_msec * 0.0012f;
+	int	cx, cz, ix, iz;
+
+	if(gMapIntro == false)		// la map hub uniquement
+		return;
+
+	Joueur = o_FindEntity(PERSO);
+	if(!Joueur)
+		return;
+
+	sol = Joueur->ent_anim.Pos.Y - Joueur->Radius.Y;
+
+	cx = (int)(gCamera.Pos.X / pas);
+	cz = (int)(gCamera.Pos.Z / pas);
+
+	glDisable(GL_TEXTURE_2D);
+	glDisable(GL_CULL_FACE);
+	glDepthMask(GL_FALSE);
+
+	glBegin(GL_QUADS);
+
+	for(iz = cz - (int)(portee / pas); iz <= cz + (int)(portee / pas); iz++)
+	for(ix = cx - (int)(portee / pas); ix <= cx + (int)(portee / pas); ix++)
+	{
+		float	x, z, dx, dz, d2, h, larg, pen, ombre;
+		int	brin;
+
+		// Trois brins par case, decales chacun a leur facon.
+		for(brin = 0; brin < 3; brin++)
+		{
+			x = (float)ix * pas + blk_Hasard(ix, iz, brin) * pas;
+			z = (float)iz * pas + blk_Hasard(ix, iz, brin + 17) * pas;
+
+			dx = x - gCamera.Pos.X;
+			dz = z - gCamera.Pos.Z;
+			d2 = dx * dx + dz * dz;
+
+			if(d2 > portee * portee)
+				continue;
+
+			h = 5.0f + blk_Hasard(ix, iz, brin + 31) * 9.0f;
+			larg = 0.8f + blk_Hasard(ix, iz, brin + 47) * 0.7f;
+
+			// Le vent : une ondulation lente qui traverse le terrain,
+			// pas une agitation aleatoire.
+			pen = (float)sin(t + (x + z) * 0.02f) * 2.2f
+				+ blk_Hasard(ix, iz, brin + 53) * 1.2f;
+
+			// Base sombre, pointe claire : c'est ce qui donne le
+			// volume sans lumiere calculee.
+			ombre = 0.55f + blk_Hasard(ix, iz, brin + 61) * 0.15f;
+
+			glColor4f(0.26f * ombre, 0.40f * ombre, 0.18f * ombre, 1.0f);
+			glVertex3f(x - larg, sol, z);
+			glVertex3f(x + larg, sol, z);
+
+			glColor4f(0.46f, 0.68f, 0.30f, 1.0f);
+			glVertex3f(x + larg + pen, sol + h, z + pen * 0.5f);
+			glVertex3f(x - larg + pen, sol + h, z + pen * 0.5f);
+		}
+	}
+
+	glEnd();
+
+	glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+	glDepthMask(GL_TRUE);
+	glEnable(GL_CULL_FACE);
+	glEnable(GL_TEXTURE_2D);
+}
+
 hBool blk_IsReady()
 {
 	return blk_ready;
