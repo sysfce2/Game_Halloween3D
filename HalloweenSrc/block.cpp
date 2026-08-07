@@ -4226,6 +4226,77 @@ void blk_CelEnd()
 	GFX_UseProgram(0);
 }
 
+
+// Marque chaque projectile par un cube plein, dessine en direct comme
+// le cube de selection de l'editeur.
+//
+// C'est un test propose par Julien, et il tranche une question a lui
+// seul : si le cube apparait, l'entite existe, sa position est bonne et
+// elle atteint bien l'etape de rendu — le defaut est alors dans son
+// modele. Si rien n'apparait, elle est ecartee avant, et c'est du cote
+// de o_RenderEntitiesList qu'il faut chercher.
+void blk_MarqueProjectiles()
+{
+	pEntity	Ent;
+	float	r = blocksize.value * 0.25f;
+
+	if(blk_ready == false)
+		return;
+
+	glDisable(GL_TEXTURE_2D);
+	glDisable(GL_LIGHTING);
+	glDepthMask(GL_FALSE);
+	glDisable(GL_BLEND);
+
+	for(Ent = gEntitiesList; Ent; Ent = Ent->Next)
+	{
+		float	x, y, z;
+
+		if(Ent->player_holded)
+			continue;
+
+		if(Ent->entity_id != BOMBE && Ent->entity_id != FLECHE
+			&& Ent->entity_id != SMOKE && Ent->entity_id != SPIKE
+			&& Ent->entity_id != EXPLOSION)
+			continue;
+
+		x = Ent->ent_anim.Pos.X;
+		y = Ent->ent_anim.Pos.Y;
+		z = Ent->ent_anim.Pos.Z;
+
+		// Une couleur par nature de projectile, pour les distinguer
+		// d'un coup d'oeil.
+		if(Ent->entity_id == FLECHE)		glColor4f(0.3f, 1.0f, 0.3f, 1.0f);
+		else if(Ent->entity_id == BOMBE)	glColor4f(1.0f, 0.4f, 0.1f, 1.0f);
+		else if(Ent->entity_id == SMOKE)	glColor4f(0.8f, 0.8f, 1.0f, 1.0f);
+		else					glColor4f(1.0f, 1.0f, 0.2f, 1.0f);
+
+		glBegin(GL_QUADS);
+		glVertex3f(x-r,y-r,z-r); glVertex3f(x+r,y-r,z-r);
+		glVertex3f(x+r,y+r,z-r); glVertex3f(x-r,y+r,z-r);
+
+		glVertex3f(x-r,y-r,z+r); glVertex3f(x+r,y-r,z+r);
+		glVertex3f(x+r,y+r,z+r); glVertex3f(x-r,y+r,z+r);
+
+		glVertex3f(x-r,y-r,z-r); glVertex3f(x-r,y-r,z+r);
+		glVertex3f(x-r,y+r,z+r); glVertex3f(x-r,y+r,z-r);
+
+		glVertex3f(x+r,y-r,z-r); glVertex3f(x+r,y-r,z+r);
+		glVertex3f(x+r,y+r,z+r); glVertex3f(x+r,y+r,z-r);
+
+		glVertex3f(x-r,y+r,z-r); glVertex3f(x+r,y+r,z-r);
+		glVertex3f(x+r,y+r,z+r); glVertex3f(x-r,y+r,z+r);
+
+		glVertex3f(x-r,y-r,z-r); glVertex3f(x+r,y-r,z-r);
+		glVertex3f(x+r,y-r,z+r); glVertex3f(x-r,y-r,z+r);
+		glEnd();
+	}
+
+	glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+	glDepthMask(GL_TRUE);
+	glEnable(GL_TEXTURE_2D);
+}
+
 void blk_ProcessInput()
 {
 	static hBool	place_was_down = false;
