@@ -243,14 +243,30 @@ hBool o_IsVisible(pEntity Ent)
 			if(m_Distance(gCamera.Pos, Ent->ent_anim.Pos) < blocksize.value * 3.0f)
 				return true;
 
+			// Les projectiles ne passent pas par la ligne de vue. Ils
+			// volent vite, frolent les murs et traversent des cellules
+			// que la grille declare pleines : un seul test rate les
+			// fait disparaitre en plein vol. Or c'est justement leur
+			// trajectoire qu'on veut suivre des yeux.
+			if(Ent->entity_id == BOMBE || Ent->entity_id == SMOKE
+				|| Ent->entity_id == EXPLOSION
+				|| Ent->entity_id == FLECHE
+				|| Ent->entity_id == SPIKE)
+				return true;
+
 			{
 				hBool	vu = blk_LineOfSight(gCamera.Pos, Ent->ent_anim.Pos);
 
 				// Trace ciblee : Julien ne voit ni la bombe ni sa
 				// fumee. On veut savoir si elles existent et si c'est
 				// la ligne de vue qui les ecarte.
-				if(Ent->entity_id == BOMBE || Ent->entity_id == SMOKE
+				// Les exemplaires tenus par le joueur restent a
+				// l'origine, leur position etant calculee au dessin :
+				// ils saturaient la trace avant que les vrais
+				// projectiles n'y apparaissent.
+				if((Ent->entity_id == BOMBE || Ent->entity_id == SMOKE
 					|| Ent->entity_id == EXPLOSION)
+					&& Ent->player_holded == false)
 				{
 					static int	dit = 0;
 
