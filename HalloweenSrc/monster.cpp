@@ -700,7 +700,20 @@ pEntity UpdateMonster(pEntity PlayerEnt, pEntity MonsterEnt)
 	Player_Monster_Distance = m_Distance(MonsterEnt->ent_anim.Pos, PlayerEnt->ent_anim.Pos);
 	eDistance = PlayerEnt->Radius.X + MonsterEnt->Radius.X;
 
-	if(MonsterEnt->Timing == false && MonsterEnt->entity_id == ZEBAT)
+	// Comportements de surface, quand le monde est cubise : la grille
+	// donne les plafonds et les parois exactes.
+	if(blockonly.value != 0.0f && ProgramState != PS_GAMEOVER)
+	{
+		if(MonsterEnt->entity_id == ZEBAT)
+			blk_ZebatSurface(MonsterEnt);
+		else if(MonsterEnt->entity_id == MORBAK)
+			blk_MorbakSurface(MonsterEnt);
+	}
+
+	// Le balancement d'origine ne doit pas contrarier une
+	// chauve-souris en train de se poser ou deja suspendue.
+	if(MonsterEnt->Timing == false && MonsterEnt->entity_id == ZEBAT
+		&& blk_ZebatOccupee(MonsterEnt) == false)
 	{
 		if(ProgramState != PS_GAMEOVER)
 		{
@@ -719,7 +732,16 @@ pEntity UpdateMonster(pEntity PlayerEnt, pEntity MonsterEnt)
 
 	if(ProgramState != PS_GAMEOVER)
 	{
-		if(MapDataFormat == MAP_BSP)
+		// En mode cubise le test de visibilite BSP ne veut plus rien
+		// dire : un monstre pose sur un bloc se retrouve en espace
+		// solide, bsp_FindCamera renvoie -1, et le saut ci-dessous
+		// passe aussi par dessus l'animation. Les chauves-souris et les
+		// morbaks restaient donc immobiles ET figees.
+		//
+		// Ce filtre etait une optimisation de 2003 : ne pas animer ce
+		// que le joueur ne peut pas voir. Avec une poignee de monstres
+		// et le materiel d'aujourd'hui, il ne rapporte plus rien.
+		if(MapDataFormat == MAP_BSP && blockonly.value == 0.0f)
 		{
 			// HACK : les monstres qui sont pas visibles dans le PVS ne se deplacent pas. (speed hack)
 			monster_leaf = bsp_FindCamera(MonsterEnt->ent_anim.Pos);

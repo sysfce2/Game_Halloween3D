@@ -846,7 +846,9 @@ hBool o_AddEntityToList(int id, int parent_id, ANIMENTITY anim, hBool PlayerHold
 	// Trace ciblee : Julien ne voit ni la bombe ni sa fumee. On veut
 	// savoir si l'entite est seulement creee, avant de chercher plus
 	// loin dans le rendu.
-	if(id == BOMBE || id == SMOKE || id == EXPLOSION || id == SPIKE)
+	// Les pieges a pics tirent en continu et saturaient la trace : on
+	// ne garde que ce qui concerne le bazooka.
+	if(id == BOMBE || id == SMOKE || id == EXPLOSION)
 	{
 		static int	dit = 0;
 

@@ -166,6 +166,11 @@ void	blk_BlockifyMap();
 // joueur. Necessaire pour pouvoir reellement creuser un tunnel.
 extern cvar_t	blockonly;
 
+void	blk_ZebatSurface(pEntity Ent);
+hBool	blk_ZebatOccupee(pEntity Ent);
+void	blk_MorbakSurface(pEntity Ent);
+hBool	blk_MorbakAccrochee(pEntity Ent);
+
 // Lance un rayon dans la grille (traversee DDA). Renvoie true si un bloc
 // plein est touche ; hit = le bloc touche, prev = la cellule vide juste
 // avant, celle ou l'on pose.

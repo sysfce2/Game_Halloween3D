@@ -105,6 +105,13 @@ typedef struct tag_entity
 	int			entity_id;
 	int			parent_id;
 	int			IA_wallAngle;
+
+	// Comportement de surface : les chauves-souris se posent et
+	// repartent, les araignees marchent aux murs et au plafond.
+	int			mst_etat;
+	float		mst_timer;
+	vect_t		mst_normale;
+
 	int			health;
 	float		Monster_Life;
 	float		saveradiusY;

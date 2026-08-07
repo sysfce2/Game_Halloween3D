@@ -3538,6 +3538,194 @@ static void blk_AutoPilote()
 	}
 }
 
+
+/* ---------------------------------------------------------------------
+   Comportements de surface, appuyes sur la grille de blocs.
+
+   Deux demandes de Julien : que les chauves-souris se posent, restent
+   un moment immobiles puis repartent ; que les araignees marchent au
+   sol, aux murs et au plafond. La grille donne les surfaces exactes,
+   ce que le BSP ne permettait pas simplement.
+   --------------------------------------------------------------------- */
+
+#define MST_LIBRE	0	/* vol ou marche au sol, comportement d'origine */
+#define MST_MONTE	1	/* la chauve-souris rejoint son perchoir */
+#define MST_POSE	2	/* accrochee, immobile */
+#define MST_ENVOL	3	/* elle repart */
+
+// Premiere cellule pleine au dessus, dans la limite donnee.
+static int blk_PlafondAuDessus(vect_t pos, int limite)
+{
+	int	x, y, z, k;
+
+	blk_WorldToBlock(pos, &x, &y, &z);
+
+	for(k = 1; k <= limite; k++)
+		if(blk_Get(x, y + k, z) != BLK_AIR)
+			return y + k;
+
+	return -100000;
+}
+
+// La chauve-souris : vol, approche du perchoir, suspension, envol.
+void blk_ZebatSurface(pEntity Ent)
+{
+	int	plafond;
+
+	if(!Ent || blk_ready == false)
+		return;
+
+	Ent->mst_timer -= gFrameTime_msec;
+
+	switch(Ent->mst_etat)
+	{
+		case MST_LIBRE:
+		// De temps en temps, elle cherche un plafond ou se pendre.
+		if(Ent->mst_timer > 0.0f)
+			return;
+
+		Ent->mst_timer = 2000.0f + (float)(rand() % 4000);
+
+		plafond = blk_PlafondAuDessus(Ent->ent_anim.Pos, 8);
+		if(plafond < -50000)
+			return;
+
+		Ent->mst_etat = MST_MONTE;
+		Ent->mst_normale.Y = (float)plafond * blocksize.value;
+		break;
+
+		case MST_MONTE:
+		{
+			// Elle monte vers le dessous du bloc, sans a-coups.
+			float	but = Ent->mst_normale.Y - Ent->Radius.Y * 1.2f;
+			float	reste = but - Ent->ent_anim.Pos.Y;
+
+			Ent->ent_anim.Pos_Vel.X *= 0.85f;
+			Ent->ent_anim.Pos_Vel.Z *= 0.85f;
+
+			if(reste > 1.0f)
+			{
+				Ent->ent_anim.Pos.Y += gFrameTime_msec * 0.06f;
+			}
+			else
+			{
+				Ent->mst_etat = MST_POSE;
+				Ent->mst_timer = 1500.0f + (float)(rand() % 3000);
+			}
+
+			// Trop longtemps sans y arriver : on abandonne.
+			if(Ent->mst_timer < -4000.0f)
+			{
+				Ent->mst_etat = MST_LIBRE;
+				Ent->mst_timer = 3000.0f;
+			}
+		}
+		break;
+
+		case MST_POSE:
+		// Suspendue : immobile, sans derive.
+		Ent->ent_anim.Pos_Vel.X = 0.0f;
+		Ent->ent_anim.Pos_Vel.Y = 0.0f;
+		Ent->ent_anim.Pos_Vel.Z = 0.0f;
+
+		if(Ent->mst_timer <= 0.0f)
+		{
+			Ent->mst_etat = MST_ENVOL;
+			Ent->mst_timer = 900.0f;
+		}
+		break;
+
+		case MST_ENVOL:
+		// Elle se laisse tomber puis reprend son vol.
+		Ent->ent_anim.Pos.Y -= gFrameTime_msec * 0.05f;
+
+		if(Ent->mst_timer <= 0.0f)
+		{
+			Ent->mst_etat = MST_LIBRE;
+			Ent->mst_timer = 4000.0f + (float)(rand() % 6000);
+		}
+		break;
+	}
+}
+
+// Vrai quand la chauve-souris ne doit plus etre pilotee par l'IA
+// habituelle : elle est en train de se poser, posee, ou de repartir.
+hBool blk_ZebatOccupee(pEntity Ent)
+{
+	if(!Ent) return false;
+	return (hBool)(Ent->mst_etat != MST_LIBRE);
+}
+
+// L'araignee : elle s'accroche a la surface qu'elle touche. Le sol
+// reste le cas normal ; des qu'un mur ou un plafond est a portee, elle
+// s'y colle et s'y oriente.
+void blk_MorbakSurface(pEntity Ent)
+{
+	static const int	dx[4] = { 1, -1, 0, 0 };
+	static const int	dz[4] = { 0, 0, 1, -1 };
+	int	x, y, z, d;
+	int	mur = -1;
+
+	if(!Ent || blk_ready == false)
+		return;
+
+	blk_WorldToBlock(Ent->ent_anim.Pos, &x, &y, &z);
+
+	// Un mur juste a cote, a hauteur du corps ?
+	for(d = 0; d < 4; d++)
+		if(blk_Get(x + dx[d], y, z + dz[d]) != BLK_AIR)
+		{
+			mur = d;
+			break;
+		}
+
+	// Le plafond n'est un perchoir que si elle n'a plus de sol sous
+	// les pattes. Sans cette condition, une araignee qui marche dans un
+	// couloir bas se collerait instantanement au plafond.
+	if(blk_Get(x, y + 1, z) != BLK_AIR && mur < 0
+		&& blk_Get(x, y - 1, z) == BLK_AIR)
+	{
+		// Plafond au dessus et rien sur les cotes : elle marche la
+		// tete en bas.
+		Ent->mst_etat = MST_POSE;
+		Ent->ent_anim.Rot.Z = 180.0f;
+		Ent->ent_anim.Pos_Vel.Y = 0.0f;
+		Ent->ent_anim.Pos.Y = (float)(y + 1) * blocksize.value
+			- Ent->Radius.Y * 1.1f;
+		return;
+	}
+
+	if(mur >= 0 && blk_Get(x, y - 1, z) == BLK_AIR)
+	{
+		// Contre un mur, sans sol dessous : elle grimpe. Le modele
+		// bascule d'un quart de tour vers la paroi.
+		Ent->mst_etat = MST_MONTE;
+		Ent->ent_anim.Pos_Vel.Y = 0.0f;
+
+		if(dx[mur] != 0)
+			Ent->ent_anim.Rot.Z = (dx[mur] > 0) ? -90.0f : 90.0f;
+		else
+			Ent->ent_anim.Rot.X = (dz[mur] > 0) ? 90.0f : -90.0f;
+
+		// Elle progresse le long de la paroi.
+		Ent->ent_anim.Pos.Y += gFrameTime_msec * 0.02f;
+		return;
+	}
+
+	// Rien de special : retour au sol et a l'aplomb.
+	Ent->mst_etat = MST_LIBRE;
+	Ent->ent_anim.Rot.X = 0.0f;
+	Ent->ent_anim.Rot.Z = 0.0f;
+}
+
+// L'araignee est-elle accrochee ailleurs qu'au sol ? Dans ce cas la
+// gravite ne doit plus s'appliquer.
+hBool blk_MorbakAccrochee(pEntity Ent)
+{
+	if(!Ent) return false;
+	return (hBool)(Ent->mst_etat != MST_LIBRE);
+}
+
 void blk_ProcessInput()
 {
 	static hBool	place_was_down = false;

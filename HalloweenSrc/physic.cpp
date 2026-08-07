@@ -420,6 +420,15 @@ pEntity phy_UpdateMoves(pEntity CreatureEnt)
 	if(CreatureEnt->Timing == false && CreatureEnt->entity_id == ZEBAT)
 		goto no_grav;
 
+	// Une araignee au mur ou au plafond ne tombe pas, et une
+	// chauve-souris suspendue non plus.
+	if(blockonly.value != 0.0f
+		&& ((CreatureEnt->entity_id == MORBAK
+			&& blk_MorbakAccrochee(CreatureEnt))
+		|| (CreatureEnt->entity_id == ZEBAT
+			&& blk_ZebatOccupee(CreatureEnt))))
+		goto no_grav;
+
 	CreatureEnt = phy_AdjustGravity(CreatureEnt);
 	if(!CreatureEnt)
 		return NULL;
@@ -429,6 +438,56 @@ no_grav:
 	phy_UpdateVelocity(CreatureEnt);
 	CreatureEnt->ent_anim.Pos_Vel = phy_MoveVelocity(CreatureEnt->entity_id, CreatureEnt->JumpPossible, CreatureEnt->ent_anim.Pos_Vel);
 	MoveCreature(CreatureEnt, CreatureEnt->ent_anim.Pos_Vel);
+
+	// Les monstres ne doivent plus traverser le joueur. Sans contact
+	// ils le transpercent, se retrouvent derriere lui et deviennent
+	// tres difficiles a frapper. Au contact, le monstre est arrete et
+	// le joueur bouscule — assez pour le sentir, pas assez pour etre
+	// projete.
+	if(CreatureEnt->entity_id == MORBAK || CreatureEnt->entity_id == ZEBAT
+		|| CreatureEnt->entity_id == SUBZERAT
+		|| CreatureEnt->entity_id == ZEMUMMY)
+	{
+		pEntity	Joueur = o_FindEntity(PERSO);
+
+		if(Joueur && Joueur != CreatureEnt && ProgramState == PS_GAME)
+		{
+			float	dx = CreatureEnt->ent_anim.Pos.X - Joueur->ent_anim.Pos.X;
+			float	dz = CreatureEnt->ent_anim.Pos.Z - Joueur->ent_anim.Pos.Z;
+			float	dy = CreatureEnt->ent_anim.Pos.Y - Joueur->ent_anim.Pos.Y;
+			float	d = (float)sqrt(dx * dx + dz * dz);
+			float	ecart = (Joueur->Radius.X + CreatureEnt->Radius.X) * 0.8f;
+			float	hauteur = Joueur->Radius.Y + CreatureEnt->Radius.Y;
+
+			// On ne separe que s'ils se chevauchent aussi en hauteur :
+			// une chauve-souris qui passe au dessus de la tete n'a
+			// aucune raison de bousculer quoi que ce soit.
+			if(d > 0.01f && d < ecart && (float)fabs(dy) < hauteur)
+			{
+				float	ux = dx / d;
+				float	uz = dz / d;
+				float	chevauchement = ecart - d;
+
+				// Le monstre encaisse toute la separation. Deplacer le
+				// joueur d'autorite le ferait entrer dans un mur ; on
+				// se contente de lui donner une impulsion, qui passera
+				// par la detection de collision normale.
+				if(chevauchement > 4.0f)
+					chevauchement = 4.0f;
+
+				CreatureEnt->ent_anim.Pos.X += ux * chevauchement;
+				CreatureEnt->ent_anim.Pos.Z += uz * chevauchement;
+
+				// Il perd son elan vers le joueur, sinon il repousse en
+				// continu et vibre contre lui.
+				CreatureEnt->ent_anim.Pos_Vel.X *= 0.25f;
+				CreatureEnt->ent_anim.Pos_Vel.Z *= 0.25f;
+
+				Joueur->ent_anim.Pos_Vel.X -= ux * 0.012f;
+				Joueur->ent_anim.Pos_Vel.Z -= uz * 0.012f;
+			}
+		}
+	}
 
 no_physic:
 
