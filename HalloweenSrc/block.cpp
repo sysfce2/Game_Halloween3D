@@ -114,6 +114,7 @@ static const char	*blk_type_name[BLK_TYPE_COUNT] =
 
 // Type pose par la touche de construction.
 static int		blk_current_type = BLK_PIERRE;
+static int		blk_ab_vues = 0;
 
 // Teinte appliquee sur la texture, pas couleur pleine.
 static const blktype_t	blk_palette[BLK_TYPE_COUNT] =
@@ -5734,9 +5735,27 @@ static void blk_PaintFromFaces(float s)
 			// Les faces de lave donnent un type dedie, rendu par le
 			// shader anime au lieu du programme des blocs.
 			int	type;
+			int	saut_ab = 0;
 			int	slope_type;
 			int	slope_dir;
 			int	v;
+
+			// Les brosses scriptees — ponts qui apparaissent, portes,
+			// plateformes — sont dessinees a part par ab_Draw et
+			// obeissent a leur script. Les peindre dans la grille les
+			// fige en decor permanent : le pont cense n'apparaitre
+			// qu'avec la fiole restait visible tout le temps.
+			if(face->Type == ACTIONBRUSH)
+			{
+				blk_ab_vues++;
+				saut_ab = 1;
+			}
+
+			if(saut_ab)
+			{
+				face = face->Next;
+				continue;
+			}
 
 			if(face->Type == LAVA)
 			{
@@ -5920,6 +5939,7 @@ static void blk_PaintFromFaces(float s)
 
 	m_ConsPrint((char *)"block: %d faces texturees, %d types",
 		painted, blk_type_count - BLK_TYPE_COUNT);
+	fprintf(stderr, "block: %d faces de brosses scriptees ignorees\n", blk_ab_vues);
 	m_ConsPrint((char *)"block: %d trous combles (%.2f%% des surfaces)",
 		filled, (painted + filled) ? (100.0 * filled / (painted + filled)) : 0.0);
 	m_ConsPrint((char *)"block: %d pentes posees", slopes);
