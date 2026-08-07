@@ -3695,10 +3695,28 @@ void blk_MorbakSurface(pEntity Ent)
 		return;
 	}
 
-	if(mur >= 0 && blk_Get(x, y - 1, z) == BLK_AIR)
+	// Elle grimpe quand une paroi est a portee et qu'elle a une raison
+	// de monter : plus de sol sous les pattes, ou le joueur au dessus
+	// d'elle. Exiger le vide sous les pattes ne suffisait pas — le cas
+	// ne se presente presque jamais et l'escalade ne se voyait pas.
+	if(mur >= 0)
 	{
-		// Contre un mur, sans sol dessous : elle grimpe. Le modele
-		// bascule d'un quart de tour vers la paroi.
+		pEntity	Joueur = o_FindEntity(PERSO);
+		hBool	monte = (blk_Get(x, y - 1, z) == BLK_AIR);
+
+		if(Joueur && Joueur->ent_anim.Pos.Y
+			> Ent->ent_anim.Pos.Y + blocksize.value * 1.5f)
+			monte = true;
+
+		if(monte == false)
+		{
+			Ent->mst_etat = MST_LIBRE;
+			Ent->ent_anim.Rot.X = 0.0f;
+			Ent->ent_anim.Rot.Z = 0.0f;
+			return;
+		}
+
+		// Le modele bascule d'un quart de tour vers la paroi.
 		Ent->mst_etat = MST_MONTE;
 		Ent->ent_anim.Pos_Vel.Y = 0.0f;
 
@@ -3898,20 +3916,71 @@ void blk_ProcessInput()
 			pEntity	PlayerEnt = o_FindEntity(PERSO);
 			vect_t	pieds = gCamera.Pos;
 
-			// Sous les pieds, pas sous la camera : balayer six cellules
-			// vers le bas attrapait la nappe voisine d'une passerelle et
-			// brulait le joueur sur un chemin pourtant sec.
+			// Les pieds se prennent sur l'entite, pas sur la camera :
+			// celle-ci est placee a Pos.Y + 0,8 x rayon, donc partir
+			// d'elle et retirer un rayon tombait au niveau du ventre.
+			// La sonde le montrait sans ambiguite — la cellule sous les
+			// pieds etait rapportee vide alors qu'on marchait sur du
+			// solide, et la lave ne brulait plus.
 			if(PlayerEnt)
-				pieds.Y -= PlayerEnt->Radius.Y;
+			{
+				pieds = PlayerEnt->ent_anim.Pos;
+				pieds.Y -= PlayerEnt->Radius.Y * 0.95f;
+			}
 
 			blk_WorldToBlock(pieds, &fx, &fy, &fz);
 
-			if(blk_Get(fx, fy, fz) == BLK_LAVA && burn_delay <= 0.0f)
+			// Sonde bornee : on veut voir ce qu'il y a reellement sous
+			// les pieds, plutot que de supposer.
+			{
+				static float	h = 0.0f;
+				static int	dit = 0;
+
+				h += gFrameTime_msec;
+
+				if(h > 1000.0f && dit < 8)
+				{
+					h = 0.0f; dit++;
+
+					if(PlayerEnt)
+						fprintf(stderr, "joueur: rayon Y %.1f (hauteur %.1f), "
+							"bloc %.0f, soit %.2f blocs\n",
+							PlayerEnt->Radius.Y, PlayerEnt->Radius.Y * 2.0f,
+							blocksize.value,
+							PlayerEnt->Radius.Y * 2.0f / blocksize.value);
+
+					fprintf(stderr, "pieds: (%d,%d,%d) type %d, dessous %d, vie %d\n",
+						fx, fy, fz, (int)blk_Get(fx, fy, fz),
+						(int)blk_Get(fx, fy - 1, fz),
+						PlayerEnt ? PlayerEnt->health : -1);
+				}
+			}
+
+			// La cellule des pieds ET celle juste dessous. Une seule ne
+			// suffit pas : quand on se tient SUR la nappe, le point des
+			// pieds tombe dans l'air juste au dessus, et la lave ne
+			// brulait plus. Deux cellules restent assez etroit pour ne
+			// pas rattraper la nappe voisine d'une passerelle, qui
+			// etait le defaut d'origine.
+			if((blk_Get(fx, fy, fz) == BLK_LAVA
+				|| blk_Get(fx, fy - 1, fz) == BLK_LAVA)
+				&& burn_delay <= 0.0f)
 			{
 				burn_delay = 400.0f;
 
 				if(PlayerEnt)
+				{
+					static int	dit = 0;
+
 					PlayerHurt(PlayerEnt, 8);
+
+					if(dit < 10)
+					{
+						dit++;
+						fprintf(stderr, "lave: brulure en (%d,%d,%d), "
+							"vie %d\n", fx, fy, fz, PlayerEnt->health);
+					}
+				}
 			}
 
 			(void)d;

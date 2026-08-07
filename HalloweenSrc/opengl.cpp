@@ -741,7 +741,7 @@ void gl_DrawActionBrush(pFace FaceList, vect_t campos, vect_t Mov, vect_t Rot, v
 		{
 			static int	dit = 0;
 
-			if(dit < 6)
+			if(dit < 40)
 			{
 				pFace	f = FaceList;
 				float	u0 = 1e9f, u1 = -1e9f, v0 = 1e9f, v1 = -1e9f;
@@ -764,8 +764,11 @@ void gl_DrawActionBrush(pFace FaceList, vect_t campos, vect_t Mov, vect_t Rot, v
 				}
 
 				dit++;
-				fprintf(stderr, "brosse: %d faces, texture %d, "
-					"u[%.2f..%.2f] v[%.2f..%.2f]\n", nf, tex, u0, u1, v0, v1);
+				fprintf(stderr, "brosse: %d faces, texture %d (%s), "
+					"u[%.2f..%.2f] v[%.2f..%.2f]\n", nf, tex,
+					(tex >= 0 && tex < TEXTURELOADED)
+						? TextureList[tex].name : "?",
+					u0, u1, v0, v1);
 			}
 		}
 
@@ -1124,8 +1127,23 @@ void gl_LoadSurfaceTexture(byte *surf, uint sformat, uint scolor_format1, uint s
 	//glGenTextures(1, &tid);
 	glBindTexture(GL_TEXTURE_2D, tid);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_NEAREST);
-	glTexParameteri(GL_TEXTURE_2D, GL_GENERATE_MIPMAP, GL_TRUE);
+
+	// La police n'a pas de mipmap. Depuis qu'elle est en 1024, ses
+	// glyphes font 64 texels pour environ 28 pixels a l'ecran : le
+	// texte est donc REDUIT, et la carte choisissait un niveau de
+	// mipmap deja flou. C'est ce halo que Julien voit. Sans mipmap,
+	// l'echantillonnage se fait sur l'image pleine et le trait reste
+	// net.
+	if(id >= 0 && id < TEXTURELOADED && strstr(TextureList[id].name, "font"))
+	{
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_GENERATE_MIPMAP, GL_FALSE);
+	}
+	else
+	{
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D, GL_GENERATE_MIPMAP, GL_TRUE);
+	}
 	
 //	gluBuild2DMipmaps(GL_TEXTURE_2D, scolor_format1, w, h, scolor_format2, sformat, surf);
 	glTexImage2D( GL_TEXTURE_2D,0, scolor_format1, w, h, 0, scolor_format2, sformat, surf );

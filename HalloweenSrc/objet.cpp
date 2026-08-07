@@ -1394,6 +1394,14 @@ void o_UpdateBound(BOUNDINGBOX bbox, int ID, pFace List)
 
 	if(ID == PERSO)
 	{
+		// Le gabarit vient de la boite englobante du modele, bras leves
+		// et chapeau compris. Mesure en jeu : 39 unites de haut pour un
+		// bloc de 12, soit 3,25 blocs — alors qu'en monde cubise les
+		// ouvertures font un nombre entier de blocs, ici 3. Le joueur
+		// ne passait donc pas les portes sans s'accroupir. On le ramene
+		// a 2,9 blocs, ce qui laisse une marge sans le rendre nain.
+		gEntitiesLoadedList[ID].Radius.Y *= 0.75f;
+
 		if(gEntitiesLoadedList[ID].Radius.X < gEntitiesLoadedList[ID].Radius.Z)
 			gEntitiesLoadedList[ID].Radius.Z = gEntitiesLoadedList[ID].Radius.X;
 		else
