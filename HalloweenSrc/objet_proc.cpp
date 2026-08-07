@@ -212,6 +212,19 @@ cl_noremove_ent:
 			// HACK : pour stopper les oscillations infimes en Y
 			BombEnt->ent_anim.Pos.X = ctrace.impact.X;
 			BombEnt->ent_anim.Pos.Z = ctrace.impact.Z;
+
+			// Mais ne rien corriger en Y laisse une bombe posee
+			// continuer sa descente image apres image : elle finit par
+			// traverser le sol. On la repose donc sur le point de
+			// contact quand elle touche une surface tournee vers le
+			// haut en descendant — ce qui ne rearme pas les
+			// oscillations, la vitesse verticale etant annulee.
+			if(ctrace.Plan.VecteurNormal.Y > 0.5f
+				&& BombEnt->ent_anim.Pos_Vel.Y <= 0.0f)
+			{
+				BombEnt->ent_anim.Pos.Y = ctrace.impact.Y;
+				BombEnt->ent_anim.Pos_Vel.Y = 0.0f;
+			}
 		}
 
 		if( BombEnt->IsBounce && BombEnt->ent_anim.Pos_Vel.Y < 0 && BombEnt->ent_anim.Pos_Vel.Y >= -0.08f)
