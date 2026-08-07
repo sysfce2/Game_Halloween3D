@@ -2713,9 +2713,30 @@ static float	blk_saut_y0 = 0.0f, blk_saut_hmax = 0.0f;
 
 // Etat de la derniere cartographie, garde pour le pilotage.
 static int	*blk_nav_parent = NULL;
+static byte	*blk_nav_interdit = NULL;
 static byte	*blk_nav_move = NULL;		// 0 inconnu, 1 marche, 2 saut, 3 chute
 static int	blk_nav_nx = 0, blk_nav_ny = 0, blk_nav_nz = 0;
 static int	blk_nav_start = -1;
+
+// Pilote automatique : il suit le chemin calcule au lieu de tourner a
+// l'aveugle contre les murs, et note la route suivie pour la refaire.
+static hBool	blk_auto_on = false;
+static hBool	blk_auto_arme = true;
+static int	*blk_auto_route = NULL;
+static int	blk_auto_nb = 0, blk_auto_i = 0;
+static int	blk_auto_cible = -1;
+static char	blk_auto_nom[32] = "";
+static int	blk_auto_faits[64];
+static int	blk_auto_nbfaits = 0;
+static float	blk_auto_patience = 0.0f;
+static int	blk_auto_derniere = -1;
+static int	blk_auto_annonce = -1;
+static float	blk_auto_horloge = 0.0f;
+static float	blk_auto_trace = 0.0f;
+static int	blk_auto_bloque = -1;
+static int	blk_trace_x = 1 << 30, blk_trace_y = 0, blk_trace_z = 0;
+static FILE	*blk_trace_f = NULL;
+static FILE	*blk_auto_journal = NULL;
 
 #define BLK_NAV_CHUTE_MAX	24
 // 3,19 blocs mesures en jeu : on garde 3, la derniere marche etant
@@ -2803,7 +2824,7 @@ static hBool blk_NavPiedsJoueur(int *px, int *py, int *pz)
 	return false;
 }
 
-void blk_Cartographie()
+void blk_CartographieEx(hBool verbeux)
 {
 	static const int	dx[4] = { 1, -1, 0, 0 };
 	static const int	dz[4] = { 0, 0, 1, -1 };
@@ -2816,6 +2837,7 @@ void blk_Cartographie()
 	int	n_marche = 0, n_saut = 0, n_chute = 0;
 	pEntity	Ent;
 	char	chemin[512];
+	int	meilleur_pas;
 	FILE	*f;
 
 	if(blk_ready == false || blk_bnd_x1 < blk_bnd_x0)
@@ -2841,6 +2863,14 @@ void blk_Cartographie()
 	blk_nav_parent = (int *)malloc(sizeof(int) * total);
 	blk_nav_move = (byte *)malloc(total);
 	file = (int *)malloc(sizeof(int) * total);
+
+	// Les cellules apprises impraticables survivent aux recalculs :
+	// c'est la memoire du pilote, ce qu'il a essaye et qui ne passe pas.
+	if(blk_nav_interdit == NULL)
+	{
+		blk_nav_interdit = (byte *)malloc(total);
+		if(blk_nav_interdit) memset(blk_nav_interdit, 0, total);
+	}
 
 	if(!blk_nav_parent || !blk_nav_move || !file)
 	{
@@ -2899,9 +2929,23 @@ void blk_Cartographie()
 				if(blk_NavPosable(nx, ny, nz) == false)
 					continue;
 
+				// Pour descendre ou marcher a plat, il faut d'abord
+				// pouvoir SORTIR par le cote, a hauteur d'homme. Sans
+				// cette regle le parcours voyait un sol dix blocs plus
+				// bas sous un surplomb et croyait pouvoir s'y rendre :
+				// le pilote poussait contre le mur sans avancer.
+				if(dy <= 0)
+				{
+					if(blk_Get(nx, cy, nz) != BLK_AIR) continue;
+					if(blk_Get(nx, cy + 1, nz) != BLK_AIR) continue;
+				}
+
 				idx = blk_NavIndex(nx, ny, nz);
 				if(idx < 0 || blk_nav_parent[idx] != -2)
 					break;			// deja connu : rien a ajouter
+
+				if(blk_nav_interdit && blk_nav_interdit[idx])
+					continue;		// appris comme impraticable
 
 				if(dy > 0)
 					type = (dy == 1 && blk_NavEstPente(nx, ny, nz)) ? 1 : 2;
@@ -2932,6 +2976,7 @@ void blk_Cartographie()
 	// Diagnostic : de quoi la zone atteignable est-elle bordee ? Sans
 	// cela on ne sait pas si l'on est bloque par un mur legitime, par
 	// une marche trop haute, par la lave ou par un plafond trop bas.
+	if(verbeux)
 	{
 		int	bx0 = 1 << 30, bx1 = -(1 << 30);
 		int	by0 = 1 << 30, by1 = -(1 << 30);
@@ -2963,7 +3008,13 @@ void blk_Cartographie()
 				int	dy, ok = 0;
 
 				for(dy = BLK_NAV_SAUT_MAX; dy >= -BLK_NAV_CHUTE_MAX; dy--)
-					if(blk_NavPosable(nx, cy + dy, nz)) { ok = 1; break; }
+				{
+					if(blk_NavPosable(nx, cy + dy, nz) == false) continue;
+					if(dy <= 0 && (blk_Get(nx, cy, nz) != BLK_AIR
+						|| blk_Get(nx, cy + 1, nz) != BLK_AIR)) continue;
+					ok = 1;
+					break;
+				}
 
 				if(ok)
 					continue;
@@ -3024,8 +3075,10 @@ void blk_Cartographie()
 			}
 		}
 
+		if(verbeux)
 		fprintf(stderr, "carto: zone atteignable x[%d..%d] y[%d..%d] z[%d..%d]\n",
 			bx0, bx1, by0, by1, bz0, bz1);
+		if(verbeux)
 		fprintf(stderr, "carto: bordures -> mur %d, marche trop haute %d, "
 			"lave %d, plafond bas %d, vide %d\n",
 			mur, haut, lave, plafond, vide);
@@ -3034,8 +3087,9 @@ void blk_Cartographie()
 	snprintf(chemin, sizeof(chemin), "%s/.halloween/nav-map%d.txt",
 		getenv("HOME") ? getenv("HOME") : ".", (int)startmap.value);
 
-	f = fopen(chemin, "w");
+	f = verbeux ? fopen(chemin, "w") : NULL;
 
+	if(verbeux)
 	fprintf(stderr, "carto: depart (%d,%d,%d), %d cellules atteignables "
 		"(%d a plat, %d en sautant, %d en tombant)\n",
 		sx, sy, sz, queue, n_marche, n_saut, n_chute);
@@ -3046,6 +3100,9 @@ void blk_Cartographie()
 
 	// Objectifs : lettres et monstres. On dit pour chacun s'il est
 	// joignable et en combien de pas.
+	blk_auto_cible = -1;
+	meilleur_pas = 1 << 30;
+
 	for(Ent = gEntitiesList; Ent; Ent = Ent->Next)
 	{
 		int	ex, ey, ez, idx, k, pas, trouve = -1;
@@ -3096,6 +3153,7 @@ void blk_Cartographie()
 
 		if(trouve < 0)
 		{
+			if(verbeux)
 			fprintf(stderr, "carto: %-8s (%d,%d,%d) HORS D'ATTEINTE\n",
 				nom, ex, ey, ez);
 			if(f) fprintf(f, "objectif %s %d %d %d injoignable\n", nom, ex, ey, ez);
@@ -3106,6 +3164,24 @@ void blk_Cartographie()
 		for(idx = trouve; idx >= 0 && blk_nav_parent[idx] >= 0;
 			idx = blk_nav_parent[idx]) pas++;
 
+		// Cible du pilote : l'objectif joignable le plus proche parmi
+		// ceux qu'on n'a pas deja atteints.
+		{
+			int	j, deja = 0;
+
+			for(j = 0; j < blk_auto_nbfaits; j++)
+				if(blk_auto_faits[j] == trouve) deja = 1;
+
+			if(deja == 0 && pas > 0
+				&& (blk_auto_cible < 0 || pas < meilleur_pas))
+			{
+				blk_auto_cible = trouve;
+				meilleur_pas = pas;
+				snprintf(blk_auto_nom, sizeof(blk_auto_nom), "%s", nom);
+			}
+		}
+
+		if(verbeux)
 		fprintf(stderr, "carto: %-8s (%d,%d,%d) joignable en %d pas\n",
 			nom, ex, ey, ez, pas);
 		if(f) fprintf(f, "objectif %s %d %d %d joignable %d\n", nom, ex, ey, ez, pas);
@@ -3178,8 +3254,260 @@ void blk_Cartographie()
 
 	if(f) fclose(f);
 
-	m_ConsPrint((char *)"carto: %d cellules atteignables, %d sauts",
-		queue, n_saut);
+	if(verbeux)
+		m_ConsPrint((char *)"carto: %d cellules atteignables, %d sauts",
+			queue, n_saut);
+}
+
+
+void blk_Cartographie()
+{
+	blk_CartographieEx(true);
+}
+
+// Centre monde d'une cellule, pour viser un point de passage.
+static vect_t blk_NavCentre(int idx)
+{
+	vect_t	v;
+	int	rest = idx;
+	int	cx, cy, cz;
+	float	s = blocksize.value;
+
+	cx = blk_bnd_x0 + (rest % blk_nav_nx);	rest /= blk_nav_nx;
+	cz = blk_bnd_z0 + (rest % blk_nav_nz);	rest /= blk_nav_nz;
+	cy = blk_bnd_y0 + rest;
+
+	v.X = (cx + 0.5f) * s;
+	v.Y = (cy + 0.5f) * s;
+	v.Z = (cz + 0.5f) * s;
+
+	return v;
+}
+
+// Reconstruit le chemin depuis le depart jusqu'a la cible, dans l'ordre
+// de parcours.
+static hBool blk_AutoTrace(int cible)
+{
+	int	n = 0, idx;
+
+	for(idx = cible; idx >= 0; idx = blk_nav_parent[idx])
+	{
+		n++;
+		if(blk_nav_parent[idx] < 0) break;
+		if(n > 100000) return false;
+	}
+
+	if(blk_auto_route) free(blk_auto_route);
+
+	blk_auto_route = (int *)malloc(sizeof(int) * n);
+	if(!blk_auto_route) return false;
+
+	blk_auto_nb = n;
+	blk_auto_i = 0;
+
+	for(idx = cible; idx >= 0; idx = blk_nav_parent[idx])
+	{
+		blk_auto_route[--n] = idx;
+		if(blk_nav_parent[idx] < 0) break;
+	}
+
+	return true;
+}
+
+// Un tour de pilote. Appele a chaque frame quand le pilote est actif.
+static void blk_AutoPilote()
+{
+	pEntity	Player = o_FindEntity(PERSO);
+	int	px, py, pz, ici, j, vise;
+	vect_t	but;
+	float	dx, dz, angle, ecart, pas;
+
+	if(!Player)
+		return;
+
+	if(blk_NavPiedsJoueur(&px, &py, &pz) == false)
+		return;					// en l'air : on laisse retomber
+
+	ici = blk_NavIndex(px, py, pz);
+
+	// Le chemin est recalcule en continu depuis la position courante.
+	// Le garder fige ne marche pas : des qu'on derive d'une case, la
+	// position ne figure plus dans la route et le pilote vise un point
+	// derriere lui. Repartir de la ou l'on est supprime le probleme,
+	// et le parcours coute assez peu pour etre refait souvent.
+	blk_auto_horloge += gFrameTime_msec;
+
+	if(blk_auto_nb == 0 || blk_auto_i >= blk_auto_nb - 1
+		|| blk_auto_horloge > 1000.0f)
+	{
+		blk_auto_horloge = 0.0f;
+
+		blk_CartographieEx(false);
+
+		if(blk_auto_cible < 0)
+		{
+			fprintf(stderr, "pilote: plus aucun objectif joignable\n");
+			blk_auto_on = false;
+			return;
+		}
+
+		if(blk_AutoTrace(blk_auto_cible) == false)
+		{
+			blk_auto_on = false;
+			return;
+		}
+
+		if(blk_auto_cible != blk_auto_annonce)
+		{
+			blk_auto_annonce = blk_auto_cible;
+			fprintf(stderr, "pilote: cap sur %s, %d points de passage\n",
+				blk_auto_nom, blk_auto_nb);
+		}
+
+		blk_auto_i = 0;
+	}
+
+	// On avance l'index tant que le chemin passe pres de nous : cela
+	// evite de revenir en arriere apres une chute ou un glissement.
+	for(j = blk_auto_nb - 1; j >= 0; j--)
+	{
+		if(blk_auto_route[j] == ici)
+		{
+			if(j > blk_auto_i) blk_auto_i = j;
+			break;
+		}
+	}
+
+	// Journal de la route reellement suivie : c'est la cartographie de
+	// ce qu'on a fait, pour pouvoir le refaire.
+	if(ici != blk_auto_derniere)
+	{
+		blk_auto_derniere = ici;
+
+		if(blk_auto_journal)
+			fprintf(blk_auto_journal, "%d %d %d\n", px, py, pz);
+	}
+
+	// On vise quelques cases plus loin : suivre case par case fait
+	// zigzaguer, alors qu'un cap un peu anticipe donne une trajectoire
+	// lisible.
+	vise = blk_auto_i + 3;
+	if(vise > blk_auto_nb - 1) vise = blk_auto_nb - 1;
+
+	but = blk_NavCentre(blk_auto_route[vise]);
+
+	dx = but.X - Player->ent_anim.Pos.X;
+	dz = but.Z - Player->ent_anim.Pos.Z;
+
+	if(dx * dx + dz * dz < 1.0f)
+		return;
+
+	// Le deplacement vaut (sin(rot), cos(rot)) : le cap se lit donc
+	// atan2(dx, dz), en degres comme le reste du moteur.
+	angle = (float)(atan2((double)dx, (double)dz) * 180.0 / 3.14159265358979);
+	ecart = angle - Player->ent_anim.Rot.Y;
+
+	while(ecart > 180.0f) ecart -= 360.0f;
+	while(ecart < -180.0f) ecart += 360.0f;
+
+	pas = gFrameTime_msec * 0.25f;
+	if(pas > (float)fabs(ecart)) pas = (float)fabs(ecart);
+
+	r_TourneY(&gCamera, (ecart > 0.0f) ? -pas : pas, Player);
+
+	// Trace : sans elle on ne sait pas si le pilote vise mal, tourne
+	// sans fin ou pousse contre un mur.
+	blk_auto_trace += gFrameTime_msec;
+
+	if(blk_auto_trace > 1500.0f)
+	{
+		int	rest = blk_auto_route[vise];
+		int	tx, ty, tz;
+
+		blk_auto_trace = 0.0f;
+
+		tx = blk_bnd_x0 + (rest % blk_nav_nx);	rest /= blk_nav_nx;
+		tz = blk_bnd_z0 + (rest % blk_nav_nz);	rest /= blk_nav_nz;
+		ty = blk_bnd_y0 + rest;
+
+		fprintf(stderr, "pilote: en (%d,%d,%d) vers (%d,%d,%d) "
+			"reste %d, cap %.0f ecart %.0f, vitesse %.2f\n",
+			px, py, pz, tx, ty, tz, blk_auto_nb,
+			Player->ent_anim.Rot.Y, ecart,
+			(float)sqrt(Player->ent_anim.Pos_Vel.X * Player->ent_anim.Pos_Vel.X
+				+ Player->ent_anim.Pos_Vel.Z * Player->ent_anim.Pos_Vel.Z));
+	}
+
+	// Tant qu'on n'est pas a peu pres face au but, on tourne sans
+	// avancer : foncer de travers finit contre un mur.
+	if((float)fabs(ecart) > 50.0f)
+		return;
+
+	MoveEntity_Forward(Player);
+
+	// Saut quand le point suivant est plus haut, ou quand on n'avance
+	// plus : un bloc sous les pieds ne se voit pas, il se franchit.
+	{
+		int	suiv = blk_auto_i + 1;
+		int	monte = 0;
+
+		if(suiv <= blk_auto_nb - 1)
+		{
+			vect_t	c = blk_NavCentre(blk_auto_route[suiv]);
+
+			if(c.Y > Player->ent_anim.Pos.Y - Player->Radius.Y + 2.0f)
+				monte = 1;
+		}
+
+		if(ici == blk_auto_bloque)
+			blk_auto_patience += gFrameTime_msec;
+		else
+		{
+			blk_auto_bloque = ici;
+			blk_auto_patience = 0.0f;
+		}
+
+		// D'abord sauter : un bloc sous les pieds ne se voit pas, il se
+		// franchit.
+		if((monte || blk_auto_patience > 700.0f) && Player->JumpPossible)
+		{
+			JumpCreature(PERSO);
+			Player->JumpPossible = false;
+		}
+
+		// Toujours au meme endroit apres trois secondes : le chemin
+		// ment. On marque la case visee comme impraticable et on
+		// recalcule, ce qui fait apprendre le pilote au lieu de le
+		// laisser pousser indefiniment.
+		if(blk_auto_patience > 3000.0f)
+		{
+			int	k;
+
+			for(k = 1; k <= 3 && blk_auto_i + k < blk_auto_nb; k++)
+				if(blk_nav_interdit)
+					blk_nav_interdit[blk_auto_route[blk_auto_i + k]] = 1;
+
+			fprintf(stderr, "pilote: bloque en (%d,%d,%d), "
+				"passage marque impraticable\n", px, py, pz);
+
+			blk_auto_patience = 0.0f;
+			blk_auto_nb = 0;
+			blk_auto_horloge = 9999.0f;
+		}
+	}
+
+	// Objectif atteint ? Le chemin etant recalcule depuis nos pieds, sa
+	// longueur est la distance restante.
+	if(blk_auto_nb <= 3)
+	{
+		if(blk_auto_nbfaits < 64)
+			blk_auto_faits[blk_auto_nbfaits++] = blk_auto_cible;
+
+		fprintf(stderr, "pilote: %s atteint (%d,%d,%d)\n",
+			blk_auto_nom, px, py, pz);
+
+		blk_auto_nb = 0;
+	}
 }
 
 void blk_ProcessInput()
@@ -3346,6 +3674,77 @@ void blk_ProcessInput()
 				blk_saut_encours = false;
 			}
 		}
+
+		// Enregistrement de la partie jouee. Julien : « tu vas me
+		// regarder jouer une map et tu vas partir de cette
+		// cartographie la ». Sa trajectoire est un bien meilleur point
+		// de depart que mes tatonnements : elle passe par ou il faut,
+		// dans l'ordre, et elle prouve que le passage existe.
+		{
+			int	jx, jy, jz;
+			vect_t	pieds = gCamera.Pos;
+
+			if(Player)
+				pieds.Y -= Player->Radius.Y;
+
+			blk_WorldToBlock(pieds, &jx, &jy, &jz);
+
+			if(jx != blk_trace_x || jy != blk_trace_y || jz != blk_trace_z)
+			{
+				blk_trace_x = jx; blk_trace_y = jy; blk_trace_z = jz;
+
+				if(blk_trace_f == NULL)
+				{
+					char	tc[512];
+
+					snprintf(tc, sizeof(tc), "%s/.halloween/joue-map%d.txt",
+						getenv("HOME") ? getenv("HOME") : ".",
+						(int)startmap.value);
+					blk_trace_f = fopen(tc, "a");
+				}
+
+				if(blk_trace_f)
+				{
+					fprintf(blk_trace_f, "%d %d %d %.0f\n",
+						jx, jy, jz, Player ? Player->ent_anim.Rot.Y : 0.0f);
+					fflush(blk_trace_f);
+				}
+			}
+		}
+
+		// U : pilote automatique.
+		if(IN_IsPressed(SDL_SCANCODE_U))
+		{
+			if(blk_auto_arme)
+			{
+				blk_auto_arme = false;
+				blk_auto_on = !blk_auto_on;
+				blk_auto_nb = 0;
+
+				if(blk_auto_on && blk_auto_journal == NULL)
+				{
+					char	jc[512];
+
+					snprintf(jc, sizeof(jc), "%s/.halloween/route-map%d.txt",
+						getenv("HOME") ? getenv("HOME") : ".",
+						(int)startmap.value);
+					blk_auto_journal = fopen(jc, "w");
+				}
+
+				fprintf(stderr, "pilote: %s\n",
+					blk_auto_on ? "en route" : "arrete");
+
+				if(blk_auto_on == false && blk_auto_journal)
+				{
+					fflush(blk_auto_journal);
+				}
+			}
+		}
+		else
+			blk_auto_arme = true;
+
+		if(blk_auto_on)
+			blk_AutoPilote();
 
 		// Y : cartographie de navigation dans la grille.
 		if(IN_IsPressed(SDL_SCANCODE_Y))
