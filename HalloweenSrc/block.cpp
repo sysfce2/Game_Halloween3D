@@ -204,6 +204,8 @@ static const char *blk_fs =
 	"uniform float u_texel;\n"
 	"uniform float u_relief;\n"
 	"uniform float u_toon;\n"
+	"uniform sampler2D u_norm;\n"
+	"uniform float u_hasnorm;\n"
 	"varying vec3 v_col;\n"
 	"varying vec2 v_uv;\n"
 	"varying vec2 v_wuv;\n"
@@ -258,13 +260,22 @@ static const char *blk_fs =
 	"\n"
 	"	vec3 t = texture2D(u_tex, uv).rgb;\n"
 	"\n"
-	"	// Normale perturbee, mesuree sur le relief a l'endroit atteint.\n"
-	"	float l0 = hauteur(uv + vec2(u_texel, 0.0));\n"
-	"	float l1 = hauteur(uv - vec2(u_texel, 0.0));\n"
-	"	float l2 = hauteur(uv + vec2(0.0, u_texel));\n"
-	"	float l3 = hauteur(uv - vec2(0.0, u_texel));\n"
+	"	// Normale : lue dans la carte derivee une fois pour la matiere,\n"
+	"	// et ramenee dans le repere du monde par la base tangente.\n"
+	"	if(u_hasnorm > 0.5)\n"
+	"	{\n"
+	"		vec3 nt = texture2D(u_norm, uv).rgb * 2.0 - 1.0;\n"
+	"		n = normalize(tx * nt.x + ty * nt.y + n * nt.z);\n"
+	"	}\n"
+	"	else\n"
+	"	{\n"
+	"		float l0 = hauteur(uv + vec2(u_texel, 0.0));\n"
+	"		float l1 = hauteur(uv - vec2(u_texel, 0.0));\n"
+	"		float l2 = hauteur(uv + vec2(0.0, u_texel));\n"
+	"		float l3 = hauteur(uv - vec2(0.0, u_texel));\n"
 	"\n"
-	"	n = normalize(n + (tx * (l1 - l0) + ty * (l3 - l2)) * 3.2);\n"
+	"		n = normalize(n + (tx * (l1 - l0) + ty * (l3 - l2)) * 3.2);\n"
+	"	}\n"
 	"\n"
 	"	// Lampe portee par le joueur, avec une pulsation de torche.\n"
 	"	vec3 ldir = vdir;\n"
@@ -315,9 +326,11 @@ static const char *blk_fs =
 	"	// vient de la grille, preparee a la cubisation : le fragment\n"
 	"	// n'a pas a chercher ou sont les sources.\n"
 	"	{\n"
-	"		float braise = v_glow * v_glow;\n"
+	"		// Pas de carre ici : il ecrasait justement les valeurs\n"
+	"		// faibles, c'est a dire tout le halo au dela du bord.\n"
+	"		float braise = pow(v_glow, 1.25);\n"
 	"		float onde = 0.80 + 0.20 * sin(u_time * 2.3 + v_world.x * 0.03 + v_world.z * 0.02);\n"
-	"		c += vec3(1.00, 0.30, 0.07) * braise * onde * 0.85;\n"
+	"		c += vec3(1.00, 0.26, 0.05) * braise * onde * 1.9;\n"
 	"	}\n"
 	"\n"
 	"	// Saturation legerement poussee : le style tient autant a la\n"
@@ -972,6 +985,123 @@ static void blk_BuildChunkMesh(blkchunk_t *chunk)
 
 
 
+
+//======================================================================
+//	Cartes de normales
+//
+//	Derivees une fois par matiere, a partir des textures du jeu relues
+//	depuis le GPU. Deriver le relief par fragment, comme je le faisais,
+//	echantillonne trop peu et trop bruite : ici on filtre correctement
+//	(Sobel, bouclage sur les bords puisque les textures se repetent) et
+//	le shader n'a plus qu'a lire une normale toute prete.
+//======================================================================
+
+static int	blk_norm[BLK_MAX_TYPES];
+static hBool	blk_norm_done[BLK_MAX_TYPES];
+static GLuint	blk_norm_next = 40000;	// noms GL hors de la plage du moteur
+
+
+static float blk_Luma(const byte *px, int w, int h, int x, int y)
+{
+	const byte	*p;
+
+	// Bouclage : les textures se repetent, un bord n'est pas une fin.
+	x = (x % w + w) % w;
+	y = (y % h + h) % h;
+
+	p = px + (y * w + x) * 4;
+
+	return (0.299f * (float)p[0] + 0.587f * (float)p[1] + 0.114f * (float)p[2]) / 255.0f;
+}
+
+
+// Fabrique la carte de normales d'une matiere. Renvoie 0 si la texture
+// n'est pas lisible.
+static int blk_BuildNormalMap(int gl_tex)
+{
+	GLint	w = 0, h = 0;
+	byte	*src;
+	byte	*dst;
+	GLuint	id;
+	int	x, y;
+
+	if(gl_tex == 0)
+		return 0;
+
+	glBindTexture(GL_TEXTURE_2D, (GLuint)gl_tex);
+	glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &w);
+	glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &h);
+
+	if(w <= 0 || h <= 0 || w > 2048 || h > 2048)
+		return 0;
+
+	src = (byte *)malloc((size_t)w * (size_t)h * 4);
+	dst = (byte *)malloc((size_t)w * (size_t)h * 3);
+
+	if(src == NULL || dst == NULL)
+	{
+		free(src);
+		free(dst);
+		return 0;
+	}
+
+	glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, src);
+
+	for(y = 0; y < h; y++)
+	for(x = 0; x < w; x++)
+	{
+		float	gx, gy, nz, inv;
+		byte	*o = dst + (y * w + x) * 3;
+
+		// Sobel : moins sensible au bruit qu'une simple difference.
+		gx = (blk_Luma(src, w, h, x - 1, y - 1) + 2.0f * blk_Luma(src, w, h, x - 1, y) + blk_Luma(src, w, h, x - 1, y + 1))
+		   - (blk_Luma(src, w, h, x + 1, y - 1) + 2.0f * blk_Luma(src, w, h, x + 1, y) + blk_Luma(src, w, h, x + 1, y + 1));
+
+		gy = (blk_Luma(src, w, h, x - 1, y - 1) + 2.0f * blk_Luma(src, w, h, x, y - 1) + blk_Luma(src, w, h, x + 1, y - 1))
+		   - (blk_Luma(src, w, h, x - 1, y + 1) + 2.0f * blk_Luma(src, w, h, x, y + 1) + blk_Luma(src, w, h, x + 1, y + 1));
+
+		gx *= 1.8f;
+		gy *= 1.8f;
+		nz = 1.0f;
+
+		inv = 1.0f / (float)sqrt((double)(gx * gx + gy * gy + nz * nz));
+
+		o[0] = (byte)((gx * inv * 0.5f + 0.5f) * 255.0f);
+		o[1] = (byte)((gy * inv * 0.5f + 0.5f) * 255.0f);
+		o[2] = (byte)((nz * inv * 0.5f + 0.5f) * 255.0f);
+	}
+
+	id = blk_norm_next++;
+
+	glBindTexture(GL_TEXTURE_2D, id);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, w, h, 0, GL_RGB, GL_UNSIGNED_BYTE, dst);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+	glBindTexture(GL_TEXTURE_2D, 0);
+
+	free(src);
+	free(dst);
+
+	return (int)id;
+}
+
+
+static int blk_NormalMapFor(int type)
+{
+	if(type < 0 || type >= BLK_MAX_TYPES)
+		return 0;
+
+	if(blk_norm_done[type] == false)
+	{
+		blk_norm_done[type] = true;
+		blk_norm[type] = blk_BuildNormalMap(blk_tex[type]);
+	}
+
+	return blk_norm[type];
+}
+
 //======================================================================
 //	Lueur de la lave
 //
@@ -981,7 +1111,7 @@ static void blk_BuildChunkMesh(blkchunk_t *chunk)
 //	lave arrose son voisinage, et le mailleur la transmet au shader.
 //======================================================================
 
-#define BLK_GLOW_RAYON	3
+#define BLK_GLOW_RAYON	6
 
 static void blk_GlowSplat(int x, int y, int z, byte valeur)
 {
@@ -2148,6 +2278,24 @@ void blk_Draw()
 				glEnable(GL_TEXTURE_2D);
 				glBindTexture(GL_TEXTURE_2D, (GLuint)blk_tex[t]);
 				GFX_Uniform1i(u_tex, 0);
+			}
+
+			{
+				GLint	u_norm = GFX_GetUniformLocation(blk_prog, "u_norm");
+				GLint	u_hasnorm = GFX_GetUniformLocation(blk_prog, "u_hasnorm");
+				int	nm = blk_NormalMapFor(t);
+
+				if(u_norm >= 0 && nm)
+				{
+					GFX_ActiveTexture(GL_TEXTURE1);
+					glEnable(GL_TEXTURE_2D);
+					glBindTexture(GL_TEXTURE_2D, (GLuint)nm);
+					GFX_Uniform1i(u_norm, 1);
+					GFX_ActiveTexture(GL_TEXTURE0);
+				}
+
+				if(u_hasnorm >= 0)
+					GFX_Uniform1f(u_hasnorm, nm ? 1.0f : 0.0f);
 			}
 
 			glDrawArrays(GL_TRIANGLES, chunk->range_start[t],
