@@ -4316,15 +4316,23 @@ void blk_MarqueProjectiles()
 
 		h += gFrameTime_msec;
 
-		if(h > 1000.0f && dit < 20)
+		// Le releve ne consomme son quota que lorsqu'un projectile
+		// existe reellement : sinon les vingt premieres secondes de
+		// jeu l'epuisent avant le moindre tir, ce qui est arrive.
+		if(h > 500.0f && dit < 200)
 		{
-			h = 0.0f; dit++;
+			int	vus = 0;
+
+			h = 0.0f;
 
 			for(Ent = gEntitiesList; Ent; Ent = Ent->Next)
 			{
 				if(Ent->entity_id != BOMBE && Ent->entity_id != FLECHE
 					&& Ent->entity_id != SMOKE)
 					continue;
+
+				vus++;
+				dit++;
 
 				fprintf(stderr, "projectile vivant: id %d parent %d "
 					"tenu %d en (%.0f,%.0f,%.0f) vitesse (%.2f,%.2f,%.2f)\n",
@@ -4335,6 +4343,8 @@ void blk_MarqueProjectiles()
 					Ent->ent_anim.Pos_Vel.X, Ent->ent_anim.Pos_Vel.Y,
 					Ent->ent_anim.Pos_Vel.Z);
 			}
+
+			(void)vus;
 		}
 	}
 }
