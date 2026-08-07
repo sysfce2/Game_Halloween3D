@@ -2793,6 +2793,22 @@ void blk_ProcessInput()
 	if(IsConsoleActive)
 		return;
 
+	// Rotation au clavier. Le moteur ne l'offrait que par la souris ou
+	// le stick droit : sans souris on ne pouvait plus s'orienter du
+	// tout, ce qui rend le jeu injouable au seul clavier et empeche
+	// tout pilotage automatise. Actif dans les deux modes.
+#ifdef H_LINUX
+	{
+		pEntity	Player = o_FindEntity(PERSO);
+		float	pas = gFrameTime_msec * 0.45f;
+
+		if(IN_IsPressed(SDL_SCANCODE_J))	r_TourneY(&gCamera, -pas, Player);
+		if(IN_IsPressed(SDL_SCANCODE_L))	r_TourneY(&gCamera,  pas, Player);
+		if(IN_IsPressed(SDL_SCANCODE_I))	r_TourneX(&gCamera, -pas * 0.6f, Player);
+		if(IN_IsPressed(SDL_SCANCODE_K))	r_TourneX(&gCamera,  pas * 0.6f, Player);
+	}
+#endif
+
 	// Le menu passe avant tout : quand il est ouvert, il consomme les
 	// entrees et rien d'autre ne doit reagir.
 	if(blk_MenuInput())
