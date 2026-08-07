@@ -115,7 +115,6 @@ static const char	*blk_type_name[BLK_TYPE_COUNT] =
 // Type pose par la touche de construction.
 static int		blk_current_type = BLK_PIERRE;
 static int		blk_ab_vues = 0;
-static int		blk_secret_refuses = 0;
 
 // Teinte appliquee sur la texture, pas couleur pleine.
 static const blktype_t	blk_palette[BLK_TYPE_COUNT] =
@@ -2279,11 +2278,6 @@ void blk_Draw()
 			// La lave a son propre programme : elle est traitee
 			// dans une seconde passe.
 			if(t == BLK_LAVA)
-				continue;
-
-			// Blocs reveles par la fiole bleue : solides en
-			// permanence, visibles seulement sous son effet.
-			if(t == BLK_SECRET && game_FalconMode <= 0.0f)
 				continue;
 
 			if(u_tex >= 0)
@@ -5835,17 +5829,6 @@ static void blk_PaintFromFaces(float s)
 			// rendues de la geometrie ordinaire, les dos de brosses,
 			// et elles sont partout. Les avoir prises pour un secret
 			// et cachees a troue la map — a ne pas refaire.
-			// Le secret de la fiole bleue. FIOLE3 met game_FalconMode a
-			// 10000, et ce drapeau est celui qui autorise l'affichage
-			// des faces INVISIBLE dans le moteur d'origine. Elles sont
-			// dix dans h1m1.
-			else if(face->Type == INVISIBLE || face->Type == MOREINVISIBLE)
-			{
-				type = BLK_SECRET;
-
-				if(blk_tex[BLK_SECRET] == 0)
-					blk_tex[BLK_SECRET] = face->TextureID;
-			}
 			else
 			{
 				type = blk_TypeForTexture(face->TextureID);
@@ -5982,15 +5965,7 @@ static void blk_PaintFromFaces(float s)
 								// apres la rampe. Sans cette garde, le
 								// cube reprenait systematiquement le
 								// dessus et aucune pente ne survivait.
-								// Une face secrete ne recouvre jamais une matiere
-								// deja peinte. Une cellule touchee a la fois par un
-								// mur ordinaire et par une face secrete prenait la
-								// derniere peinte et disparaissait, trouant la map.
-								// Meme piege que la lave sur la passerelle.
-								if(type != BLK_SECRET || blk_Get(bx, by, bz) == BLK_PIERRE)
-									blk_Set(bx, by, bz, (byte)type);
-								else
-									blk_secret_refuses++;
+								blk_Set(bx, by, bz, (byte)type);
 							}
 
 							painted++;
@@ -6011,15 +5986,7 @@ static void blk_PaintFromFaces(float s)
 							q.Z = p.Z - face->Plan.VecteurNormal.Z * 0.5f * s;
 
 							blk_WorldToBlock(q, &bx, &by, &bz);
-							// Une face secrete ne recouvre jamais une matiere
-							// deja peinte. Une cellule touchee a la fois par un
-							// mur ordinaire et par une face secrete prenait la
-							// derniere peinte et disparaissait, trouant la map.
-							// Meme piege que la lave sur la passerelle.
-							if(type != BLK_SECRET || blk_Get(bx, by, bz) == BLK_PIERRE)
-								blk_Set(bx, by, bz, (byte)type);
-							else
-								blk_secret_refuses++;
+							blk_Set(bx, by, bz, (byte)type);
 							filled++;
 						}
 					}
