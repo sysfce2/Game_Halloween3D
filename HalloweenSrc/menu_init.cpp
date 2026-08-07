@@ -48,13 +48,16 @@ void menu_InitPaused()
 	menu_InitSlot(3,240,68,320,80,320,80,txid_EXIT,0);
 }
 
+// Le bouton ORDER renvoyait vers la boutique de 2001 : il ne sert
+// plus a rien. Il est envoye hors de l'ecran, zone cliquable
+// comprise, et QUIT remonte a sa place pour fermer la colonne.
 void menu_InitPresentation()
 {
 	menu_InitSlot(0,142,208,256,128,140,60,txid_STARTGAME,1);
 	menu_InitSlot(1,172,142,256,128,140,60,txid_HELPORDER,1);
 	menu_InitSlot(2,136,74,256,128,140,60,txid_CONFIG,1);
-	menu_InitSlot(3,153,10,256,128,140,50,txid_ORDERGAME,1);
-	menu_InitSlot(4,178,-44,256,128,140,50,txid_QUITGAME,1);
+	menu_InitSlot(3,-4000,-4000,256,128,140,50,txid_ORDERGAME,1);
+	menu_InitSlot(4,153,10,256,128,140,50,txid_QUITGAME,1);
 }
 
 void menu_InitConfig()
@@ -68,8 +71,8 @@ void menu_InitConfig()
 	menu_InitSlot(5,142,208,256,128,140,60,txid_STARTGAME_G,1);
 	menu_InitSlot(6,172,142,256,128,140,60,txid_HELPORDER_G,1);
 	menu_InitSlot(7,136,74,256,128,140,60,txid_CONFIG,1);
-	menu_InitSlot(8,153,10,256,128,140,50,txid_ORDERGAME_G,1);
-	menu_InitSlot(9,178,-44,256,128,140,50,txid_QUITGAME_G,1);
+	menu_InitSlot(8,-4000,-4000,256,128,140,50,txid_ORDERGAME_G,1);
+	menu_InitSlot(9,153,10,256,128,140,50,txid_QUITGAME_G,1);
 }
 
 void menu_InitConfig_SOUND()
@@ -83,8 +86,8 @@ void menu_InitConfig_SOUND()
 	menu_InitSlot(5,142,208,256,128,140,60,txid_STARTGAME_G,1);
 	menu_InitSlot(6,172,142,256,128,140,60,txid_HELPORDER_G,1);
 	menu_InitSlot(7,136,74,256,128,140,60,txid_CONFIG,1);
-	menu_InitSlot(8,153,10,256,128,140,50,txid_ORDERGAME_G,1);
-	menu_InitSlot(9,178,-44,256,128,140,50,txid_QUITGAME_G,1);
+	menu_InitSlot(8,-4000,-4000,256,128,140,50,txid_ORDERGAME_G,1);
+	menu_InitSlot(9,153,10,256,128,140,50,txid_QUITGAME_G,1);
 }
 
 void menu_InitConfig_INPUT()
@@ -111,8 +114,8 @@ void menu_InitConfig_INPUT()
 	menu_InitSlot(17,142,208,256,128,140,60,txid_STARTGAME_G,1);
 	menu_InitSlot(18,172,142,256,128,140,60,txid_HELPORDER_G,1);
 	menu_InitSlot(19,136,74,256,128,140,60,txid_CONFIG,1);
-	menu_InitSlot(20,153,10,256,128,140,50,txid_ORDERGAME_G,1);
-	menu_InitSlot(21,178,-44,256,128,140,50,txid_QUITGAME_G,1);
+	menu_InitSlot(20,-4000,-4000,256,128,140,50,txid_ORDERGAME_G,1);
+	menu_InitSlot(21,153,10,256,128,140,50,txid_QUITGAME_G,1);
 }
 
 void menu_InitConfig_VIDEO()
@@ -142,8 +145,8 @@ void menu_InitConfig_VIDEO()
 	menu_InitSlot(10,142,208,256,128,140,60,txid_STARTGAME_G,1);
 	menu_InitSlot(11,172,142,256,128,140,60,txid_HELPORDER_G,1);
 	menu_InitSlot(12,136,74,256,128,140,60,txid_CONFIG,1);
-	menu_InitSlot(13,153,10,256,128,140,50,txid_ORDERGAME_G,1);
-	menu_InitSlot(14,178,-44,256,128,140,50,txid_QUITGAME_G,1);
+	menu_InitSlot(13,-4000,-4000,256,128,140,50,txid_ORDERGAME_G,1);
+	menu_InitSlot(14,153,10,256,128,140,50,txid_QUITGAME_G,1);
 }
 
 void menu_InitConfig_GAMEOPTION()
@@ -156,8 +159,8 @@ void menu_InitConfig_GAMEOPTION()
 	menu_InitSlot(4,142,208,256,128,140,60,txid_STARTGAME_G,1);
 	menu_InitSlot(5,172,142,256,128,140,60,txid_HELPORDER_G,1);
 	menu_InitSlot(6,136,74,256,128,140,60,txid_CONFIG,1);
-	menu_InitSlot(7,153,10,256,128,140,50,txid_ORDERGAME_G,1);
-	menu_InitSlot(8,178,-44,256,128,140,50,txid_QUITGAME_G,1);
+	menu_InitSlot(7,-4000,-4000,256,128,140,50,txid_ORDERGAME_G,1);
+	menu_InitSlot(8,153,10,256,128,140,50,txid_QUITGAME_G,1);
 }
 
 void menu_InitSelectMAP()
@@ -184,8 +187,8 @@ void menu_InitHELP()
 	menu_InitSlot(1,142,208,256,128,140,60,txid_STARTGAME_G,1);
 	menu_InitSlot(2,172,142,256,128,140,60,txid_HELPORDER,1);
 	menu_InitSlot(3,136,74,256,128,140,60,txid_OPTION_G,1);
-	menu_InitSlot(4,153,10,256,128,140,50,txid_ORDERGAME_G,1);
-	menu_InitSlot(5,178,-44,256,128,140,50,txid_QUITGAME_G,1);
+	menu_InitSlot(4,-4000,-4000,256,128,140,50,txid_ORDERGAME_G,1);
+	menu_InitSlot(5,153,10,256,128,140,50,txid_QUITGAME_G,1);
 }
 
 void menu_InitORDER()
@@ -195,8 +198,8 @@ void menu_InitORDER()
 	menu_InitSlot(1,142,208,256,128,140,60,txid_STARTGAME_G,1);
 	menu_InitSlot(2,172,142,256,128,140,60,txid_HELPORDER_G,1);
 	menu_InitSlot(3,136,74,256,128,140,60,txid_OPTION_G,1);
-	menu_InitSlot(4,153,10,256,128,140,50,txid_ORDERGAME,1);
-	menu_InitSlot(5,178,-44,256,128,140,50,txid_QUITGAME_G,1);
+	menu_InitSlot(4,-4000,-4000,256,128,140,50,txid_ORDERGAME,1);
+	menu_InitSlot(5,153,10,256,128,140,50,txid_QUITGAME_G,1);
 }
 
 void menu_InitConfig_BEGINGAME()
@@ -231,6 +234,6 @@ void menu_InitConfig_SETSLOTGAME()
 	menu_InitSlot(9,142,208,256,128,140,60,txid_STARTGAME_G,1);
 	menu_InitSlot(10,172,142,256,128,140,60,txid_HELPORDER_G,1);
 	menu_InitSlot(11,136,74,256,128,140,60,txid_OPTION_G,1);
-	menu_InitSlot(12,153,10,256,128,140,50,txid_ORDERGAME_G,1);
-	menu_InitSlot(13,178,-44,256,128,140,50,txid_QUITGAME_G,1);
+	menu_InitSlot(12,-4000,-4000,256,128,140,50,txid_ORDERGAME_G,1);
+	menu_InitSlot(13,153,10,256,128,140,50,txid_QUITGAME_G,1);
 }

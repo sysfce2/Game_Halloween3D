@@ -344,6 +344,12 @@ hBool o_IsVisible(pEntity Ent)
 
 void o_RendSkyObj()
 {
+	// Le ciel procedural remplace le dome d'origine la ou il est
+	// actif : les dessiner tous les deux reviendrait a peindre la
+	// vieille texture par dessus le shader.
+	if(blk_CielActif())
+		return;
+
 	pEntity SkyDomeEnt1;
 	pEntity SkyDomeEnt2;
 	pEntity PlayerEnt;

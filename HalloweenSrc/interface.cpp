@@ -27,6 +27,20 @@ void int_DrawTitle()
 	if(gMenu_InitFirstSel)
 		return;
 
+	// La signature, en bas de l'ecran de presentation.
+	if(ProgramState == PS_PRES && txid_COPYRIGHT > 0)
+		disp_DrawSprite_2(txid_COPYRIGHT,180,8,440,55,true);
+
+	// Sur la map centrale, le titre est detoure et se pose en
+	// transparence sur le monde. L'ancien titre anime etait peint sur
+	// fond noir : il aurait masque la scene d'un grand rectangle.
+	if(game_MenuSurMap())
+	{
+		if(txid_TITREMAP > 0)
+			disp_DrawSprite_2(txid_TITREMAP,60,336,680,340,true);
+		return;
+	}
+
 	id = int_GetButonId(&anim_time,30/*25*/,0);
 
 	disp_DrawSprite_2(txid_NEWTITLE[id],48,460,728,128,false);
@@ -43,6 +57,11 @@ void int_DrawTitle()
 void int_DrawBackground()
 {
 	if(gMenu_InitFirstSel)
+		return;
+
+	// Le fond d'ecran de la presentation n'a plus lieu d'etre quand le
+	// menu est pose sur la map : c'est le monde qui sert de decor.
+	if(game_MenuSurMap())
 		return;
 
 	/*

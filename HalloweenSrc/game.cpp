@@ -100,6 +100,37 @@ struct
 // ni le hub. -1 = demarrage normal. Enregistree par dev_RegisterVars.
 cvar_t	startmap = { STARTMAP, "-1", -1.0f, NULL };
 
+// Demarrage direct sur la map centrale. Julien : « on bypass la
+// presentation, on accedera au menu si besoin en transparence au dessus
+// de cette map ». L'ecran de presentation d'origine n'est plus dessine
+// du tout : le menu se pose sur le monde, en jeu.
+cvar_t	bootmap = { BOOTMAP, "1", 1.0f, NULL };
+
+int	txid_TITREMAP = 0;
+int	txid_COPYRIGHT = 0;
+
+
+// Le menu se pose-t-il sur la map centrale, en transparence, plutot que
+// sur l'ancien fond d'ecran ? C'est la seule question que se posent
+// l'interface et le rendu ; tout le reste en decoule.
+hBool game_MenuSurMap()
+{
+	// N'importe quelle map chargee fait l'affaire, pas seulement le
+	// hub : Julien, en revenant au menu depuis une map de jeu, s'est
+	// retrouve devant un fond noir. « Il faudra toujours laisser la map
+	// en dessous. » Seul le cas ou plus rien n'est charge retombe sur
+	// l'ancien fond d'ecran.
+	if(bootmap.value == 0.0f || MapDataFormat == MAP_NULL)
+		return false;
+
+	// Deux exceptions : les ecrans d'objectifs sont denses en texte et
+	// en vignettes, ils gardent leur fond opaque pour rester lisibles.
+	if(ProgramState == PS_SELECTMAP || ProgramState == PS_STARTMAP)
+		return false;
+
+	return true;
+}
+
 
 
 void DispLogo(int txid)
@@ -247,6 +278,15 @@ void game_Load2Dicons()
 	{
 		sprintf(fullpath,"interface/title/tt_%.2d.tga",i);
 		txid_NEWTITLE[i] = tga_Load(fullpath,-1,-1,false);
+	}
+
+	// Le titre et la signature, detoures, poses en transparence sur la
+	// map centrale.
+	{
+		txid_TITREMAP = tga_Load((char *)"interface/title/titre_map.tga",
+			-1, -1, false);
+		txid_COPYRIGHT = tga_Load((char *)"interface/title/copyright_map.tga",
+			-1, -1, false);
 	}
 
 	for(i=0 ; i<24 ; i++)
@@ -803,6 +843,15 @@ void game_Init()
 
 	if(ProgramState == PS_LOADING)
 	{
+		// Demarrage direct : on saute le logo plein ecran et l'ecran de
+		// presentation, et on charge la map centrale. Le menu viendra
+		// se poser dessus.
+		if(bootmap.value != 0.0f)
+		{
+			ProgramState = PS_BOOTMAP;
+			return;
+		}
+
 		ProgramState = PS_LOGO;
 		disp_SetFading2D_Out(PS_PRES);
 		DispLogo(txid_LOGO-1);
@@ -1332,6 +1381,20 @@ hBool GameProcess()
 		case PS_INTROMAP:
 //		glClearColor(1,0.4,0,0);
 		gl_ClearScreen();
+
+		// Plus d'ecran de logo intercale : on repart directement sur la
+		// map centrale, qui sert elle-meme de decor au menu.
+		if(bootmap.value != 0.0f)
+		{
+			game_LoadMap(-1);
+			Story_SetText(0);
+			game_InitCameraShow_letter();
+			gFadingDir = -1;
+			gFadingTime = 0;
+			glClearColor(0,0,0,0);
+			break;
+		}
+
 		DispLogo(txid_LOGO2);
 		disp_GetFrameTime();
 		disp_Fading2D_Process();
@@ -1347,6 +1410,20 @@ hBool GameProcess()
 
 		case PS_LAUNCHMAPINTRO:
 		game_LaunchMapIntro();
+		break;
+
+
+		case PS_BOOTMAP:
+		// Chargement de la map centrale au demarrage. game_LoadMap
+		// bascule en PS_GAME ; on repasse aussitot en PS_PRES pour que
+		// le menu s'affiche par dessus le monde, qui continue de vivre
+		// derriere.
+		gl_ClearScreen();
+		game_LoadMap(-1);
+		Story_SetText(0);
+		gFadingDir = -1;
+		gFadingTime = 0;
+		ProgramState = PS_PRES;
 		break;
 
 		case PS_PRES:
@@ -1493,7 +1570,7 @@ hBool GameProcess()
 		break;
 
 		case PS_SELECTMAP:
-		gl_ClearScreen();
+		game_FondMenu();
 		DrawGameConfig_SelectMAP();
 		menu_SelectProcess_SelectMAP();
 		m_ConsoleProcess();
@@ -1502,7 +1579,7 @@ hBool GameProcess()
 		break;
 
 		case PS_STARTMAP:
-		gl_ClearScreen();
+		game_FondMenu();
 		DrawGameConfig_StartMAP();
 		menu_SelectProcess_StartMAP();
 		m_ConsoleProcess();
@@ -1511,7 +1588,7 @@ hBool GameProcess()
 		break;
 
 		case PS_HELP:
-		gl_ClearScreen();
+		game_FondMenu();
 		DrawGameConfig_HELP();
 		menu_SelectProcess_HELP();
 		m_ConsoleProcess();
@@ -1520,7 +1597,7 @@ hBool GameProcess()
 		break;
 
 		case PS_ORDER:
-		gl_ClearScreen();
+		game_FondMenu();
 		DrawGameConfig_ORDER();
 		menu_SelectProcess_ORDER();
 		m_ConsoleProcess();
@@ -2506,6 +2583,12 @@ void game_LoadMap(int map_id)
 	// puis jetees. On desarme ici, au dernier instant avant la lecture
 	// du fichier, ou plus aucun dessin ne peut s'intercaler.
 	LoadMap();
+
+	// Le hub etait desert : on lache quelques creatures dans son herbe.
+	// Ici et pas dans le lecteur de map : les entites y sont lues AVANT
+	// les polygones, on n'aurait pas encore de sol ou les poser.
+	blk_PeuplerHub();
+
 	if(gMapIntro == false && gMapBonus == false)
 	{
 		game_clock = MapTime[(int)difficulty.value];
@@ -2664,6 +2747,17 @@ void game_CameraShowProcess()
 		return;
 	}
 }
+
+// Fond des ecrans de menu. Quand le menu est pose sur la map centrale,
+// c'est le monde qui sert de decor — sinon on efface, comme avant.
+void game_FondMenu()
+{
+	if(game_MenuSurMap())
+		game_EngineProcess();
+	else
+		gl_ClearScreen();
+}
+
 
 void game_LaunchMapIntro()
 {

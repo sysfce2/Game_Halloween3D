@@ -168,7 +168,21 @@ void	blk_BlockifyMap();
 extern cvar_t	blockonly;
 
 extern hBool	blk_move_projectile;
+
+// Ciel procedural et champ d'herbe de la map centrale. Voir block.cpp.
+extern cvar_t	skyshader;
+extern cvar_t	grassshader;
+extern cvar_t	grassdensity;
+
 void	blk_DrawHerbe();
+void	blk_DrawCiel();
+hBool	blk_CielActif();
+
+// La porte de la map centrale, prise de possession, et les quelques
+// creatures lachees dans son herbe.
+extern cvar_t	doorhaunt;
+void	blk_PorteHantee();
+void	blk_PeuplerHub();
 hBool	blk_IsReady();
 void	blk_MarqueProjectiles();
 hBool	blk_CelBegin();

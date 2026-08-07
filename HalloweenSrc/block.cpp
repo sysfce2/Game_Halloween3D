@@ -65,6 +65,20 @@ cvar_t		blockrelief = { BLOCKRELIEF, "0", 0.0f, NULL };
 // d'aretes, lumiere de contour et saturation. 0 = rendu lisse.
 cvar_t		blocktoon = { BLOCKTOON, "1", 1.0f, NULL };
 
+// Ciel procedural et champ d'herbe de la map centrale. Separes : le
+// ciel coute une passe plein ecran, l'herbe un gros VBO — on veut
+// pouvoir couper l'un sans l'autre pour juger.
+cvar_t		skyshader = { SKYSHADER, "1", 1.0f, NULL };
+cvar_t		grassshader = { GRASSSHADER, "1", 1.0f, NULL };
+
+// Brins par millier d'unites carrees de sol. Le budget total reste
+// borne (BLK_HERBE_MAX_BRINS) : au dela, la densite plafonne.
+cvar_t		grassdensity = { GRASSDENSITY, "11", 11.0f, NULL };
+
+// La porte de la map centrale, prise de possession : elle bat et monte
+// et descend de facon irreguliere, comme dans une maison hantee.
+cvar_t		doorhaunt = { DOORHAUNT, "1", 1.0f, NULL };
+
 
 static blkchunk_t	*blk_chunks = NULL;
 static int		blk_chunk_count = 0;
@@ -4180,21 +4194,260 @@ static GLint	blk_cel_u_tex = -1, blk_cel_u_time = -1;
 // Le monde de blocs est-il pret pour la map courante ?
 
 /* ---------------------------------------------------------------------
-   Brins d'herbe en volume, sur le sol de la map hub.
+   Le ciel et l'herbe de la map centrale, par shaders.
 
-   Julien : « c'est pas juste une texture, j'aimerais qu'il y ait des
-   brins d'herbe un peu en trois dimensions ». Ils sont donc semes en
-   geometrie autour du joueur, pas peints.
+   La premiere tentative d'herbe etait fausse a la racine : les brins
+   etaient poses a l'altitude des PIEDS DU JOUEUR, faute de grille a
+   interroger — le hub n'est pas cubise. Ils sautaient donc avec lui.
 
-   Deux contraintes ont dicte la solution. Le hub n'est pas un BSP et
-   n'a pas de grille : on ne peut pas interroger le sol cellule par
-   cellule, on prend donc l'altitude des pieds du joueur. Et les brins
-   doivent rester en place quand on marche : leur position vient d'un
-   melange deterministe des coordonnees de leur case, jamais d'un
-   tirage par image — sinon ils grouillent.
+   Ici le sol vient de la geometrie de la map elle-meme : on parcourt
+   les polygones, on retient ceux qui regardent vers le haut et qui
+   portent une texture d'herbe (gazon.tga, Grass2.tga dans mapbonus0),
+   et on seme les brins DANS ces triangles. Ils sont donc a leur place
+   par construction, et le champ est bati une seule fois dans un VBO
+   statique.
+
+   Le reste est du ressort du shader, sur le modele de celui de la lave :
+   vent calcule par sommet, degrade le long du brin, occlusion a la base,
+   translucidite a contre-jour, et epaississement avec la distance pour
+   tuer le scintillement des brins d'un pixel.
    --------------------------------------------------------------------- */
 
-// Bruit deterministe : meme case, meme brin, a jamais.
+// Un brin = 3 segments : deux quads et une pointe triangulaire.
+#define BLK_HERBE_VERTS		15
+#define BLK_HERBE_MAX_BRINS	96000
+
+// Creatures lachees dans le pre du hub, pour l'ambiance.
+#define BLK_HERBE_CREATURES	8
+
+// 10 flottants par sommet, voir blk_herbe_v.
+#define BLK_HERBE_FLOATS	10
+
+typedef struct
+{
+	float	bx, by, bz;	// pied du brin, en unites monde
+	float	t, cote, graine;
+	float	dx, dz, haut, larg;
+
+} blkherbe_v;
+
+static GLuint	blk_herbe_prog = 0;
+static GLuint	blk_herbe_vbo = 0;
+static int	blk_herbe_verts = 0;
+static int	blk_herbe_tente = 0;
+static Face_t	*blk_herbe_liste = NULL;
+
+static GLuint	blk_ciel_prog = 0;
+static GLuint	blk_ciel_vbo = 0;
+static int	blk_ciel_tente = 0;
+
+
+static const char *blk_herbe_vs =
+	"#version 120\n"
+	"attribute vec3 a_base;\n"
+	"attribute vec3 a_forme;\n"		// t, cote, graine
+	"attribute vec4 a_brin;\n"		// dirX, dirZ, hauteur, largeur
+	"uniform mat4 u_mvp;\n"
+	"uniform float u_time;\n"
+	"uniform vec3 u_cam;\n"
+	"uniform float u_portee;\n"
+	"varying float v_t;\n"
+	"varying float v_graine;\n"
+	"varying float v_fondu;\n"
+	"varying vec3 v_normal;\n"
+	"varying vec3 v_vue;\n"
+	"void main()\n"
+	"{\n"
+	"	float t = a_forme.x;\n"
+	"	float cote = a_forme.y;\n"
+	"	float graine = a_forme.z;\n"
+	"	vec2 dir = a_brin.xy;\n"
+	"	float haut = a_brin.z;\n"
+	"	float larg = a_brin.w;\n"
+	"	vec3 base = a_base;\n"
+	"	float dist = distance(base, u_cam);\n"
+	"	// Un brin large de deux pixels scintille des qu'il s'eloigne.\n"
+	"	// On l'epaissit avec la distance, et le fondu vers la teinte du\n"
+	"	// sol remplace l'antialiasing qu'on n'a pas.\n"
+	"	larg *= 1.0 + dist * 0.0060;\n"
+	"	float fondu = 1.0 - smoothstep(u_portee * 0.55, u_portee, dist);\n"
+	"	// Vent : une houle lente traverse le pre, une onde rapide agite\n"
+	"	// chaque brin. Le pied reste plante, la pointe balaye : d'ou t*t.\n"
+	"	float phase = dot(base.xz, vec2(0.011, 0.014)) + graine * 6.2831;\n"
+	"	float rafale = 0.45 + 0.55 * sin(u_time * 0.27\n"
+	"		+ dot(base.xz, vec2(0.0015, 0.0019)));\n"
+	"	float onde = sin(u_time * 1.9 + phase) * 0.62\n"
+	"		+ sin(u_time * 3.7 + phase * 1.7) * 0.22;\n"
+	"	float courbe = 0.30 + 0.55 * fract(graine * 7.31);\n"
+	"	float flechi = (courbe + onde * rafale * 0.85) * t * t;\n"
+	"	vec3 p = base;\n"
+	"	p.y += t * haut;\n"
+	"	p.xz += dir * flechi * haut * 0.55;\n"
+	"	// Largeur effilee vers la pointe, avec un leger renflement au\n"
+	"	// tiers : c'est ce profil qui fait lire un brin, pas un ruban.\n"
+	"	float e = (1.0 - t) * (1.0 + 0.35 * t) * larg;\n"
+	"	vec2 travers = vec2(-dir.y, dir.x);\n"
+	"	p.xz += travers * cote * e;\n"
+	"	// Normale : perpendiculaire a la largeur et a la tangente, puis\n"
+	"	// bombee en travers pour que le brin ne s'aplatisse pas.\n"
+	"	vec3 tang = normalize(vec3(dir.x * flechi * 1.6, 1.0,\n"
+	"				  dir.y * flechi * 1.6));\n"
+	"	vec3 lat = vec3(travers.x, 0.0, travers.y);\n"
+	"	vec3 n = normalize(cross(lat, tang));\n"
+	"	n = normalize(n + lat * cote * 0.55);\n"
+	"	v_t = t;\n"
+	"	v_graine = graine;\n"
+	"	v_fondu = fondu;\n"
+	"	v_normal = n;\n"
+	"	v_vue = u_cam - p;\n"
+	"	// Hors de portee le brin se retracte dans le sol.\n"
+	"	if(fondu <= 0.0)\n"
+	"		p = base;\n"
+	"	gl_Position = u_mvp * vec4(p, 1.0);\n"
+	"}\n";
+
+static const char *blk_herbe_fs =
+	"#version 120\n"
+	"uniform vec3 u_lum;\n"
+	"uniform vec3 u_sol;\n"
+	"varying float v_t;\n"
+	"varying float v_graine;\n"
+	"varying float v_fondu;\n"
+	"varying vec3 v_normal;\n"
+	"varying vec3 v_vue;\n"
+	"void main()\n"
+	"{\n"
+	"	vec3 n = normalize(v_normal);\n"
+	"	vec3 v = normalize(v_vue);\n"
+	"	// Teinte propre au brin : sans variation, un pre entier vire au\n"
+	"	// tapis de billard.\n"
+	"	float g = fract(v_graine * 13.17);\n"
+	"	vec3 racine = vec3(0.050, 0.105, 0.042);\n"
+	"	vec3 pointe = mix(vec3(0.28, 0.50, 0.15),\n"
+	"			  vec3(0.46, 0.54, 0.13), g);\n"
+	"	// Le vert monte vers la pointe, la base reste dans l'ombre du\n"
+	"	// couvert : c'est cette occlusion qui donne l'epaisseur au pre.\n"
+	"	vec3 col = mix(racine, pointe, pow(v_t, 0.75));\n"
+	"	col *= 0.35 + 0.65 * pow(v_t, 0.6);\n"
+	"	// Diffus adouci : une herbe fine ne s'eteint jamais net.\n"
+	"	float diff = clamp(dot(n, u_lum) * 0.5 + 0.5, 0.0, 1.0);\n"
+	"	diff = 0.30 + 0.70 * diff;\n"
+	"	// Translucidite : la lumiere traverse le brin par l'arriere.\n"
+	"	// C'est ce terme qui fait toute la difference a contre-jour.\n"
+	"	float trans = pow(clamp(dot(v, -u_lum), 0.0, 1.0), 3.0);\n"
+	"	vec3 jour = vec3(1.15, 0.72, 0.26) * trans * (0.20 + 0.80 * v_t);\n"
+	"	// Reflet satine sur le flanc.\n"
+	"	vec3 demi = normalize(u_lum + v);\n"
+	"	float spec = pow(clamp(abs(dot(n, demi)), 0.0, 1.0), 26.0);\n"
+	"	vec3 lumiere = vec3(1.20, 0.72, 0.42);\n"
+	"	vec3 ambiant = vec3(0.24, 0.22, 0.28);\n"
+	"	col = col * (ambiant + lumiere * diff)\n"
+	"		+ jour * col * 1.4\n"
+	"		+ lumiere * spec * 0.30 * v_t;\n"
+	"	// Fondu lointain vers la teinte du sol : le pre se ferme au lieu\n"
+	"	// de s'effilocher en points scintillants.\n"
+	"	col = mix(u_sol, col, clamp(v_fondu, 0.0, 1.0));\n"
+	"	gl_FragColor = vec4(col, 1.0);\n"
+	"}\n";
+
+
+static const char *blk_ciel_vs =
+	"#version 120\n"
+	"attribute vec2 a_ndc;\n"
+	"uniform vec3 u_droite;\n"
+	"uniform vec3 u_haut;\n"
+	"uniform vec3 u_avant;\n"
+	"varying vec3 v_dir;\n"
+	"void main()\n"
+	"{\n"
+	"	v_dir = u_avant + a_ndc.x * u_droite + a_ndc.y * u_haut;\n"
+	"	gl_Position = vec4(a_ndc, 0.0, 1.0);\n"
+	"}\n";
+
+static const char *blk_ciel_fs =
+	"#version 120\n"
+	"uniform float u_time;\n"
+	"uniform vec3 u_soleil;\n"
+	"varying vec3 v_dir;\n"
+	"float alea(vec2 p)\n"
+	"{\n"
+	"	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);\n"
+	"}\n"
+	"float bruit(vec2 p)\n"
+	"{\n"
+	"	vec2 i = floor(p);\n"
+	"	vec2 f = fract(p);\n"
+	"	vec2 u = f * f * (3.0 - 2.0 * f);\n"
+	"	return mix(mix(alea(i), alea(i + vec2(1.0, 0.0)), u.x),\n"
+	"		   mix(alea(i + vec2(0.0, 1.0)),\n"
+	"		       alea(i + vec2(1.0, 1.0)), u.x), u.y);\n"
+	"}\n"
+	"float fbm(vec2 p)\n"
+	"{\n"
+	"	float v = 0.0;\n"
+	"	float a = 0.5;\n"
+	"	int i;\n"
+	"	for(i = 0; i < 6; i++)\n"
+	"	{\n"
+	"		v += a * bruit(p);\n"
+	"		p = p * 2.03 + vec2(3.7, 1.3);\n"
+	"		a *= 0.5;\n"
+	"	}\n"
+	"	return v;\n"
+	"}\n"
+	"void main()\n"
+	"{\n"
+	"	vec3 d = normalize(v_dir);\n"
+	"	float h = clamp(d.y, -1.0, 1.0);\n"
+	"	float mh = max(h, 0.0);\n"
+	"	// Degrade : braise a l'horizon, sang caille au zenith.\n"
+	"	vec3 ciel = mix(vec3(1.05, 0.34, 0.07),\n"
+	"			vec3(0.30, 0.055, 0.10), pow(mh, 0.55));\n"
+	"	ciel = mix(ciel, vec3(0.10, 0.02, 0.05), pow(mh, 2.4) * 0.55);\n"
+	"	// Halo du soleil bas, plus une lueur large qui chauffe tout un\n"
+	"	// pan du ciel : c'est elle qui donne sa direction a la lumiere.\n"
+	"	float s = max(dot(d, u_soleil), 0.0);\n"
+	"	ciel += vec3(1.10, 0.42, 0.10) * pow(s, 4.0) * 0.55;\n"
+	"	ciel += vec3(1.60, 0.90, 0.45) * pow(s, 420.0);\n"
+	"	// Deux couches de nuages projetees sur des plans d'altitudes\n"
+	"	// differentes : leur parallaxe donne la profondeur.\n"
+	"	float ah = max(h, 0.035);\n"
+	"	vec2 p1 = d.xz / ah;\n"
+	"	vec2 p2 = d.xz / ah * 0.42;\n"
+	"	float t = u_time;\n"
+	"	// Deformation du domaine : sans elle le fbm reste une moquette\n"
+	"	// reguliere ; avec elle les nuages s'etirent et s'enroulent.\n"
+	"	vec2 w = vec2(fbm(p1 * 0.35 + vec2(t * 0.012, t * 0.007)),\n"
+	"		      fbm(p1 * 0.35 + vec2(5.2, 1.3) - vec2(t * 0.009, 0.0)));\n"
+	"	float bas = fbm(p1 * 0.55 + w * 1.8 + vec2(t * 0.020, t * 0.008));\n"
+	"	float haut = fbm(p2 * 0.90 + vec2(t * 0.035, t * 0.012));\n"
+	"	float couv_bas = smoothstep(0.42, 0.86, bas);\n"
+	"	float couv_haut = smoothstep(0.50, 0.80, haut) * 0.55;\n"
+	"	// Eclairage des nuages : ventre sombre, bord tourne vers le\n"
+	"	// soleil incandescent. L'epaisseur sert de fausse extinction.\n"
+	"	float lum = pow(clamp(bas, 0.0, 1.0), 1.6);\n"
+	"	vec3 nuage = mix(vec3(0.085, 0.020, 0.045),\n"
+	"			 vec3(1.25, 0.52, 0.16), lum);\n"
+	"	nuage += vec3(1.30, 0.60, 0.20) * pow(s, 3.0) * 0.45 * lum;\n"
+	"	vec3 cirrus = mix(vec3(0.35, 0.10, 0.09),\n"
+	"			  vec3(1.35, 0.70, 0.32),\n"
+	"			  pow(clamp(haut, 0.0, 1.0), 1.4));\n"
+	"	// Les nuages s'ecrasent a l'approche de l'horizon : la\n"
+	"	// projection sur plan y devient une bouillie etiree.\n"
+	"	float voile = smoothstep(0.02, 0.30, h);\n"
+	"	ciel = mix(ciel, cirrus, couv_haut * voile);\n"
+	"	ciel = mix(ciel, nuage, couv_bas * voile * 0.92);\n"
+	"	// Brume au ras du sol : elle noie le raccord avec le decor.\n"
+	"	ciel = mix(vec3(0.62, 0.22, 0.08), ciel, smoothstep(-0.06, 0.16, h));\n"
+	"	ciel = mix(ciel, vec3(0.16, 0.05, 0.04), smoothstep(0.0, -0.35, h));\n"
+	"	// Tramage : sans lui un degrade aussi doux se strie en bandes.\n"
+	"	ciel += (alea(gl_FragCoord.xy) - 0.5) * (1.0 / 200.0);\n"
+	"	gl_FragColor = vec4(ciel, 1.0);\n"
+	"}\n";
+
+
+// Bruit deterministe : meme case, meme brin, a jamais. Un tirage par
+// image ferait grouiller le pre.
 static float blk_Hasard(int x, int z, int graine)
 {
 	int	n = x * 73856093 ^ z * 19349663 ^ graine * 83492791;
@@ -4205,119 +4458,931 @@ static float blk_Hasard(int x, int z, int graine)
 	return (float)(n & 0x7fffffff) / 2147483647.0f;
 }
 
-void blk_DrawHerbe()
+
+static hBool blk_NomContient(const char *nom, const char *motif)
 {
-	pEntity	Joueur;
-	float	sol, pas = 14.0f, portee = 420.0f;
-	float	t = gTotalTime_msec * 0.0012f;
-	int	cx, cz, ix, iz;
+	int	i, j;
 
-	// DESACTIVE. L'approche est fausse a la base et Julien l'a vu tout
-	// de suite : les brins sont ancres sur l'altitude des PIEDS DU
-	// JOUEUR, faute de pouvoir interroger le sol du hub qui n'est pas
-	// cubise. Ils sautent donc avec lui. S'y ajoutent une silhouette
-	// pauvre et des artefacts d'affichage.
-	//
-	// La reprise doit partir d'ailleurs : la hauteur du sol doit venir
-	// de la geometrie de la map, pas du joueur, et les brins meritent
-	// un vrai shader — ondulation par sommet, degrade de lumiere le
-	// long du brin, occlusion a la base — sur le modele de celui de la
-	// lave, qui est ce qui a le mieux marche de la session.
-	return;
+	if(!nom || !motif)
+		return false;
 
-	if(gMapIntro == false)		// la map hub uniquement
-		return;
-
-	Joueur = o_FindEntity(PERSO);
-	if(!Joueur)
-		return;
-
-	sol = Joueur->ent_anim.Pos.Y - Joueur->Radius.Y;
-
-	cx = (int)(gCamera.Pos.X / pas);
-	cz = (int)(gCamera.Pos.Z / pas);
-
-	glDisable(GL_TEXTURE_2D);
-	glDisable(GL_CULL_FACE);
-	glDepthMask(GL_FALSE);
-
-	glBegin(GL_QUADS);
-
-	for(iz = cz - (int)(portee / pas); iz <= cz + (int)(portee / pas); iz++)
-	for(ix = cx - (int)(portee / pas); ix <= cx + (int)(portee / pas); ix++)
+	for(i = 0; nom[i]; i++)
 	{
-		float	x, z, dx, dz, d2, h, larg, pen, ombre;
-		int	brin;
-
-		// Trois brins par case, decales chacun a leur facon.
-		for(brin = 0; brin < 5; brin++)
+		for(j = 0; motif[j]; j++)
 		{
-			x = (float)ix * pas + blk_Hasard(ix, iz, brin) * pas;
-			z = (float)iz * pas + blk_Hasard(ix, iz, brin + 17) * pas;
+			char	a = nom[i + j];
+			char	b = motif[j];
 
-			dx = x - gCamera.Pos.X;
-			dz = z - gCamera.Pos.Z;
-			d2 = dx * dx + dz * dz;
+			if(a >= 'A' && a <= 'Z') a = (char)(a - 'A' + 'a');
+			if(b >= 'A' && b <= 'Z') b = (char)(b - 'A' + 'a');
+			if(a != b)
+				break;
+		}
+		if(motif[j] == '\0')
+			return true;
+	}
+	return false;
+}
 
-			if(d2 > portee * portee)
-				continue;
 
-			h = 5.0f + blk_Hasard(ix, iz, brin + 31) * 9.0f;
-			larg = 0.7f + blk_Hasard(ix, iz, brin + 47) * 0.5f;
+// Une face porte-t-elle de l'herbe ? Elle doit regarder vers le haut ET
+// etre habillee d'une texture d'herbe : semer sur toutes les faces
+// horizontales couvrirait aussi les toits et les dalles de pierre.
+static hBool blk_HerbeFaceSol(Face_t *f)
+{
+	const char	*nom;
 
-			// Le vent : une ondulation lente qui traverse le terrain,
-			// pas une agitation aleatoire.
-			pen = (float)sin(t + (x + z) * 0.02f) * 2.2f
-				+ blk_Hasard(ix, iz, brin + 53) * 1.2f;
+	if(!f || f->NumberOfVertices < 3)
+		return false;
 
-			// Base sombre, pointe claire : c'est ce qui donne le
-			// volume sans lumiere calculee.
-			ombre = 0.55f + blk_Hasard(ix, iz, brin + 61) * 0.15f;
+	if(f->Plan.VecteurNormal.Y < 0.75f && f->Plan.VecteurNormal.Y > -0.75f)
+		return false;
 
-			// Un brin n'est pas un rectangle : il s'affine vers la
-			// pointe et se courbe. Trois segments suffisent a le
-			// donner a lire, et la largeur qui tend vers zero fait
-			// toute la difference de silhouette.
+	if(f->TextureID < 0 || TextureList == NULL)
+		return false;
+
+	nom = TextureList[f->TextureID].name;
+
+	return blk_NomContient(nom, "gazon")
+		|| blk_NomContient(nom, "grass")
+		|| blk_NomContient(nom, "herbe");
+}
+
+
+static void blk_HerbeSommet(blkherbe_v *v, const float *pied, float t,
+	float cote, float graine, float dx, float dz, float haut, float larg)
+{
+	v->bx = pied[0];
+	v->by = pied[1];
+	v->bz = pied[2];
+	v->t = t;
+	v->cote = cote;
+	v->graine = graine;
+	v->dx = dx;
+	v->dz = dz;
+	v->haut = haut;
+	v->larg = larg;
+}
+
+
+// Un brin : deux quads empiles puis une pointe. La largeur tend vers
+// zero dans le shader, la pointe n'est donc qu'un triangle.
+static void blk_HerbeBrin(blkherbe_v *tampon, int *n, const float *pied,
+	float dx, float dz, float haut, float larg, float graine)
+{
+	static const float	niveaux[4] = { 0.0f, 0.42f, 0.75f, 1.0f };
+	int			seg;
+
+	for(seg = 0; seg < 3; seg++)
+	{
+		float	a = niveaux[seg];
+		float	b = niveaux[seg + 1];
+
+		if(seg < 2)
+		{
+			blk_HerbeSommet(&tampon[(*n)++], pied, a, -1.0f, graine, dx, dz, haut, larg);
+			blk_HerbeSommet(&tampon[(*n)++], pied, a, +1.0f, graine, dx, dz, haut, larg);
+			blk_HerbeSommet(&tampon[(*n)++], pied, b, +1.0f, graine, dx, dz, haut, larg);
+
+			blk_HerbeSommet(&tampon[(*n)++], pied, a, -1.0f, graine, dx, dz, haut, larg);
+			blk_HerbeSommet(&tampon[(*n)++], pied, b, +1.0f, graine, dx, dz, haut, larg);
+			blk_HerbeSommet(&tampon[(*n)++], pied, b, -1.0f, graine, dx, dz, haut, larg);
+		}
+		else
+		{
+			blk_HerbeSommet(&tampon[(*n)++], pied, a, -1.0f, graine, dx, dz, haut, larg);
+			blk_HerbeSommet(&tampon[(*n)++], pied, a, +1.0f, graine, dx, dz, haut, larg);
+			blk_HerbeSommet(&tampon[(*n)++], pied, b,  0.0f, graine, dx, dz, haut, larg);
+		}
+	}
+}
+
+
+// Parcourt les polygones du sol et seme le champ dans un VBO statique.
+// Deux passes : la premiere mesure l'aire couverte, la seconde repartit
+// le budget de brins dessus — sinon une grande map se retrouve avec un
+// gazon ras et une petite avec une jungle.
+static void blk_HerbeConstruit()
+{
+	blkherbe_v	*tampon;
+	Face_t		*f;
+	double		aire = 0.0;
+	float		densite;
+	int		n = 0, faces = 0, brins = 0;
+	int		iface;
+
+	blk_herbe_verts = 0;
+
+	if(MapDataFormat != MAP_POLYGONS || PolyList == NULL)
+		return;
+
+	for(f = PolyList; f; f = f->Next)
+	{
+		int	v;
+
+		if(blk_HerbeFaceSol(f) == false)
+			continue;
+
+		faces++;
+
+		for(v = 1; v + 1 < f->NumberOfVertices; v++)
+		{
+			float	ax = f->Vertice[v].X - f->Vertice[0].X;
+			float	az = f->Vertice[v].Z - f->Vertice[0].Z;
+			float	bx = f->Vertice[v + 1].X - f->Vertice[0].X;
+			float	bz = f->Vertice[v + 1].Z - f->Vertice[0].Z;
+
+			aire += fabs((double)(ax * bz - az * bx)) * 0.5;
+		}
+	}
+
+	if(faces == 0 || aire < 1.0)
+	{
+		m_ConsPrint((char *)"herbe: aucune face de sol herbue");
+		return;
+	}
+
+	// Budget fixe reparti sur l'aire reelle. La cvar permet de juger a
+	// l'oeil sans recompiler.
+	brins = (int)(aire * (double)grassdensity.value / 1000.0);
+
+	if(brins > BLK_HERBE_MAX_BRINS)
+		brins = BLK_HERBE_MAX_BRINS;
+	if(brins < 1)
+		return;
+
+	densite = (float)(brins / aire);
+
+	tampon = (blkherbe_v *)malloc(sizeof(blkherbe_v) * brins * BLK_HERBE_VERTS);
+	if(!tampon)
+		return;
+
+	iface = 0;
+
+	for(f = PolyList; f; f = f->Next)
+	{
+		int	v;
+
+		if(blk_HerbeFaceSol(f) == false)
+			continue;
+
+		iface++;
+
+		for(v = 1; v + 1 < f->NumberOfVertices; v++)
+		{
+			Point_t	*A = &f->Vertice[0];
+			Point_t	*B = &f->Vertice[v];
+			Point_t	*C = &f->Vertice[v + 1];
+			float	ax = B->X - A->X, ay = B->Y - A->Y, az = B->Z - A->Z;
+			float	bx = C->X - A->X, by = C->Y - A->Y, bz = C->Z - A->Z;
+			float	aire_tri = (float)(fabs((double)(ax * bz - az * bx)) * 0.5);
+			float	exact = aire_tri * densite;
+			int	nb, k;
+
+			// Arrondi stochastique : sans lui, tous les petits
+			// triangles tombent a zero brin et le pre se troue.
+			nb = (int)exact;
+			if(blk_Hasard(iface, v, 991) < exact - (float)nb)
+				nb++;
+
+			for(k = 0; k < nb; k++)
 			{
-				int	seg;
-				float	nseg = 3.0f;
+				float	pied[3];
+				float	u = blk_Hasard(iface * 977 + v, k, 1);
+				float	w = blk_Hasard(iface * 977 + v, k, 2);
+				float	ang, dx, dz, haut, larg, graine;
 
-				for(seg = 0; seg < 3; seg++)
+				if(u + w > 1.0f)
 				{
-					float	a = (float)seg / nseg;
-					float	b = (float)(seg + 1) / nseg;
-
-					// Largeur effilee, courbure qui s'accentue vers le
-					// haut : le bas reste droit, la pointe retombe.
-					float	wa = larg * (1.0f - a * 0.92f);
-					float	wb = larg * (1.0f - b * 0.92f);
-					float	ca = pen * a * a;
-					float	cb = pen * b * b;
-					float	va = ombre * (0.55f + 0.45f * a);
-					float	vb = ombre * (0.55f + 0.45f * b);
-
-					glColor4f(0.30f * va + 0.16f * a,
-						0.44f * va + 0.24f * a,
-						0.20f * va + 0.10f * a, 1.0f);
-					glVertex3f(x - wa + ca, sol + h * a, z + ca * 0.5f);
-					glVertex3f(x + wa + ca, sol + h * a, z + ca * 0.5f);
-
-					glColor4f(0.30f * vb + 0.16f * b,
-						0.44f * vb + 0.24f * b,
-						0.20f * vb + 0.10f * b, 1.0f);
-					glVertex3f(x + wb + cb, sol + h * b, z + cb * 0.5f);
-					glVertex3f(x - wb + cb, sol + h * b, z + cb * 0.5f);
+					u = 1.0f - u;
+					w = 1.0f - w;
 				}
+
+				pied[0] = A->X + ax * u + bx * w;
+				pied[1] = A->Y + ay * u + by * w;
+				pied[2] = A->Z + az * u + bz * w;
+
+				graine = blk_Hasard(iface * 977 + v, k, 3);
+				ang = graine * 6.2831853f;
+				dx = (float)cos(ang);
+				dz = (float)sin(ang);
+
+				// Plus courts et plus larges que mon premier
+				// reglage : en hauteur et en finesse, des brins
+				// espaces se lisent comme des piques plantees,
+				// pas comme un pre.
+				haut = 6.5f + blk_Hasard(iface * 977 + v, k, 4) * 8.5f;
+				larg = 0.75f + blk_Hasard(iface * 977 + v, k, 5) * 0.65f;
+
+				if(n + BLK_HERBE_VERTS > brins * BLK_HERBE_VERTS)
+					break;
+
+				blk_HerbeBrin(tampon, &n, pied, dx, dz, haut, larg, graine);
 			}
 		}
 	}
 
-	glEnd();
+	if(n > 0)
+	{
+		if(blk_herbe_vbo == 0)
+			GFX_GenBuffers(1, &blk_herbe_vbo);
 
-	glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+		GFX_BindBuffer(GL_ARRAY_BUFFER, blk_herbe_vbo);
+		GFX_BufferData(GL_ARRAY_BUFFER, n * sizeof(blkherbe_v),
+			tampon, GL_STATIC_DRAW);
+		GFX_BindBuffer(GL_ARRAY_BUFFER, 0);
+
+		blk_herbe_verts = n;
+	}
+
+	free(tampon);
+
+	m_ConsPrint((char *)"herbe: %d faces, aire %d, %d brins, %d sommets",
+		faces, (int)aire, n / BLK_HERBE_VERTS, n);
+}
+
+
+void blk_DrawHerbe()
+{
+	GLint	a_base, a_forme, a_brin;
+	GLint	u_mvp, u_time, u_cam, u_portee, u_lum, u_sol;
+	float	mvp[16];
+	float	portee = 2600.0f;
+
+	if(grassshader.value == 0.0f)
+		return;
+
+	// La map centrale uniquement. On teste le format de la map et non
+	// gMapIntro : ce drapeau est remis a faux par game_Init quand on
+	// revient au menu, alors que la map, elle, est toujours la — le
+	// ciel virait au noir et l'herbe disparaissait.
+	if(MapDataFormat != MAP_POLYGONS)
+		return;
+
+	if(gfx_Init() == false || gfx_caps.has_vbo == false)
+		return;
+
+	// Chargement de map : la liste de polygones est liberee puis
+	// reconstruite. Se fier au NOM de la map ne suffit pas — revenir sur
+	// la meme map le laisse inchange alors que toute la geometrie a ete
+	// remplacee. On se cale donc sur la liste elle-meme.
+	if(PolyList != blk_herbe_liste)
+	{
+		blk_herbe_liste = PolyList;
+		blk_herbe_verts = 0;
+		blk_herbe_tente = 0;
+	}
+
+	if(blk_herbe_tente == 0)
+	{
+		blk_herbe_tente = 1;
+
+		if(blk_herbe_prog == 0)
+			blk_herbe_prog = gfx_BuildProgram(blk_herbe_vs, blk_herbe_fs);
+
+		if(blk_herbe_prog)
+			blk_HerbeConstruit();
+		else
+			m_ConsPrint((char *)"herbe: shader indisponible");
+	}
+
+	if(blk_herbe_prog == 0 || blk_herbe_verts == 0)
+		return;
+
+	gfx_GetMVP(mvp);
+	gfx_BeginModern();
+
+	GFX_UseProgram(blk_herbe_prog);
+
+	u_mvp = GFX_GetUniformLocation(blk_herbe_prog, "u_mvp");
+	if(u_mvp >= 0)
+		GFX_UniformMatrix4fv(u_mvp, 1, GL_FALSE, mvp);
+
+	u_time = GFX_GetUniformLocation(blk_herbe_prog, "u_time");
+	if(u_time >= 0)
+		GFX_Uniform1f(u_time, (float)disp_GetClock() * 0.001f);
+
+	u_portee = GFX_GetUniformLocation(blk_herbe_prog, "u_portee");
+	if(u_portee >= 0)
+		GFX_Uniform1f(u_portee, portee);
+
+	u_cam = GFX_GetUniformLocation(blk_herbe_prog, "u_cam");
+	if(u_cam >= 0)
+	{
+		float	c[3];
+
+		c[0] = gCamera.Pos.X;
+		c[1] = gCamera.Pos.Y;
+		c[2] = gCamera.Pos.Z;
+		GFX_Uniform3fv(u_cam, 1, c);
+	}
+
+	u_lum = GFX_GetUniformLocation(blk_herbe_prog, "u_lum");
+	if(u_lum >= 0)
+	{
+		// Meme direction que le soleil du ciel : les deux shaders
+		// doivent raconter la meme lumiere, sinon l'herbe flotte.
+		float	l[3] = { -0.55f, 0.26f, -0.79f };
+
+		GFX_Uniform3fv(u_lum, 1, l);
+	}
+
+	u_sol = GFX_GetUniformLocation(blk_herbe_prog, "u_sol");
+	if(u_sol >= 0)
+	{
+		float	s[3] = { 0.20f, 0.27f, 0.13f };
+
+		GFX_Uniform3fv(u_sol, 1, s);
+	}
+
+	GFX_BindBuffer(GL_ARRAY_BUFFER, blk_herbe_vbo);
+
+	a_base = GFX_GetAttribLocation(blk_herbe_prog, "a_base");
+	a_forme = GFX_GetAttribLocation(blk_herbe_prog, "a_forme");
+	a_brin = GFX_GetAttribLocation(blk_herbe_prog, "a_brin");
+
+	if(a_base >= 0)
+	{
+		GFX_EnableVertexAttribArray(a_base);
+		GFX_VertexAttribPointer(a_base, 3, GL_FLOAT, GL_FALSE,
+			sizeof(blkherbe_v), (void *)0);
+	}
+	if(a_forme >= 0)
+	{
+		GFX_EnableVertexAttribArray(a_forme);
+		GFX_VertexAttribPointer(a_forme, 3, GL_FLOAT, GL_FALSE,
+			sizeof(blkherbe_v), (void *)(3 * sizeof(float)));
+	}
+	if(a_brin >= 0)
+	{
+		GFX_EnableVertexAttribArray(a_brin);
+		GFX_VertexAttribPointer(a_brin, 4, GL_FLOAT, GL_FALSE,
+			sizeof(blkherbe_v), (void *)(6 * sizeof(float)));
+	}
+
+	glEnable(GL_DEPTH_TEST);
 	glDepthMask(GL_TRUE);
-	glEnable(GL_CULL_FACE);
-	glEnable(GL_TEXTURE_2D);
+	glDisable(GL_BLEND);
+	glDisable(GL_CULL_FACE);		// un brin se voit des deux cotes
+
+	glDrawArrays(GL_TRIANGLES, 0, blk_herbe_verts);
+
+	if(a_base >= 0)		GFX_DisableVertexAttribArray(a_base);
+	if(a_forme >= 0)	GFX_DisableVertexAttribArray(a_forme);
+	if(a_brin >= 0)		GFX_DisableVertexAttribArray(a_brin);
+
+	gfx_EndModern();
+}
+
+
+// Le ciel procedural remplace-t-il le dome d'origine ? objet.cpp s'en
+// sert pour ne pas dessiner les deux l'un sur l'autre.
+hBool blk_CielActif()
+{
+	if(skyshader.value == 0.0f)
+		return false;
+
+	if(MapDataFormat != MAP_POLYGONS)
+		return false;
+
+	if(gfx_caps.ready == false || gfx_caps.has_vbo == false)
+		return false;
+
+	return blk_ciel_prog != 0;
+}
+
+
+// Ciel procedural, dessine en tout premier sur un quad plein ecran.
+//
+// Pas de dome en geometrie : on reconstruit la direction du rayon a
+// partir des matrices que le moteur vient de poser. Le ciel partage donc
+// exactement la camera du jeu, sans dupliquer sa trigonometrie.
+void blk_DrawCiel()
+{
+	static const float	quad[8] =
+	{
+		-1.0f, -1.0f,	 1.0f, -1.0f,
+		 1.0f,  1.0f,	-1.0f,  1.0f
+	};
+
+	float	mv[16], pr[16];
+	float	droite[3], haut[3], avant[3];
+	float	soleil[3] = { -0.55f, 0.26f, -0.79f };
+	GLint	a_ndc, u_droite, u_haut, u_avant, u_time, u_soleil;
+
+	if(skyshader.value == 0.0f)
+		return;
+
+	if(MapDataFormat != MAP_POLYGONS)
+		return;
+
+	if(gfx_Init() == false || gfx_caps.has_vbo == false)
+		return;
+
+	if(blk_ciel_tente == 0)
+	{
+		blk_ciel_tente = 1;
+		blk_ciel_prog = gfx_BuildProgram(blk_ciel_vs, blk_ciel_fs);
+
+		if(blk_ciel_prog == 0)
+			m_ConsPrint((char *)"ciel: shader indisponible");
+		else
+			m_ConsPrint((char *)"ciel: dome procedural actif");
+	}
+
+	if(blk_ciel_prog == 0)
+		return;
+
+	glGetFloatv(GL_MODELVIEW_MATRIX, mv);
+	glGetFloatv(GL_PROJECTION_MATRIX, pr);
+
+	if(pr[0] == 0.0f || pr[5] == 0.0f)
+		return;
+
+	// La partie rotation de la modelview envoie le monde vers l'oeil.
+	// Sa transposee ramene donc les axes de l'oeil dans le monde : ses
+	// lignes sont exactement les vecteurs droite / haut / avant.
+	droite[0] = mv[0] / pr[0];
+	droite[1] = mv[4] / pr[0];
+	droite[2] = mv[8] / pr[0];
+
+	haut[0] = mv[1] / pr[5];
+	haut[1] = mv[5] / pr[5];
+	haut[2] = mv[9] / pr[5];
+
+	avant[0] = -mv[2];
+	avant[1] = -mv[6];
+	avant[2] = -mv[10];
+
+	gfx_BeginModern();
+
+	if(blk_ciel_vbo == 0)
+	{
+		GFX_GenBuffers(1, &blk_ciel_vbo);
+		GFX_BindBuffer(GL_ARRAY_BUFFER, blk_ciel_vbo);
+		GFX_BufferData(GL_ARRAY_BUFFER, sizeof(quad), quad, GL_STATIC_DRAW);
+	}
+	else
+		GFX_BindBuffer(GL_ARRAY_BUFFER, blk_ciel_vbo);
+
+	GFX_UseProgram(blk_ciel_prog);
+
+	u_droite = GFX_GetUniformLocation(blk_ciel_prog, "u_droite");
+	if(u_droite >= 0) GFX_Uniform3fv(u_droite, 1, droite);
+
+	u_haut = GFX_GetUniformLocation(blk_ciel_prog, "u_haut");
+	if(u_haut >= 0) GFX_Uniform3fv(u_haut, 1, haut);
+
+	u_avant = GFX_GetUniformLocation(blk_ciel_prog, "u_avant");
+	if(u_avant >= 0) GFX_Uniform3fv(u_avant, 1, avant);
+
+	u_time = GFX_GetUniformLocation(blk_ciel_prog, "u_time");
+	if(u_time >= 0) GFX_Uniform1f(u_time, (float)disp_GetClock() * 0.001f);
+
+	u_soleil = GFX_GetUniformLocation(blk_ciel_prog, "u_soleil");
+	if(u_soleil >= 0) GFX_Uniform3fv(u_soleil, 1, soleil);
+
+	a_ndc = GFX_GetAttribLocation(blk_ciel_prog, "a_ndc");
+	if(a_ndc >= 0)
+	{
+		GFX_EnableVertexAttribArray(a_ndc);
+		GFX_VertexAttribPointer(a_ndc, 2, GL_FLOAT, GL_FALSE,
+			2 * sizeof(float), (void *)0);
+	}
+
+	// Le ciel est le fond : ni test ni ecriture de profondeur, tout le
+	// reste de la scene se dessine par dessus.
+	glDisable(GL_DEPTH_TEST);
+	glDepthMask(GL_FALSE);
+	glDisable(GL_BLEND);
+	glDisable(GL_CULL_FACE);
+
+	glDrawArrays(GL_QUADS, 0, 4);
+
+	glDepthMask(GL_TRUE);
+	glEnable(GL_DEPTH_TEST);
+
+	if(a_ndc >= 0)
+		GFX_DisableVertexAttribArray(a_ndc);
+
+	gfx_EndModern();
+}
+
+
+/* ---------------------------------------------------------------------
+   La porte possedee de la map centrale.
+
+   Le hub n'est pas un BSP : il n'a ni brosse scriptee ni porte animee,
+   sa porte n'est qu'un paquet de polygones fixes. On la fait donc bouger
+   la ou elle vit, en deplacant ses sommets — comme le shader de ciel
+   fait deriver ses coordonnees de texture.
+
+   Les positions d'origine sont gardees a part et la porte est recalculee
+   a partir d'elles a chaque image : rien ne derive, et couper l'effet la
+   remet exactement en place. Le plan de chaque face est recalcule aussi,
+   sinon la collision resterait sur l'ancienne position.
+   --------------------------------------------------------------------- */
+
+#define BLK_PORTE_MAX_FACES	96
+#define BLK_PORTE_MAX_GROUPES	6
+
+typedef struct
+{
+	Face_t	*face;
+	Point_t	origine[8];
+	int	groupe;
+
+} blkporte_t;
+
+static blkporte_t	blk_porte[BLK_PORTE_MAX_FACES];
+static int		blk_porte_count = 0;
+static int		blk_porte_groupes = 0;
+static vect_t		blk_porte_gond[BLK_PORTE_MAX_GROUPES];
+static int		blk_porte_scan = 0;
+static Face_t		*blk_porte_liste = NULL;
+
+
+// Chaos deterministe : une respiration lente, et de temps a autre un
+// coup sec qui s'amortit. C'est l'irregularite du second qui fait la
+// maison hantee — une oscillation reguliere ne ferait qu'un pendule.
+static void blk_PorteAgitation(float t, int graine, float *angle, float *dy)
+{
+	float	fen = t * 0.31f + (float)graine * 3.7f;
+	int	k = (int)fen;
+	float	u = fen - (float)k;
+	float	r = blk_Hasard(k, graine, 7717);
+	float	force = (r > 0.62f) ? (r - 0.62f) / 0.38f : 0.0f;
+	float	choc = force * (float)exp(-(double)u * 7.0) * (float)sin(u * 34.0f);
+	float	g = (float)graine * 1.9f;
+
+	*angle = 5.0f * ((float)sin(t * 0.83f + g) * 0.6f
+			+ (float)sin(t * 1.47f + g * 2.0f) * 0.4f)
+		+ choc * 26.0f;
+
+	*dy = 2.2f * (float)sin(t * 0.61f + g)
+		+ 1.4f * (float)sin(t * 1.09f + g * 3.0f)
+		+ choc * 7.0f;
+}
+
+
+static hBool blk_PorteFace(Face_t *f)
+{
+	const char	*nom;
+
+	if(!f || f->NumberOfVertices < 3)
+		return false;
+
+	if(f->TextureID < 0 || TextureList == NULL)
+		return false;
+
+	nom = TextureList[f->TextureID].name;
+
+	return blk_NomContient(nom, "porte");
+}
+
+
+// Regroupe les faces par proximite : une map peut porter plusieurs
+// portes, et les faire battre du meme gond n'aurait aucun sens.
+static void blk_PorteScan()
+{
+	Face_t	*f;
+	int	i, v, g;
+	float	cx[BLK_PORTE_MAX_GROUPES], cz[BLK_PORTE_MAX_GROUPES];
+	int	nb[BLK_PORTE_MAX_GROUPES];
+
+	blk_porte_count = 0;
+	blk_porte_groupes = 0;
+
+	if(MapDataFormat != MAP_POLYGONS || PolyList == NULL)
+		return;
+
+	for(f = PolyList; f; f = f->Next)
+	{
+		float	fx = 0.0f, fz = 0.0f;
+
+		if(blk_PorteFace(f) == false)
+			continue;
+
+		if(blk_porte_count >= BLK_PORTE_MAX_FACES)
+			break;
+
+		for(v = 0; v < f->NumberOfVertices; v++)
+		{
+			fx += f->Vertice[v].X;
+			fz += f->Vertice[v].Z;
+		}
+		fx /= (float)f->NumberOfVertices;
+		fz /= (float)f->NumberOfVertices;
+
+		for(g = 0; g < blk_porte_groupes; g++)
+		{
+			float	dx = fx - cx[g] / (float)nb[g];
+			float	dz = fz - cz[g] / (float)nb[g];
+
+			if(dx * dx + dz * dz < 200.0f * 200.0f)
+				break;
+		}
+
+		if(g == blk_porte_groupes)
+		{
+			if(blk_porte_groupes >= BLK_PORTE_MAX_GROUPES)
+				continue;
+
+			blk_porte_groupes++;
+			cx[g] = 0.0f;
+			cz[g] = 0.0f;
+			nb[g] = 0;
+		}
+
+		cx[g] += fx;
+		cz[g] += fz;
+		nb[g]++;
+
+		blk_porte[blk_porte_count].face = f;
+		blk_porte[blk_porte_count].groupe = g;
+
+		for(v = 0; v < f->NumberOfVertices; v++)
+			blk_porte[blk_porte_count].origine[v] = f->Vertice[v];
+
+		blk_porte_count++;
+	}
+
+	// Le gond : le bord vertical d'un cote de la porte. On prend le
+	// grand cote horizontal comme largeur, et l'extremite basse de cet
+	// axe comme axe de rotation.
+	for(g = 0; g < blk_porte_groupes; g++)
+	{
+		float	x0 = 1e30f, x1 = -1e30f, z0 = 1e30f, z1 = -1e30f;
+
+		for(i = 0; i < blk_porte_count; i++)
+		{
+			if(blk_porte[i].groupe != g)
+				continue;
+
+			for(v = 0; v < blk_porte[i].face->NumberOfVertices; v++)
+			{
+				float	x = blk_porte[i].origine[v].X;
+				float	z = blk_porte[i].origine[v].Z;
+
+				if(x < x0) x0 = x;
+				if(x > x1) x1 = x;
+				if(z < z0) z0 = z;
+				if(z > z1) z1 = z;
+			}
+		}
+
+		if(x1 - x0 >= z1 - z0)
+		{
+			blk_porte_gond[g].X = x0;
+			blk_porte_gond[g].Z = (z0 + z1) * 0.5f;
+		}
+		else
+		{
+			blk_porte_gond[g].X = (x0 + x1) * 0.5f;
+			blk_porte_gond[g].Z = z0;
+		}
+		blk_porte_gond[g].Y = 0.0f;
+	}
+
+	if(blk_porte_count)
+		m_ConsPrint((char *)"porte: %d faces, %d porte(s) possedee(s)",
+			blk_porte_count, blk_porte_groupes);
+}
+
+
+void blk_PorteHantee()
+{
+	float	t;
+	int	i, v, g;
+	float	angle[BLK_PORTE_MAX_GROUPES], dy[BLK_PORTE_MAX_GROUPES];
+	float	co[BLK_PORTE_MAX_GROUPES], si[BLK_PORTE_MAX_GROUPES];
+
+	// On garde des POINTEURS de faces. La liste est liberee a chaque
+	// chargement de map : revenir sur le hub laissait le nom de map
+	// inchange, donc aucun nouveau balayage, et la porte se dessinait
+	// avec des sommets lus dans de la memoire rendue — d'ou la texture
+	// qui partait en vrille des qu'on lancait une map.
+	if(PolyList != blk_porte_liste)
+	{
+		blk_porte_liste = PolyList;
+		blk_porte_count = 0;
+		blk_porte_scan = 0;
+	}
+
+	if(MapDataFormat != MAP_POLYGONS || PolyList == NULL)
+		return;
+
+	if(blk_porte_scan == 0)
+	{
+		blk_porte_scan = 1;
+		blk_PorteScan();
+	}
+
+	if(blk_porte_count == 0)
+		return;
+
+	// Effet coupe : on repose la porte a sa place exacte, une fois.
+	if(doorhaunt.value == 0.0f)
+	{
+		static int	remise = 0;
+
+		if(remise)
+			return;
+
+		remise = 1;
+
+		for(i = 0; i < blk_porte_count; i++)
+		for(v = 0; v < blk_porte[i].face->NumberOfVertices; v++)
+			blk_porte[i].face->Vertice[v] = blk_porte[i].origine[v];
+
+		return;
+	}
+
+	t = (float)disp_GetClock() * 0.001f;
+
+	for(g = 0; g < blk_porte_groupes; g++)
+	{
+		float	rad;
+
+		blk_PorteAgitation(t, g, &angle[g], &dy[g]);
+
+		rad = angle[g] * 0.0174532925f;
+		co[g] = (float)cos(rad);
+		si[g] = (float)sin(rad);
+	}
+
+	for(i = 0; i < blk_porte_count; i++)
+	{
+		Face_t	*f = blk_porte[i].face;
+
+		g = blk_porte[i].groupe;
+
+		for(v = 0; v < f->NumberOfVertices; v++)
+		{
+			float	dx = blk_porte[i].origine[v].X - blk_porte_gond[g].X;
+			float	dz = blk_porte[i].origine[v].Z - blk_porte_gond[g].Z;
+
+			f->Vertice[v] = blk_porte[i].origine[v];
+			f->Vertice[v].X = blk_porte_gond[g].X + dx * co[g] - dz * si[g];
+			f->Vertice[v].Z = blk_porte_gond[g].Z + dx * si[g] + dz * co[g];
+			f->Vertice[v].Y = blk_porte[i].origine[v].Y + dy[g];
+		}
+
+		// Le plan sert a la collision : sans ca on se cognerait a la
+		// porte restee ou elle etait.
+		f->Plan.VecteurNormal = GetFaceNormal(f->Vertice[0],
+			f->Vertice[1], f->Vertice[2]);
+		f->Plan.PointOnPlane.X = f->Vertice[0].X;
+		f->Plan.PointOnPlane.Y = f->Vertice[0].Y;
+		f->Plan.PointOnPlane.Z = f->Vertice[0].Z;
+	}
+}
+
+
+/* ---------------------------------------------------------------------
+   Quelques creatures lachees dans l'herbe du hub.
+
+   Elles sont posees sur les memes triangles de sol que les brins : leur
+   altitude vient donc de la geometrie, comme celle de l'herbe, et non
+   d'une valeur devinee.
+   --------------------------------------------------------------------- */
+
+// Qui rode dans le pre. Melange volontaire : deux especes qui marchent,
+// une momie et un rat, pour que le hub ne se lise pas comme une seule
+// bestiole dupliquee.
+static const int	blk_bestiaire[BLK_HERBE_CREATURES] =
+{
+	DEPLA, MORBAK, ZEMUMMY, DEPLA,
+	SUBZERAT, MORBAK, DEPLA, MORBAK
+};
+
+
+static void blk_PoseCreature(int type, vect_t pos)
+{
+	ANIMENTITY	anim;
+	int		i;
+
+	// Meme appareillage que les creatures lues dans le fichier de map.
+	// Sans entree dans la table de respawn leur identifiant vaudrait
+	// zero, et o_FindRespawn renverrait la premiere case venue.
+	for(i = 0; i < MAX_RESPAWN_OBJ; i++)
+		if(RespawnTab[i].used == false)
+			break;
+
+	if(i >= MAX_RESPAWN_OBJ)
+		return;
+
+	o_ClearAnimFields(&anim);
+	anim.Pos = pos;
+
+	RespawnTab[i].list_id = pos.X + 8.0f * pos.Y + 70.0f * pos.Z;
+	RespawnTab[i].entity_id = type;
+	RespawnTab[i].used = true;
+	RespawnTab[i].pickedup = false;
+	RespawnTab[i].entity_pos = pos;
+	RespawnTab[i].Timer = 0;
+	RespawnTab[i].RotY = 0;
+
+	anim.id_list = RespawnTab[i].list_id;
+
+	o_AddEntityToList(type, -1, anim, false);
+}
+
+
+void blk_PeuplerHub()
+{
+	vect_t	pose[BLK_HERBE_CREATURES];
+	Face_t	*f;
+	int	poses = 0;
+	int	essai, iface;
+
+	// Appelee une fois par chargement, juste apres que la liste des
+	// entites a ete videe : pas de garde a poser, sinon revenir sur le
+	// hub le laisserait desert.
+	if(MapDataFormat != MAP_POLYGONS || PolyList == NULL)
+		return;
+
+	// 200 tirages suffisent largement a placer une poignee de creatures
+	// en les gardant a distance les unes des autres.
+	for(essai = 0; essai < 400 && poses < BLK_HERBE_CREATURES; essai++)
+	{
+		int	cible = (int)(blk_Hasard(essai, 13, 101) * 40.0f);
+		int	vu = 0;
+
+		iface = 0;
+
+		for(f = PolyList; f; f = f->Next)
+		{
+			Point_t	*A, *B, *C;
+			float	u, w;
+			vect_t	p;
+			int	deja, ok;
+
+			if(blk_HerbeFaceSol(f) == false)
+				continue;
+
+			iface++;
+
+			if(vu++ < cible % 6)
+				continue;
+
+			A = &f->Vertice[0];
+			B = &f->Vertice[1];
+			C = &f->Vertice[2];
+
+			u = blk_Hasard(essai, iface, 211);
+			w = blk_Hasard(essai, iface, 307);
+
+			if(u + w > 1.0f)
+			{
+				u = 1.0f - u;
+				w = 1.0f - w;
+			}
+
+			p.X = A->X + (B->X - A->X) * u + (C->X - A->X) * w;
+			p.Y = A->Y + (B->Y - A->Y) * u + (C->Y - A->Y) * w;
+			p.Z = A->Z + (B->Z - A->Z) * u + (C->Z - A->Z) * w;
+
+			// Un peu au dessus du sol : elles retombent dessus a la
+			// premiere image, plutot que de naitre encastrees.
+			p.Y += 25.0f;
+
+			ok = 1;
+
+			for(deja = 0; deja < poses; deja++)
+			{
+				float	dx = p.X - pose[deja].X;
+				float	dz = p.Z - pose[deja].Z;
+
+				if(dx * dx + dz * dz < 350.0f * 350.0f)
+				{
+					ok = 0;
+					break;
+				}
+			}
+
+			// Et pas sur le pas de la porte du joueur.
+			{
+				float	dx = p.X - gStart.X;
+				float	dz = p.Z - gStart.Z;
+
+				if(dx * dx + dz * dz < 420.0f * 420.0f)
+					ok = 0;
+			}
+
+			if(ok)
+			{
+				pose[poses] = p;
+				blk_PoseCreature(blk_bestiaire[poses], p);
+				poses++;
+			}
+
+			break;
+		}
+	}
+
+	if(poses)
+		m_ConsPrint((char *)"herbe: %d creatures lachees dans le pre", poses);
 }
 
 hBool blk_IsReady()
@@ -6653,10 +7718,15 @@ void dev_RegisterVars()
 	Cvar_RegisterVariable(&editmode);
 	Cvar_RegisterVariable(&blockrelief);
 	Cvar_RegisterVariable(&blocktoon);
+	Cvar_RegisterVariable(&skyshader);
+	Cvar_RegisterVariable(&grassshader);
+	Cvar_RegisterVariable(&grassdensity);
+	Cvar_RegisterVariable(&doorhaunt);
 	Cvar_RegisterVariable(&blockonly);
 	Cvar_RegisterVariable(&mousegrab);
 	Cvar_RegisterVariable(&mouselook);
 	Cvar_RegisterVariable(&startmap);
+	Cvar_RegisterVariable(&bootmap);
 	Cvar_RegisterVariable(&gfx_smoke);
 
 	Cmd_AddCommand((char *)GFXINFO, gfx_Info);

@@ -219,17 +219,52 @@ void disp_GetFrameTime()
 	}
 }
 
+// Compteur d'images discret, pour l'ecran de presentation.
+//
+// g_DispString ne peut pas etre attenue : fontDrawString lit gAlphaFont
+// puis ecrase aussitot la couleur avec la valeur du fondu. On passe donc
+// directement par disp_StringFont, seul endroit ou la teinte survit.
+static void disp_FPSDiscret()
+{
+	Color_t	col;
+	char	txt[32];
+	int	taille = gFontSize;
+
+	sprintf(txt, "%d FPS", (int)gFPSshowed);
+
+	col.R = col.G = col.B = 0.40f * (1.0f - gFadingTime);
+	col.A = 1.0f;
+
+	gFontSize = 9;
+	disp_StringFont(col, 6, 466, 0, 0, txt);
+	gFontSize = taille;
+}
+
+
 void disp_World()
 {
 	float	s_WorldColorR;
 	float	s_WorldColorG;
 	float	s_WorldColorB;
 
+	// Joue-t-on vraiment, ou la scene n'est-elle qu'un decor derriere un
+	// menu ? Tout ce qui releve du jeu — barre d'etat, bandeau
+	// d'edition, compteurs — se tait dans le second cas.
+	hBool	en_jeu = (ProgramState == PS_GAME
+			|| ProgramState == PS_DIE
+			|| ProgramState == PS_WIN
+			|| ProgramState == PS_ENDSCORE
+			|| ProgramState == PS_PAUSEDGAME);
+
+	// Quand le menu est pose sur la map centrale, le monde est rendu
+	// derriere lui — dans TOUS ses ecrans, pas seulement le premier :
+	// un sous-menu sur fond noir casserait net l'effet.
 	if(ProgramState == PS_GAME ||
 		ProgramState == PS_DIE ||
 		ProgramState == PS_WIN ||
 		ProgramState == PS_ENDSCORE ||
-		ProgramState == PS_PAUSEDGAME)
+		ProgramState == PS_PAUSEDGAME ||
+		game_MenuSurMap())
 	{
 		s_WorldColorR = WorldColorR;
 		s_WorldColorG = WorldColorG;
@@ -244,6 +279,13 @@ void disp_World()
 		}
 
 
+		// Le ciel procedural passe en premier : il tient lieu de fond,
+		// sans profondeur, et toute la scene se dessine par dessus.
+		blk_DrawCiel();
+
+		// La porte de la map centrale bat sur son gond : elle vit dans
+		// les polygones de la map, pas dans une brosse scriptee.
+		blk_PorteHantee();
 		fx_DrawParticule(gCamera.Pos);
 		if(MapDataFormat == MAP_BSP)
 		{
@@ -262,7 +304,11 @@ void disp_World()
 			bsp_DrawMap(&gCamera);
 
 		blk_Draw();		// couche de blocs, a la place du decor BSP
-		blk_DispHUD();
+		// Le champ d'herbe de la map centrale, seme sur ses propres
+		// polygones de sol.
+		blk_DrawHerbe();
+		if(en_jeu)
+			blk_DispHUD();
 		// Portes, plateformes et decor mobile : meme eclairage que les
 		// murs, sinon ils gardent un rendu plat qui jure avec eux.
 		{
@@ -276,10 +322,12 @@ void disp_World()
 		o_RenderEntitiesList();
 		o_RendCautchFlask();
 		o_RendCautchletters();
-		DrawGameStatutBar();
+
+		if(en_jeu)
+			DrawGameStatutBar();
 
 		// HACK
-		if(developer.value)
+		if(developer.value && en_jeu)
 		{
 		//	g_DispString(14,"gNumberOfMonsters: %d",gNumberOfMonsters);
 			g_DispString(14,"gFrameTime_msec: %f",gFrameTime_msec);
@@ -288,7 +336,14 @@ void disp_World()
 		}
 			
 		if(draw_fps.value)
-			g_DispString(14,"%d FPS",(int)gFPSshowed);
+		{
+			// Derriere le menu, le compteur reste, mais discret :
+			// petit corps, cale dans le coin.
+			if(en_jeu)
+				g_DispString(14,"%d FPS",(int)gFPSshowed);
+			else
+				disp_FPSDiscret();
+		}
                         
 		// hack
 		//g_DispString(14,"%d MEM",(int)gMemoryUsage);

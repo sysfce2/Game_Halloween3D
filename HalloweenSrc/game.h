@@ -51,11 +51,18 @@ enum
 	PS_GREETINGS,
 	PS_SHOWSHINFO,
 	PS_ENDSCORE,
-	PS_QUIT
+	PS_QUIT,
+
+	// Demarrage direct sur la map centrale, sans presentation.
+	PS_BOOTMAP
 };
 
 //int		ProgramState;
 //int		saved_ProgramState;
+
+// Le menu est-il pose sur la map centrale, en transparence ?
+hBool	game_MenuSurMap();
+void	game_FondMenu();
 
 int		game_Load2D(char *name);
 void	game_Load2D_game_icons();
