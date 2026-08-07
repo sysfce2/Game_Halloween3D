@@ -561,6 +561,26 @@ void blk_WorldToBlock(vect_t pos, int *out_x, int *out_y, int *out_z)
 }
 
 
+// Hauteur des quatre coins pour chaque forme de pente, dans l'ordre
+// (x,z) = (0,0) (1,0) (1,1) (0,1). Partagee par le mailleur et la
+// collision : les deux doivent decrire exactement la meme surface.
+static const float	blk_slope_h[12][4] =
+{
+	{ 0.0f, 1.0f, 1.0f, 0.0f },	// X+ pleine hauteur
+	{ 1.0f, 0.0f, 0.0f, 1.0f },	// X-
+	{ 0.0f, 0.0f, 1.0f, 1.0f },	// Z+
+	{ 1.0f, 1.0f, 0.0f, 0.0f },	// Z-
+	{ 0.0f, 0.5f, 0.5f, 0.0f },	// X+ moitie basse
+	{ 0.5f, 0.0f, 0.0f, 0.5f },	// X-
+	{ 0.0f, 0.0f, 0.5f, 0.5f },	// Z+
+	{ 0.5f, 0.5f, 0.0f, 0.0f },	// Z-
+	{ 0.5f, 1.0f, 1.0f, 0.5f },	// X+ moitie haute
+	{ 1.0f, 0.5f, 0.5f, 1.0f },	// X-
+	{ 0.5f, 0.5f, 1.0f, 1.0f },	// Z+
+	{ 1.0f, 1.0f, 0.5f, 0.5f }	// Z-
+};
+
+
 //======================================================================
 //	Maillage
 //
@@ -711,22 +731,7 @@ static void blk_BuildChunkMesh(blkchunk_t *chunk)
 		// de la pente et 1 du cote haut.
 		if(shape != BLK_FORME_CUBE && shape < BLK_FORME_COUNT)
 		{
-			static const float	slope_h[12][4] =
-			{
-				// coins dans l'ordre (x,z) = (0,0) (1,0) (1,1) (0,1)
-				{ 0.0f, 1.0f, 1.0f, 0.0f },	// X+ pleine hauteur
-				{ 1.0f, 0.0f, 0.0f, 1.0f },	// X-
-				{ 0.0f, 0.0f, 1.0f, 1.0f },	// Z+
-				{ 1.0f, 1.0f, 0.0f, 0.0f },	// Z-
-				{ 0.0f, 0.5f, 0.5f, 0.0f },	// X+ moitie basse
-				{ 0.5f, 0.0f, 0.0f, 0.5f },	// X-
-				{ 0.0f, 0.0f, 0.5f, 0.5f },	// Z+
-				{ 0.5f, 0.5f, 0.0f, 0.0f },	// Z-
-				{ 0.5f, 1.0f, 1.0f, 0.5f },	// X+ moitie haute
-				{ 1.0f, 0.5f, 0.5f, 1.0f },	// X-
-				{ 0.5f, 0.5f, 1.0f, 1.0f },	// Z+
-				{ 1.0f, 1.0f, 0.5f, 0.5f }	// Z-
-			};
+			const float	(*slope_h)[4] = blk_slope_h;
 
 			static const int	slope_xz[4][2] =
 			{
@@ -3276,8 +3281,55 @@ static hBool blk_SolidAt(vect_t pos, vect_t radius)
 	for(y = y0; y <= y1; y++)
 	for(x = x0; x <= x1; x++)
 	{
-		if(blk_Get(x, y, z) != BLK_AIR)
+		byte	forme;
+
+		if(blk_Get(x, y, z) == BLK_AIR)
+			continue;
+
+		forme = blk_GetShape(x, y, z);
+
+		if(forme == BLK_FORME_CUBE || forme >= BLK_FORME_COUNT)
 			return true;
+
+		// Biseau : il n'obstrue que ce qui passe sous sa rampe. Sans ce
+		// test on marcherait sur un cube invisible et la pente ne
+		// servirait a rien.
+		{
+			const float	*h = blk_slope_h[forme - BLK_FORME_PENTE_X_PLUS];
+			float		cx0 = (float)x * s;
+			float		cz0 = (float)z * s;
+			float		u0, u1, w0, w1;
+			float		haut;
+
+			// Emprise horizontale de la boite ramenee dans la
+			// cellule, en fraction de bloc.
+			u0 = (pos.X - radius.X - cx0) / s;
+			u1 = (pos.X + radius.X - cx0) / s;
+			w0 = (pos.Z - radius.Z - cz0) / s;
+			w1 = (pos.Z + radius.Z - cz0) / s;
+
+			if(u0 < 0.0f) u0 = 0.0f;
+			if(u1 > 1.0f) u1 = 1.0f;
+			if(w0 < 0.0f) w0 = 0.0f;
+			if(w1 > 1.0f) w1 = 1.0f;
+
+			// La rampe est plane : son maximum sur l'emprise est
+			// atteint a l'un des quatre coins de celle ci.
+			{
+				float	c00 = h[0] + (h[1] - h[0]) * u0 + (h[3] - h[0]) * w0;
+				float	c10 = h[0] + (h[1] - h[0]) * u1 + (h[3] - h[0]) * w0;
+				float	c01 = h[0] + (h[1] - h[0]) * u0 + (h[3] - h[0]) * w1;
+				float	c11 = h[0] + (h[1] - h[0]) * u1 + (h[3] - h[0]) * w1;
+
+				haut = c00;
+				if(c10 > haut) haut = c10;
+				if(c01 > haut) haut = c01;
+				if(c11 > haut) haut = c11;
+			}
+
+			if(pos.Y - radius.Y < ((float)y + haut) * s)
+				return true;
+		}
 	}
 
 	return false;
