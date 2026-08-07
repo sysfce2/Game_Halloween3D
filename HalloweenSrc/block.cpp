@@ -4212,6 +4212,19 @@ void blk_DrawHerbe()
 	float	t = gTotalTime_msec * 0.0012f;
 	int	cx, cz, ix, iz;
 
+	// DESACTIVE. L'approche est fausse a la base et Julien l'a vu tout
+	// de suite : les brins sont ancres sur l'altitude des PIEDS DU
+	// JOUEUR, faute de pouvoir interroger le sol du hub qui n'est pas
+	// cubise. Ils sautent donc avec lui. S'y ajoutent une silhouette
+	// pauvre et des artefacts d'affichage.
+	//
+	// La reprise doit partir d'ailleurs : la hauteur du sol doit venir
+	// de la geometrie de la map, pas du joueur, et les brins meritent
+	// un vrai shader — ondulation par sommet, degrade de lumiere le
+	// long du brin, occlusion a la base — sur le modele de celui de la
+	// lave, qui est ce qui a le mieux marche de la session.
+	return;
+
 	if(gMapIntro == false)		// la map hub uniquement
 		return;
 
