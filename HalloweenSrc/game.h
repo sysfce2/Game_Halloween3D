@@ -54,7 +54,10 @@ enum
 	PS_QUIT,
 
 	// Demarrage direct sur la map centrale, sans presentation.
-	PS_BOOTMAP
+	PS_BOOTMAP,
+
+	// Galerie des creatures, mode developpeur.
+	PS_CREATURES
 };
 
 //int		ProgramState;

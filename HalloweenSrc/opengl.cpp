@@ -412,6 +412,52 @@ void gl_RenderFace_ENV(Face_t *pFace, int angleY)
 	*/
 }
 
+// Accroche un modele du jeu a un os d'une creature.
+//
+// Pas de nouveau systeme d'attachement a inventer : m_final donne deja
+// le repere anime de l'os, et le moteur sait deja dessiner une liste de
+// faces. Il suffit de dessiner l'une dans l'autre — l'arme suit alors
+// les quatre animations sans qu'une seule cle soit touchee.
+void gl_ArmeSurOs(Model *model, pEntity Ent, const char *os, int arme,
+	pEntity PlayerEnt, float R, float G, float B)
+{
+	Face_t	*f;
+	int	maID, animINDEX, i;
+
+	if(!Ent)
+		return;
+
+	maID = Ent->parent_id;
+	animINDEX = model->m_indexBoneAnim[maID];
+
+	if(model->BoneAnim[maID][animINDEX] == NULL)
+		return;
+
+	i = msk_TrouveOs(model, maID, os);
+	if(i < 0)
+		return;
+
+	f = gEntitiesLoadedList[arme].FaceList;
+	if(f == NULL)
+		return;
+
+	glPushMatrix();
+
+	// Le repere de l'os, puis le reglage de l'arme dans la main. Les
+	// cvars evitent de recompiler pour deplacer un tromblon de deux
+	// unites.
+	glMultMatrixf(model->BoneAnim[maID][animINDEX]->m_pJoints[i].m_final.m_matrix);
+	glTranslatef(gunhandx.value, gunhandy.value, gunhandz.value);
+	glRotatef(gunhandrot.value, 0.0f, 1.0f, 0.0f);
+	glScalef(gunhandsize.value, gunhandsize.value, gunhandsize.value);
+
+	for( ; f; f = f->Next)
+		gl_RenderFace(f, PlayerEnt, false, R, G, B, 1.0f);
+
+	glPopMatrix();
+}
+
+
 void gl_RenderEntity(pEntity Entity, pEntity PlayerEnt, float R, float G, float B)
 {
 	Face_t	*pCurr;
@@ -446,6 +492,12 @@ void gl_RenderEntity(pEntity Entity, pEntity PlayerEnt, float R, float G, float 
 	if(Entity->entity_id == DEPLA)
 	{
 		msk_draw(&gModel_depla, Entity,timing, R, G, B);
+
+		// Le Deplat porte le tromblon DU JEU, accroche a sa main
+		// droite : le modele d'origine, pas une copie.
+		if(gunhand.value != 0.0f)
+			gl_ArmeSurOs(&gModel_depla, Entity, "handR", GUN3,
+				PlayerEnt, R, G, B);
 		return;
 	}
 	else if(Entity->entity_id == MORBAK)

@@ -733,6 +733,26 @@ int IN_GetIdKey()
 	return -1;
 }
 
+// SDL nomme les touches en MAJUSCULES : « A », « B »... La console
+// recopiait ce nom tel quel, si bien qu'elle n'ecrivait qu'en capitales
+// et qu'aucune commande ne repondait — elles sont toutes enregistrees en
+// minuscules, et la comparaison tient compte de la casse.
+//
+// La casse reelle depend de la touche majuscule, pas du nom de la
+// touche.
+static int IN_CasseTouche(int Key)
+{
+	if(Key < 'A' || Key > 'Z')
+		return Key;
+
+	if(IN_IsPressed(SDL_SCANCODE_LSHIFT) || IN_IsPressed(SDL_SCANCODE_RSHIFT)
+		|| IN_IsPressed(SDL_SCANCODE_CAPSLOCK))
+		return Key;
+
+	return Key - 'A' + 'a';
+}
+
+
 int ReadKey()
 {
 	int		index;
@@ -802,12 +822,12 @@ int ReadKey()
 			if(strlen(KeyName) == 1)
 			{
 				Key = (int)KeyName[0];
-				//m_ConsPrint("%c\n", Key);
+				Key = IN_CasseTouche(Key);
 			}
 			else if(strlen(KeyName) == 3 && KeyName[0] == '[' && KeyName[2] == ']')
 			{
 				Key = (int)KeyName[1];
-				//m_ConsPrint("%c\n", Key);
+				Key = IN_CasseTouche(Key);
 			}
 			else if(!strcmp(KeyName, "space"))
 			{
@@ -1330,6 +1350,26 @@ void m_ReadInputs(hMOUSEINPUT *Mouse)
 	pEntity	PlayerEnt;
 	
 	IN_GetMouse(Mouse);
+
+	// F2 : la galerie des creatures. Ici, et pas dans la boucle de jeu :
+	// blk_ProcessInput n'est appele que pendant une partie, si bien que
+	// le raccourci ne repondait pas depuis le menu — l'ecran ou l'on
+	// arrive au demarrage.
+	{
+		static hBool	f2_arme = true;
+
+		if(IN_IsPressed(SDL_SCANCODE_F2))
+		{
+			if(f2_arme && ProgramState != PS_CREATURES && !IsConsoleActive)
+			{
+				f2_arme = false;
+				ProgramState = PS_CREATURES;
+				return;
+			}
+		}
+		else
+			f2_arme = true;
+	}
 
 	//==================================================//
 	//	GESTION DU CLAVIER ET CONTROLLER

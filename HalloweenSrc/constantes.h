@@ -44,7 +44,11 @@
 #define	TEXTURENAMEMAX		255
 #define	MAX_RESPAWN_OBJ		512
 #define	MAX_CLONEMODEL		32
-#define	MAX_ANIMMODEL		4
+// Le .ms3d en imposait exactement quatre, aux noms de fichiers figes.
+// Le format H3D en accepte autant qu'on veut ; les quatre premieres
+// gardent leur sens (MSK_THINK, RUN, ATTACK, DIE), dont depend toute
+// la logique des monstres.
+#define	MAX_ANIMMODEL		16
 #define	JOKER				666
 #define	MAX_MAPFILE			20
 #define	MAX_MAPFILENAME		24

@@ -181,8 +181,17 @@ hBool	blk_CielActif();
 // La porte de la map centrale, prise de possession, et les quelques
 // creatures lachees dans son herbe.
 extern cvar_t	doorhaunt;
+extern cvar_t	gunhand;
+extern cvar_t	gunhandx;
+extern cvar_t	gunhandy;
+extern cvar_t	gunhandz;
+extern cvar_t	gunhandrot;
+extern cvar_t	gunhandsize;
 void	blk_PorteHantee();
 void	blk_PeuplerHub();
+
+// Galerie des creatures : original et conversion Blender cote a cote.
+void	blk_VueCreatures();
 hBool	blk_IsReady();
 void	blk_MarqueProjectiles();
 hBool	blk_CelBegin();

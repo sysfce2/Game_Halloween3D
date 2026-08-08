@@ -1412,6 +1412,14 @@ hBool GameProcess()
 		game_LaunchMapIntro();
 		break;
 
+		case PS_CREATURES:
+		blk_VueCreatures();
+		disp_GetFrameTime();
+		m_ConsoleProcess();
+		m_ReadInputs(&MouseInput);
+		m_ProcessInputs(MouseInput);
+		break;
+
 
 		case PS_BOOTMAP:
 		// Chargement de la map centrale au demarrage. game_LoadMap

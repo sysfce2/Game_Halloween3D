@@ -4,3 +4,5 @@ HalloweenSrc/projet_vc8/.vs
 
 # Build artifacts
 HalloweenSrc/Build/
+__pycache__/
+*.pyc

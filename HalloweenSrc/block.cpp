@@ -79,6 +79,16 @@ cvar_t		grassdensity = { GRASSDENSITY, "11", 11.0f, NULL };
 // et descend de facon irreguliere, comme dans une maison hantee.
 cvar_t		doorhaunt = { DOORHAUNT, "1", 1.0f, NULL };
 
+// Le tromblon dans la main du Deplat, et son reglage dans cette main.
+// Reglable en jeu : deplacer une arme de deux unites ne devrait pas
+// demander une recompilation.
+cvar_t		gunhand = { GUNHAND, "1", 1.0f, NULL };
+cvar_t		gunhandx = { GUNHANDX, "0", 0.0f, NULL };
+cvar_t		gunhandy = { GUNHANDY, "0", 0.0f, NULL };
+cvar_t		gunhandz = { GUNHANDZ, "0", 0.0f, NULL };
+cvar_t		gunhandrot = { GUNHANDROT, "0", 0.0f, NULL };
+cvar_t		gunhandsize = { GUNHANDSIZE, "1", 1.0f, NULL };
+
 
 static blkchunk_t	*blk_chunks = NULL;
 static int		blk_chunk_count = 0;
@@ -7709,6 +7719,201 @@ static void blk_cons_Blockify()
 // Enregistrement precoce : appele AVANT m_InitConsole, sans quoi ces
 // variables ne seraient pas connues au moment ou la config est lue et
 // startmap resterait sans effet.
+/* ---------------------------------------------------------------------
+   Mode developpeur : la galerie des creatures.
+
+   Affiche une creature et une animation, l'original a gauche et la
+   version repassee par Blender a droite, jouees en meme temps. C'est le
+   seul moyen honnete de juger une conversion : les chiffres disent que
+   l'ecart est de 0,04 unite sur 65, l'oeil dit si c'est vrai.
+
+   Commande console : creatures. Fleches pour changer de bete et
+   d'animation, Echap pour sortir.
+   --------------------------------------------------------------------- */
+
+#define BLK_VUE_NB	5
+
+static const char *blk_vue_noms[BLK_VUE_NB] =
+{
+	"depla", "morbak", "zebat", "subzerat", "zemummy"
+};
+
+static const char *blk_vue_anims[4] =
+{
+	"attente", "course", "attaque", "mort"
+};
+
+static Model	blk_vue_origine[BLK_VUE_NB];
+static Model	blk_vue_blender[BLK_VUE_NB];
+static hBool	blk_vue_prete[BLK_VUE_NB];
+static hBool	blk_vue_a_blender[BLK_VUE_NB];
+static int	blk_vue_creature = 0;
+static int	blk_vue_anim = 0;
+static float	blk_vue_cap = 0.0f;
+static hBool	blk_vue_tourne = true;
+static ENTITY	blk_vue_ent;
+static int	blk_vue_touche = 0;
+
+
+// Charge une creature a la demande : les deux jeux de fichiers d'un coup
+// tiendraient en memoire sans probleme, mais l'attente au demarrage se
+// verrait.
+static void blk_VueCharge(int i)
+{
+	char	nom[64];
+
+	if(i < 0 || i >= BLK_VUE_NB || blk_vue_prete[i])
+		return;
+
+	blk_vue_prete[i] = true;
+
+	strncpy(nom, blk_vue_noms[i], sizeof(nom) - 1);
+	nom[sizeof(nom) - 1] = '\0';
+
+	// A gauche, la creature de 2001 : ses .ms3d d'origine, en ignorant
+	// le .h3d. Cette reference ne bouge jamais — c'est ce qui permet de
+	// juger chaque amelioration, aujourd'hui et dans six mois.
+	msk_LoadMS3D(&blk_vue_origine[i], nom);
+
+	// A droite, ce que produit la chaine aujourd'hui : le .h3d s'il
+	// existe, les .ms3d sinon.
+	blk_vue_a_blender[i] = msk_LoadData(&blk_vue_blender[i], nom);
+}
+
+
+static void blk_VueDessineModele(Model *m, float x, float taille)
+{
+	if(m->m_numMeshes == 0)
+		return;
+
+	// Le modele est en espace local : c'est a l'appelant de le poser,
+	// exactement comme le fait gl_DrawEntity pour une entite du jeu.
+	glPushMatrix();
+	glTranslatef(x, 0.0f, 0.0f);
+	glRotatef(blk_vue_cap, 0.0f, 1.0f, 0.0f);
+	glScalef(taille, taille, taille);
+
+	Model_advanceAnimation(&blk_vue_ent, m);
+	msk_draw(m, &blk_vue_ent, 1000.0f, 1.0f, 1.0f, 1.0f);
+
+	glPopMatrix();
+}
+
+
+// Un appui, une action. Sans ca une pression de deux dixiemes de seconde
+// ferait defiler toute la menagerie.
+static hBool blk_VueAppui(int scancode, int memoire)
+{
+	if(IN_IsPressed(scancode) == false)
+	{
+		if(blk_vue_touche == memoire)
+			blk_vue_touche = 0;
+		return false;
+	}
+
+	if(blk_vue_touche == memoire)
+		return false;
+
+	blk_vue_touche = memoire;
+	return true;
+}
+
+
+static void blk_VueEntrees()
+{
+	int	avant_creature = blk_vue_creature;
+	int	avant_anim = blk_vue_anim;
+
+	if(blk_VueAppui(SDL_SCANCODE_RIGHT, 1))
+		blk_vue_creature = (blk_vue_creature + 1) % BLK_VUE_NB;
+	if(blk_VueAppui(SDL_SCANCODE_LEFT, 2))
+		blk_vue_creature = (blk_vue_creature + BLK_VUE_NB - 1) % BLK_VUE_NB;
+	if(blk_VueAppui(SDL_SCANCODE_UP, 3))
+		blk_vue_anim = (blk_vue_anim + 1) % 4;
+	if(blk_VueAppui(SDL_SCANCODE_DOWN, 4))
+		blk_vue_anim = (blk_vue_anim + 3) % 4;
+	if(blk_VueAppui(SDL_SCANCODE_SPACE, 5))
+		blk_vue_tourne = !blk_vue_tourne;
+
+	if(blk_vue_creature != avant_creature || blk_vue_anim != avant_anim)
+	{
+		// Relancer les deux animations ensemble : decalees, on
+		// comparerait deux instants differents et tout semblerait faux.
+		blk_VueCharge(blk_vue_creature);
+		msk_ChangeAnim(&blk_vue_ent, &blk_vue_origine[blk_vue_creature],
+			blk_vue_anim);
+		if(blk_vue_a_blender[blk_vue_creature])
+			msk_ChangeAnim(&blk_vue_ent, &blk_vue_blender[blk_vue_creature],
+				blk_vue_anim);
+	}
+
+	if(IN_IsPressed(SDL_SCANCODE_ESCAPE) || IN_IsPressed(DIK_ESCAPE))
+		ProgramState = PS_PRES;
+}
+
+
+void blk_VueCreatures()
+{
+	Camera_t	sauve;
+	int		i;
+
+	gl_ClearScreen();
+
+	// Les entrees d'abord : sans cet appel, que j'avais oublie, la
+	// galerie s'affichait mais ne repondait a rien.
+	blk_VueEntrees();
+
+	i = blk_vue_creature;
+	blk_VueCharge(i);
+	blk_vue_ent.parent_id = 0;
+
+	if(blk_vue_tourne)
+		blk_vue_cap += gFrameTime_msec * 0.04f;
+
+	// Camera propre au visualiseur, posee devant les deux modeles. On
+	// restaure celle du jeu en sortant : la partie continue derriere.
+	sauve = gCamera;
+
+	// Les modeles sont deja debout : leur axe vertical est Y, celui du
+	// jeu, et gl_DrawEntity ne leur applique aucune rotation d'assiette.
+	// Je leur en ajoutais une, qui les couchait sur le dos.
+	gCamera.Pos.X = 0.0f;
+	gCamera.Pos.Y = 38.0f;
+	gCamera.Pos.Z = 155.0f;
+	gCamera.Rot.X = 0.0f;
+	gCamera.Rot.Y = 0.0f;
+	gCamera.Rot.Z = 0.0f;
+
+	gl_CameraView();
+
+	glEnable(GL_DEPTH_TEST);
+	glDepthMask(GL_TRUE);
+	glEnable(GL_TEXTURE_2D);
+	glDisable(GL_CULL_FACE);
+
+	blk_VueDessineModele(&blk_vue_origine[i], -45.0f, 1.6f);
+
+	if(blk_vue_a_blender[i])
+		blk_VueDessineModele(&blk_vue_blender[i], 45.0f, 1.6f);
+
+	gCamera = sauve;
+
+	g_DispString(16, (char *)"%s  -  %s", blk_vue_noms[i],
+		blk_vue_anims[blk_vue_anim]);
+	g_DispString(13, (char *)"AVANT : original 2001    APRES : %s",
+		blk_vue_a_blender[i] ? "chaine Blender" : "MANQUANT");
+	g_DispString(13, (char *)"fleches G/D: creature   H/B: animation");
+	g_DispString(13, (char *)"espace: rotation        echap: sortir");
+}
+
+
+// Entre dans la galerie des creatures. Commande console : creatures.
+static void blk_cons_Creatures()
+{
+	ProgramState = PS_CREATURES;
+}
+
+
 void dev_RegisterVars()
 {
 	Cvar_RegisterVariable(&blocksize);
@@ -7722,6 +7927,12 @@ void dev_RegisterVars()
 	Cvar_RegisterVariable(&grassshader);
 	Cvar_RegisterVariable(&grassdensity);
 	Cvar_RegisterVariable(&doorhaunt);
+	Cvar_RegisterVariable(&gunhand);
+	Cvar_RegisterVariable(&gunhandx);
+	Cvar_RegisterVariable(&gunhandy);
+	Cvar_RegisterVariable(&gunhandz);
+	Cvar_RegisterVariable(&gunhandrot);
+	Cvar_RegisterVariable(&gunhandsize);
 	Cvar_RegisterVariable(&blockonly);
 	Cvar_RegisterVariable(&mousegrab);
 	Cvar_RegisterVariable(&mouselook);
@@ -7734,6 +7945,7 @@ void dev_RegisterVars()
 	Cmd_AddCommand((char *)BLOCKCLEAR, blk_cons_Clear);
 	Cmd_AddCommand((char *)BLOCKIFY, blk_cons_Blockify);
 	Cmd_AddCommand((char *)WORLDRESET, blk_JournalReset);
+	Cmd_AddCommand((char *)CREATURES, blk_cons_Creatures);
 }
 
 

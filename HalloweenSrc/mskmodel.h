@@ -48,10 +48,18 @@ typedef	struct TriangleTAG
 
 } Triangle;
 
+// Jusqu'a quatre os par sommet. Le .ms3d n'en exprime qu'un, sans poids :
+// il devient le cas particulier m_bones[0] a poids 1, et son rendu ne
+// change pas d'un pixel. Le format successeur, lui, peut adoucir les
+// articulations.
+#define MSK_MAX_POIDS	4
+
 typedef	struct VertexTAG
 {
-	char	m_boneID;
-	float	m_location[3];
+	char	m_boneID;		// conserve : le .ms3d n'en connait qu'un
+	float	m_location[3];		// en espace MODELE, pose de repos
+	int	m_bones[MSK_MAX_POIDS];
+	float	m_weights[MSK_MAX_POIDS];
 
 } Vertex;
 
@@ -73,6 +81,15 @@ typedef	struct JointTAG
 	Kframe *m_pRotationKeyframes;
 	int		m_currentTranslationKeyframe, m_currentRotationKeyframe;
 	Matrix	m_final;
+	// Inverse de la pose de repos, et matrice de peau (m_final fois cet
+	// inverse). Les sommets restent en espace modele : c'est la seule
+	// facon de melanger plusieurs os, et c'est exactement le meme
+	// calcul qu'avant pour un os unique.
+	Matrix	m_absolute_inv;
+	Matrix	m_skin;
+	// Le nom, que les deux formats portent et que le moteur jetait.
+	// Sans lui, impossible d'accrocher quoi que ce soit a un os.
+	char	m_name[32];
 	int		m_parent;
 
 } Joint;
@@ -208,11 +225,17 @@ typedef struct JointNameLstRecTAG
 
 
 hBool	msk_LoadData(Model *msk_model, char *name);
+hBool	msk_LoadDataChemin(Model *msk_model, char *dossier, char *name, hBool h3d_permis);
+hBool	msk_LoadMS3D(Model *msk_model, char *name);
+int	msk_TrouveOs(Model *model, int maID, const char *nom);
+hBool	msk_LoadH3D(Model *model, char *chemin);
+hBool	msk_LoadDataFrom(Model *msk_model, char *name, const char *sous);
 void	msk_InitModel(Model *msk_model);
 hBool	msk_LoadModel(Model *MilkshapeModel, char *filename, hBool LoadMesh);
 void	msk_GetModelBound(Model *model, int ID);
 void	msk_setJointKeyframe(Model *model, int jointIndex, int keyframeIndex, int animIndex, float time, float *parameter, hBool isRotation);
 void	msk_setupJoints(Model *model, int animIndex);
+void	msk_PeauSommet(Model *model, int maID, int animINDEX, int index, double *out);
 int		msk_cloneAnimModelData(Model *Model);
 void	msk_uncloneAnimModelData(Model *Model, int maID);
 void	msk_unloadModelData(Model *MilkshapeModel);
