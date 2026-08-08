@@ -209,13 +209,46 @@ def exporte(nom):
 
     # Les quatre premieres dans l'ordre attendu par le moteur, les
     # autres a la suite.
-    restantes = [c for c in sorted(actions) if c.split("_", 1)[-1] not in ORDRE]
+    # Les quatre attendues d'abord, puis les autres — en tenant le compte
+    # de celles deja prises. Sans ce compte, une action dont le nom ne
+    # finit pas par un des quatre mots etait ajoutee DEUX fois : quatre
+    # animations devenaient huit.
+    prises = set()
+
     for court in ORDRE:
         a = actions.get("%s_%s" % (nom, court))
         if a is not None:
             h.anims.append(anim_de(a, ordre, len(h.os)))
-    for court in restantes:
-        h.anims.append(anim_de(actions[court], ordre, len(h.os)))
+            prises.add(a.name)
+
+    for court in sorted(actions):
+        a = actions[court]
+        if a.name not in prises:
+            h.anims.append(anim_de(a, ordre, len(h.os)))
+            prises.add(a.name)
+
+    # Recentrage vertical.
+    #
+    # Le moteur calcule la boite de collision sur une copie RECENTREE du
+    # maillage (o_Center), mais dessine le maillage a ses coordonnees
+    # d'origine. Si l'origine du modele n'est pas au centre de sa boite,
+    # les deux divergent d'autant : la creature flotte au dessus du sol,
+    # ou s'y enfonce.
+    #
+    # On aligne donc l'origine sur le centre de la boite. Le maillage ET
+    # les os racine bougent ensemble, si bien qu'aucune animation n'est
+    # affectee.
+    if h.sommets:
+        bas = min(v.pos[1] for v in h.sommets)
+        haut = max(v.pos[1] for v in h.sommets)
+        dy = -(bas + haut) * 0.5
+
+        if abs(dy) > 0.001:
+            for v in h.sommets:
+                v.pos = (v.pos[0], v.pos[1] + dy, v.pos[2])
+            for b in h.os:
+                if b.parent < 0:
+                    b.pos = (b.pos[0], b.pos[1] + dy, b.pos[2])
 
     dossier = os.path.join(MODELES, nom)
     os.makedirs(dossier, exist_ok=True)
@@ -234,8 +267,8 @@ def exporte(nom):
             elif isinstance(data, bpy.types.Armature):
                 bpy.data.armatures.remove(data)
 
-    return "%-9s %6d o | %s%s" % (
-        nom, taille, h.resume(),
+    return "%-9s %6d o | %s (recentre de %.2f)%s" % (
+        nom, taille, h.resume(), dy if h.sommets else 0.0,
         "" if dedoubles == 0 else "  [+%d sommets dedoubles]" % dedoubles)
 
 

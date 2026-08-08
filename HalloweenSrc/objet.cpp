@@ -856,6 +856,31 @@ void o_RenderEntitiesList()
 }
 
 
+// Arme portee par une creature, tiree au sort a la premiere demande.
+//
+// Elle etait attribuee a la naissance, mais toutes les naissances ne
+// passent pas par le meme chemin — une creature qui reapparait se
+// retrouvait les mains vides. On la tire donc au moment ou l'on en a
+// besoin, et une seule fois : le tirage s'appuie sur sa position, si
+// bien qu'il ne change plus ensuite.
+int o_ArmeDeCreature(pEntity Ent)
+{
+	if(!Ent || Ent->entity_id != DEPLA)
+		return 0;
+
+	if(Ent->mst_arme == 0)
+	{
+		long	graine = (long)(Ent->ent_anim.id_list * 7.0f)
+				+ (long)(Ent->ent_anim.Pos.X)
+				+ (long)(Ent->ent_anim.Pos.Z) * 31;
+
+		Ent->mst_arme = (graine & 1) ? GUN3 : GUN1;
+	}
+
+	return Ent->mst_arme;
+}
+
+
 void o_ClearAnimFields(ANIMENTITY *anim)
 {
 	memset(anim,0,sizeof(ANIMENTITY));
@@ -912,10 +937,17 @@ hBool o_AddEntityToList(int id, int parent_id, ANIMENTITY anim, hBool PlayerHold
 	pNewEntity->parent_id = parent_id;
 	pNewEntity->FaceList = gEntitiesLoadedList[id].FaceList;
 	pNewEntity->ent_anim = anim;
+
 	pNewEntity->ent_anim.net_OldPos = pNewEntity->ent_anim.Pos;	//
 	pNewEntity->Boundaries = gEntitiesLoadedList[id].Boundaries;
 	pNewEntity->snd_channel = -1;
 	pNewEntity->Animation_ID = MSK_THINK;
+
+	// Le Deplat nait avec une arme, tiree au sort : tromblon ou
+	// arbalete. Ici plutot qu'au chargement de la map, pour que toutes
+	// les naissances en profitent — celles du fichier comme celles
+	// lachees dans l'herbe du hub.
+	pNewEntity->mst_arme = 0;
 	pNewEntity->IsChanged_Animation = true;
 	pNewEntity->BlendVal = 0;
 
@@ -960,6 +992,29 @@ hBool o_AddEntityToList(int id, int parent_id, ANIMENTITY anim, hBool PlayerHold
 	else if(id==PERSO)
 	{
 		pNewEntity->saveradiusY = pNewEntity->Radius.Y;
+	}
+
+	// Le Deplat etait trop grand : on lui regardait le nombril et son
+	// arme passait au dessus de la tete du joueur. On le reduit de 35 %.
+	//
+	// ICI, et pas plus haut : Radius est reaffecte par les branches
+	// propres a chaque creature. Reduire l'entite sans sa boite la
+	// faisait flotter — pieds a -13,9 quand le bas de la boite etait a
+	// -23,2, soit plusieurs unites de vide sous les semelles.
+	//
+	// L'arme suit d'elle-meme : elle est dessinee dans le repere de la
+	// creature, et le calcul de sa gueule tient compte de Siz.
+	if(id == DEPLA)
+	{
+		float	k = 0.65f;
+
+		pNewEntity->ent_anim.Siz.X *= k;
+		pNewEntity->ent_anim.Siz.Y *= k;
+		pNewEntity->ent_anim.Siz.Z *= k;
+
+		pNewEntity->Radius.X *= k;
+		pNewEntity->Radius.Y *= k;
+		pNewEntity->Radius.Z *= k;
 	}
 
 	pNewEntity->Next = gEntitiesList;

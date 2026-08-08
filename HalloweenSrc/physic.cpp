@@ -321,7 +321,9 @@ float phy_GetEntityMaxSpeed(int entid, hBool JumpPossible)
 	}
 	else if(entid == DEPLA)
 	{
-		factor *= 0.80f;
+		// Ralenti : il porte une arme et doit se lire comme une menace
+		// qui approche, pas comme un sprinteur.
+		factor *= 0.58f;
 	}
 	else if(entid == ZEMUMMY)
 	{
@@ -339,6 +341,12 @@ float phy_GetEntityMaxSpeed(int entid, hBool JumpPossible)
 				factor *= 1.2f; // 2.0
 		}
 	}
+
+	// Ralentissement d'ensemble, reglable en jeu. Le joueur en est
+	// exclu : c'est l'allure des creatures qu'on regle, pas la sienne.
+	if(entid != PERSO)
+		factor *= monsterspeed.value;
+
 	return factor;
 }
 
@@ -615,6 +623,14 @@ no_physic:
 	return CreatureEnt;
 }
 
+// Origine de tir imposee pour le prochain Launch. Sans elle un
+// projectile part du centre de la creature ; avec elle, il peut partir
+// de la gueule de son arme. Elle est consommee par le tir qui suit, pour
+// qu'aucun autre n'en herite par megarde.
+vect_t	phy_TirOrigine;
+hBool	phy_TirOrigineValide = false;
+
+
 void Launch(pEntity CreatureEnt, int id, float Speed)
 {
 	ANIMENTITY	anim;
@@ -746,9 +762,16 @@ void Launch(pEntity CreatureEnt, int id, float Speed)
 	CreatureEnt->ReloadTime=ReloadValue;
 	o_ClearAnimFields(&anim);
 	if(CreatureEnt->entity_id != PERSO)
-		ProjectileStartPos = CreatureEnt->ent_anim.Pos;
+	{
+		if(phy_TirOrigineValide)
+			ProjectileStartPos = phy_TirOrigine;
+		else
+			ProjectileStartPos = CreatureEnt->ent_anim.Pos;
+	}
 	else
 		ProjectileStartPos = gCamera.Pos;
+
+	phy_TirOrigineValide = false;
 
 	if(id == DEPLASPIKE)
 	{
@@ -948,6 +971,13 @@ void MoveEntity_Forward(pEntity Entity)
 	}
 
 	factor = factor * gFrameTime_msec * 0.6f;
+
+	// Les creatures ACCELERENT moins vite que le joueur. Plafonner leur
+	// vitesse de pointe ne suffisait pas : elles l'atteignaient en deux
+	// images et paraissaient bondir. C'est la montee en vitesse qui se
+	// voit, autant que la vitesse elle-meme.
+	if(Entity->entity_id != PERSO)
+		factor *= monsterspeed.value * 0.55f;
 
 	acceleration.X = Sin(Entity->ent_anim.Rot.Y) * factor;
 	acceleration.Y = 0;

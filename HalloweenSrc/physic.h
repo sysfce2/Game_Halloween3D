@@ -41,3 +41,6 @@ hBool	IsEntity_UpperCreature(pEntity CreatureEnt, pEntity Ent);
 
 
 #endif // PHYSIC_INCLUDED
+
+extern vect_t	phy_TirOrigine;
+extern hBool	phy_TirOrigineValide;

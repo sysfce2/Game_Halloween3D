@@ -412,6 +412,139 @@ void gl_RenderFace_ENV(Face_t *pFace, int angleY)
 	*/
 }
 
+// Repere complet posant l'arme le long d'une direction.
+//
+// La rotation minimale — celle qui amene simplement X sur la direction —
+// ne dit rien du ROULIS : il en sort une valeur arbitraire, qui change
+// avec l'angle du bras. Les armes se retrouvaient inclinees a 45 degres
+// sans qu'aucun reglage n'y puisse rien.
+//
+// On construit donc les trois axes. L'arme est dessinee allongee sur X,
+// ses cotes sur Z ; en imposant a Z de rester HORIZONTAL, elle reste a
+// plat quelle que soit l'inclinaison du bras.
+static void gl_ReperArme(float m[16], const float dir[3])
+{
+	float	x[3], y[3], z[3], n;
+	int	k;
+
+	for(k = 0; k < 16; k++)
+		m[k] = (k % 5) ? 0.0f : 1.0f;
+
+	n = (float)sqrt(dir[0]*dir[0] + dir[1]*dir[1] + dir[2]*dir[2]);
+	if(n < 0.0001f)
+		return;
+
+	x[0] = dir[0] / n; x[1] = dir[1] / n; x[2] = dir[2] / n;
+
+	// z = x ^ haut, l'horizontale perpendiculaire au canon.
+	z[0] = x[1] * 0.0f - x[2] * 1.0f;
+	z[1] = x[2] * 0.0f - x[0] * 0.0f;
+	z[2] = x[0] * 1.0f - x[1] * 0.0f;
+
+	n = (float)sqrt(z[0]*z[0] + z[1]*z[1] + z[2]*z[2]);
+	if(n < 0.0001f)
+	{
+		// Bras a la verticale : plus d'horizontale privilegiee.
+		z[0] = 1.0f; z[1] = 0.0f; z[2] = 0.0f;
+		n = 1.0f;
+	}
+	z[0] /= n; z[1] /= n; z[2] /= n;
+
+	// y = z ^ x, ce qui complete un repere direct.
+	y[0] = z[1] * x[2] - z[2] * x[1];
+	y[1] = z[2] * x[0] - z[0] * x[2];
+	y[2] = z[0] * x[1] - z[1] * x[0];
+
+	// Colonnes majeures. Reste a savoir LEQUEL des deux axes
+	// transverses de l'arme doit rester horizontal — celui des branches
+	// de l'arbalete, du chien du tromblon. Rien dans le fichier ne le
+	// dit, donc c'est une cvar.
+	m[0] = x[0]; m[1] = x[1]; m[2] = x[2];
+
+	if(gunhandaxe.value != 0.0f)
+	{
+		// L'axe Y du modele reste horizontal. On envoie l'ancien Y sur
+		// Z en le niant, faute de quoi l'arme serait rendue en miroir.
+		m[4] = z[0];  m[5] = z[1];  m[6] = z[2];
+		m[8] = -y[0]; m[9] = -y[1]; m[10] = -y[2];
+	}
+	else
+	{
+		m[4] = y[0]; m[5] = y[1]; m[6] = y[2];
+		m[8] = z[0]; m[9] = z[1]; m[10] = z[2];
+	}
+}
+
+
+// Longueur d'un modele d'arme, sur son axe le plus long, mesuree une
+// fois pour toutes.
+//
+// C'est ce qui permet de poser n'importe quelle arme sans constante
+// ecrite a la main : le tromblon fait 41 unites, l'arbalete 35, et un
+// reglage exprime en unites absolues, cale sur l'un, envoyait l'autre
+// a cote.
+static float gl_LongueurArme(int arme)
+{
+	static float	connues[MAX_ENTITIES_TYPE];
+	static hBool	mesuree[MAX_ENTITIES_TYPE];
+
+	Face_t	*f;
+	float	mn = 1e30f, mx = -1e30f;
+	int	i;
+
+	if(arme < 0 || arme >= MAX_ENTITIES_TYPE)
+		return 1.0f;
+
+	if(mesuree[arme])
+		return connues[arme];
+
+	for(f = gEntitiesLoadedList[arme].FaceList; f; f = f->Next)
+	{
+		for(i = 0; i < f->NumberOfVertices; i++)
+		{
+			if(f->Vertice[i].X < mn) mn = f->Vertice[i].X;
+			if(f->Vertice[i].X > mx) mx = f->Vertice[i].X;
+		}
+	}
+
+	mesuree[arme] = true;
+	connues[arme] = (mx > mn) ? (mx - mn) : 1.0f;
+	return connues[arme];
+}
+
+
+// Dessine un modele du jeu a une position, couche sur une direction.
+//
+// Sert au visualiseur pour montrer le VRAI projectile — la fleche de
+// l'arbalete, le plomb du tromblon — plutot qu'un trait dessine pour
+// l'occasion.
+void gl_ModeleOriente(int id, const float pos[3], const float dir[3],
+	float echelle)
+{
+	Face_t	*f;
+	float	repere[16];
+
+	if(id < 0 || id >= MAX_ENTITIES_TYPE)
+		return;
+
+	f = gEntitiesLoadedList[id].FaceList;
+	if(f == NULL)
+		return;
+
+	gl_ReperArme(repere, dir);
+
+	glPushMatrix();
+	glTranslatef(pos[0], pos[1], pos[2]);
+	glMultMatrixf(repere);
+	glScalef(echelle, echelle, echelle);
+
+	for( ; f; f = f->Next)
+		gl_RenderFace(f, NULL, false, 1.0f, 1.0f, 1.0f, 1.0f);
+
+	glPopMatrix();
+}
+
+
 // Accroche un modele du jeu a un os d'une creature.
 //
 // Pas de nouveau systeme d'attachement a inventer : m_final donne deja
@@ -441,15 +574,65 @@ void gl_ArmeSurOs(Model *model, pEntity Ent, const char *os, int arme,
 	if(f == NULL)
 		return;
 
-	glPushMatrix();
+	{
+		Joint		*joint = &model->BoneAnim[maID][animINDEX]->m_pJoints[i];
+		const float	*repos = joint->m_absolute.m_matrix;
+		float		dir[3], aligne[16];
 
-	// Le repere de l'os, puis le reglage de l'arme dans la main. Les
-	// cvars evitent de recompiler pour deplacer un tromblon de deux
-	// unites.
-	glMultMatrixf(model->BoneAnim[maID][animINDEX]->m_pJoints[i].m_final.m_matrix);
-	glTranslatef(gunhandx.value, gunhandy.value, gunhandz.value);
-	glRotatef(gunhandrot.value, 0.0f, 1.0f, 0.0f);
-	glScalef(gunhandsize.value, gunhandsize.value, gunhandsize.value);
+		// Direction du membre : du parent vers l'os, au repos. Une arme
+		// tenue prolonge l'avant-bras — c'est cet axe qu'il faut suivre,
+		// pas l'avant du personnage.
+		if(joint->m_parent >= 0)
+		{
+			const float	*pere =
+				model->BoneAnim[maID][animINDEX]->m_pJoints[joint->m_parent].m_absolute.m_matrix;
+
+			dir[0] = repos[12] - pere[12];
+			dir[1] = repos[13] - pere[13];
+			dir[2] = repos[14] - pere[14];
+		}
+		else
+		{
+			dir[0] = 0.0f; dir[1] = -1.0f; dir[2] = 0.0f;
+		}
+
+		// La gueule evasee du tromblon est du cote +X du modele : c'est
+		// mesure, pas suppose. Coucher +X sur l'axe du bras mettait
+		// donc la crosse en avant. On retourne l'arme.
+		if(gunhandflip.value != 0.0f)
+		{
+			dir[0] = -dir[0]; dir[1] = -dir[1]; dir[2] = -dir[2];
+		}
+
+		gl_ReperArme(aligne, dir);
+
+		glPushMatrix();
+
+		// Repere de la PEAU : un deplacement du modele vers le modele
+		// anime. L'arme y suit la main en position ET en rotation, sans
+		// heriter de l'orientation arbitraire du repere de l'os.
+		glMultMatrixf(joint->m_skin.m_matrix);
+		glTranslatef(repos[12], repos[13], repos[14]);
+
+		// L'axe du canon se couche sur l'axe du bras, puis le roulis
+		// oriente la crosse dans la main.
+		glMultMatrixf(aligne);
+		glRotatef(gunhandrot.value, 1.0f, 0.0f, 0.0f);
+			// Echelle et prise exprimees en FRACTION de la longueur de
+		// l'arme, jamais en unites absolues : c'est ce qui fait qu'un
+		// meme reglage vaut pour le tromblon comme pour l'arbalete.
+		{
+			float	longueur = gl_LongueurArme(arme);
+			float	e = gunhandsize.value * 41.2f / longueur;
+
+			glScalef(e, e, e);
+
+			// La crosse dans la main : on recule d'une demi longueur,
+			// moins une marge pour que la prise morde un peu.
+			glTranslatef(-(longueur * 0.5f - 4.5f) + gunhandx.value,
+				gunhandy.value, gunhandz.value);
+		}
+	}
 
 	for( ; f; f = f->Next)
 		gl_RenderFace(f, PlayerEnt, false, R, G, B, 1.0f);
@@ -493,11 +676,12 @@ void gl_RenderEntity(pEntity Entity, pEntity PlayerEnt, float R, float G, float 
 	{
 		msk_draw(&gModel_depla, Entity,timing, R, G, B);
 
-		// Le Deplat porte le tromblon DU JEU, accroche a sa main
-		// droite : le modele d'origine, pas une copie.
-		if(gunhand.value != 0.0f)
-			gl_ArmeSurOs(&gModel_depla, Entity, "handR", GUN3,
-				PlayerEnt, R, G, B);
+		// Le Deplat porte une arme DU JEU, accrochee a sa main droite :
+		// le modele d'origine, pas une copie. Laquelle depend de ce
+		// qu'il a tire a sa naissance.
+		if(gunhand.value != 0.0f && o_ArmeDeCreature(Entity))
+			gl_ArmeSurOs(&gModel_depla, Entity, "handR",
+				o_ArmeDeCreature(Entity), PlayerEnt, R, G, B);
 		return;
 	}
 	else if(Entity->entity_id == MORBAK)

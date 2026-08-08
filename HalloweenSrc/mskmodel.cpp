@@ -363,6 +363,28 @@ hBool msk_LoadMS3D(Model *msk_model, char *name)
 
 // Index d'un os d'apres son nom, -1 s'il n'existe pas. C'est ce qui
 // permet d'accrocher une arme a une main sans coder un numero en dur.
+// Position animee d'un os, en espace MODELE. Sert a faire partir un tir
+// de la gueule d'une arme plutot que du nombril de la creature.
+hBool msk_PositionOs(Model *model, int maID, const char *nom, float out[3])
+{
+	Anim	*anim;
+	int	i;
+
+	i = msk_TrouveOs(model, maID, nom);
+	if(i < 0)
+		return false;
+
+	anim = model->BoneAnim[maID][model->m_indexBoneAnim[maID]];
+
+	// La colonne de translation de m_final : ou l'os se trouve
+	// maintenant, animation comprise.
+	out[0] = anim->m_pJoints[i].m_final.m_matrix[12];
+	out[1] = anim->m_pJoints[i].m_final.m_matrix[13];
+	out[2] = anim->m_pJoints[i].m_final.m_matrix[14];
+	return true;
+}
+
+
 int msk_TrouveOs(Model *model, int maID, const char *nom)
 {
 	Anim	*anim;

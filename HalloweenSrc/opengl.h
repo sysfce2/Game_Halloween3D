@@ -62,4 +62,9 @@ void	gl_RenderPoly(Render_t render);
 
 
 
+void	gl_ModeleOriente(int id, const float pos[3], const float dir[3],
+		float echelle);
+void	gl_ArmeSurOs(Model *model, pEntity Ent, const char *os, int arme,
+		pEntity PlayerEnt, float R, float G, float B);
+
 #endif // OPENGL_INCLUDED

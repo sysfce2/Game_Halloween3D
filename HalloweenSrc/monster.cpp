@@ -1,5 +1,153 @@
 
-#include "alloween.cpp"
+#include "alloween.cpp"
+// Le Deplat tire avec son arme au lieu de jeter un pieu.
+//
+// Trois choses le distinguent d'un jet. Le coup part de la GUEULE de
+// l'arme, pas du nombril de la creature. Le projectile est celui du
+// joueur — fleche pour l'arbalete, gerbe de plombs pour le tromblon.
+// Et le tir VISE : Launch deduit la vitesse du lacet et du tangage de
+// la creature, or les monstres ne reglent que leur lacet ; leur tangage
+// restant nul, ils tiraient toujours a l'horizontale et manquaient des
+// qu'on etait plus haut ou plus bas.
+void monster_TireTromblon(pEntity Ent)
+{
+	pEntity	Cible;
+	float	os[3];
+	float	sin_y, cos_y, n;
+	float	sauve_x, sauve_y;
+	vect_t	bout, vers;
+	int	arme, munition;
+	float	vitesse;
+
+	if(!Ent)
+		return;
+
+	arme = o_ArmeDeCreature(Ent);
+	munition = (arme == GUN1) ? FLECHE : SPINE;
+	vitesse = (arme == GUN1) ? 1.0f : 2.0f;
+
+	if(msk_PositionOs(&gModel_depla, Ent->parent_id, "handR", os))
+	{
+		// La gueule se trouve a 26 unites devant la main, LE LONG DU
+		// BRAS — c'est l'arme qui la porte, pas l'axe du modele. On
+		// prend donc la direction coude vers main.
+		{
+			float	coude[3], d[3], dn;
+
+			if(msk_PositionOs(&gModel_depla, Ent->parent_id, "armR",
+				coude))
+			{
+				d[0] = os[0] - coude[0];
+				d[1] = os[1] - coude[1];
+				d[2] = os[2] - coude[2];
+				dn = (float)sqrt(d[0]*d[0] + d[1]*d[1] + d[2]*d[2]);
+			}
+			else
+			{
+				d[0] = 0.0f; d[1] = 0.0f; d[2] = 1.0f; dn = 1.0f;
+			}
+
+			if(dn < 0.001f)
+				dn = 1.0f;
+
+			bout.X = (os[0] + d[0] / dn * 26.0f) * Ent->ent_anim.Siz.X;
+			bout.Y = (os[1] + d[1] / dn * 26.0f) * Ent->ent_anim.Siz.Y;
+			bout.Z = (os[2] + d[2] / dn * 26.0f) * Ent->ent_anim.Siz.Z;
+		}
+
+		sin_y = Sin(Ent->ent_anim.Rot.Y);
+		cos_y = Cos(Ent->ent_anim.Rot.Y);
+
+		phy_TirOrigine.X = Ent->ent_anim.Pos.X
+			+ bout.X * cos_y + bout.Z * sin_y;
+		phy_TirOrigine.Y = Ent->ent_anim.Pos.Y + bout.Y;
+		phy_TirOrigine.Z = Ent->ent_anim.Pos.Z
+			- bout.X * sin_y + bout.Z * cos_y;
+		phy_TirOrigineValide = true;
+	}
+	else
+	{
+		// Os introuvable : on tire depuis la creature, faute de mieux.
+		phy_TirOrigine = Ent->ent_anim.Pos;
+		phy_TirOrigineValide = true;
+	}
+
+	// On incline la creature vers sa cible le temps du tir, puis on lui
+	// rend son assiette : sans quoi elle resterait penchee a l'ecran.
+	sauve_x = Ent->ent_anim.Rot.X;
+	sauve_y = Ent->ent_anim.Rot.Y;
+
+	Cible = o_FindEntity(PERSO);
+
+	if(Cible)
+	{
+		vers.X = Cible->ent_anim.Pos.X - phy_TirOrigine.X;
+		vers.Y = Cible->ent_anim.Pos.Y - phy_TirOrigine.Y;
+		vers.Z = Cible->ent_anim.Pos.Z - phy_TirOrigine.Z;
+
+		n = (float)sqrt(vers.X * vers.X + vers.Y * vers.Y
+			+ vers.Z * vers.Z);
+
+		if(n > 0.001f)
+		{
+			vers.X /= n; vers.Y /= n; vers.Z /= n;
+
+			Ent->ent_anim.Rot.Y = (float)(atan2((double)vers.X,
+				(double)vers.Z) * INVPIOVER180);
+			Ent->ent_anim.Rot.X = (float)(asin((double)vers.Y)
+				* INVPIOVER180);
+		}
+	}
+
+	Launch(Ent, munition, vitesse);
+
+	Ent->ent_anim.Rot.X = sauve_x;
+	Ent->ent_anim.Rot.Y = sauve_y;
+
+	// Le depart du coup. Un tromblon a poudre noire crache etincelles et
+	// fumee ; une arbalete, rien.
+	if(arme != GUN1)
+	{
+		fx_Particule(phy_TirOrigine, 34, GLYELLOW);
+		fx_Particule(phy_TirOrigine, 18, GLRED);
+	}
+
+	// Le son de l'arme, celui du joueur : la detente de l'arbalete ou
+	// le coup de tromblon.
+	ds_PlaySound3D(arme == GUN1 ? 2 : 29,
+		phy_TirOrigine, phy_TirOrigine);
+}
+
+
+// Coupe l'elan d'une creature qui passe a l'arret.
+//
+// Le moteur cessait de la POUSSER sans couper sa VITESSE : elle
+// continuait sur sa lancee en jouant l'animation immobile, et donnait
+// l'impression de glisser sur le sol. On l'amortit donc franchement,
+// en se calant sur la duree de l'image pour ne pas dependre du nombre
+// d'images par seconde.
+//
+// La composante verticale est laissee intacte : c'est la gravite, et la
+// figer ferait leviter les creatures.
+void monster_Freine(pEntity Ent)
+{
+	float	garde;
+
+	if(!Ent)
+		return;
+
+	garde = 1.0f - gFrameTime_msec * 0.012f;
+
+	if(garde < 0.0f)
+		garde = 0.0f;
+
+	Ent->ent_anim.Pos_Vel.X *= garde;
+	Ent->ent_anim.Pos_Vel.Z *= garde;
+	Ent->ent_anim.Pos_Acc.X = 0.0f;
+	Ent->ent_anim.Pos_Acc.Z = 0.0f;
+}
+
+
 
 int		gNumberOfMonsters=0;
 int		gKilledDeplas=0;
@@ -903,7 +1051,7 @@ matrix_mode:
 			}
 			else if(MonsterEnt->entity_id == DEPLA)
 			{
-				Launch(MonsterEnt,DEPLASPIKE,0.7f);
+				monster_TireTromblon(MonsterEnt);
 			}
 			else
 			{
@@ -921,6 +1069,7 @@ matrix_mode:
 	{
 		case 0:
 		msk_ChangeAnim(MonsterEnt,model,MSK_THINK);
+		monster_Freine(MonsterEnt);
 		break;
 
 		case 1:
@@ -942,6 +1091,7 @@ matrix_mode:
 
 		case 4:
 		msk_ChangeAnim(MonsterEnt,model,MSK_THINK);
+		monster_Freine(MonsterEnt);
 		break;
 
 		case 5:

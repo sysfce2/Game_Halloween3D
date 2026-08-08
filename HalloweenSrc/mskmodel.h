@@ -228,6 +228,7 @@ hBool	msk_LoadData(Model *msk_model, char *name);
 hBool	msk_LoadDataChemin(Model *msk_model, char *dossier, char *name, hBool h3d_permis);
 hBool	msk_LoadMS3D(Model *msk_model, char *name);
 int	msk_TrouveOs(Model *model, int maID, const char *nom);
+hBool	msk_PositionOs(Model *model, int maID, const char *nom, float out[3]);
 hBool	msk_LoadH3D(Model *model, char *chemin);
 hBool	msk_LoadDataFrom(Model *msk_model, char *name, const char *sous);
 void	msk_InitModel(Model *msk_model);

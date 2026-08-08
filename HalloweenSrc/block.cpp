@@ -87,7 +87,17 @@ cvar_t		gunhandx = { GUNHANDX, "0", 0.0f, NULL };
 cvar_t		gunhandy = { GUNHANDY, "0", 0.0f, NULL };
 cvar_t		gunhandz = { GUNHANDZ, "0", 0.0f, NULL };
 cvar_t		gunhandrot = { GUNHANDROT, "0", 0.0f, NULL };
-cvar_t		gunhandsize = { GUNHANDSIZE, "1", 1.0f, NULL };
+cvar_t		gunhandsize = { GUNHANDSIZE, "0.72", 0.72f, NULL };
+cvar_t		gunhandflip = { GUNHANDFLIP, "1", 1.0f, NULL };
+
+// Lequel des deux axes transverses de l'arme reste horizontal : celui
+// des branches de l'arbalete. 1 = Y du modele, 0 = Z.
+cvar_t		gunhandaxe = { GUNHANDAXE, "1", 1.0f, NULL };
+
+// Vitesse de toutes les creatures, en facteur de leur allure d'origine.
+// Chacune garde son temperament relatif — la chauve-souris reste plus
+// vive que la momie — c'est l'ensemble qui ralentit.
+cvar_t		monsterspeed = { MONSTERSPEED, "0.75", 0.75f, NULL };
 
 
 static blkchunk_t	*blk_chunks = NULL;
@@ -3712,6 +3722,88 @@ static float blk_PorteeSonde(pEntity Ent, vect_t n)
 	return r + s * 0.6f;
 }
 
+// Y a-t-il un polygone de la map juste sous ce point ?
+//
+// La map centrale n'est pas cubisee : elle n'a aucune grille a
+// interroger, et c'est pour cela que les araignees n'y grimpaient nulle
+// part. On sonde donc la geometrie elle-meme, en cherchant une face
+// proche dont le plan regarde vers nous.
+static hBool blk_SurfacePolygone(vect_t point, vect_t n, float portee)
+{
+	Face_t	*f;
+	float	limite = portee + 6.0f;
+
+	if(PolyList == NULL)
+		return false;
+
+	for(f = PolyList; f; f = f->Next)
+	{
+		float	d, dx, dy, dz;
+
+		// La face doit nous faire face : une paroi vue de dos ne porte
+		// personne.
+		if(f->Plan.VecteurNormal.X * n.X
+			+ f->Plan.VecteurNormal.Y * n.Y
+			+ f->Plan.VecteurNormal.Z * n.Z < 0.5f)
+			continue;
+
+		// Rejet rapide sur le premier sommet : sans lui, on parcourrait
+		// mille faces par sonde et par araignee.
+		dx = f->Vertice[0].X - point.X;
+		dy = f->Vertice[0].Y - point.Y;
+		dz = f->Vertice[0].Z - point.Z;
+
+		if(dx * dx + dy * dy + dz * dz > 200.0f * 200.0f)
+			continue;
+
+		// Distance au PLAN de la face.
+		d = (point.X - f->Plan.PointOnPlane.X) * f->Plan.VecteurNormal.X
+			+ (point.Y - f->Plan.PointOnPlane.Y) * f->Plan.VecteurNormal.Y
+			+ (point.Z - f->Plan.PointOnPlane.Z) * f->Plan.VecteurNormal.Z;
+
+		if(d < -2.0f || d > limite)
+			continue;
+
+		// Et dans l'emprise de la face, pas seulement de son plan
+		// infini : on se contente du rayon de son premier sommet, ce
+		// qui suffit pour des murs de map.
+		{
+			float	cx = 0.0f, cy = 0.0f, cz = 0.0f;
+			float	r2 = 0.0f;
+			int	v;
+
+			for(v = 0; v < f->NumberOfVertices; v++)
+			{
+				cx += f->Vertice[v].X;
+				cy += f->Vertice[v].Y;
+				cz += f->Vertice[v].Z;
+			}
+			cx /= (float)f->NumberOfVertices;
+			cy /= (float)f->NumberOfVertices;
+			cz /= (float)f->NumberOfVertices;
+
+			for(v = 0; v < f->NumberOfVertices; v++)
+			{
+				float	ex = f->Vertice[v].X - cx;
+				float	ey = f->Vertice[v].Y - cy;
+				float	ez = f->Vertice[v].Z - cz;
+				float	e2 = ex * ex + ey * ey + ez * ez;
+
+				if(e2 > r2)
+					r2 = e2;
+			}
+
+			dx = point.X - cx; dy = point.Y - cy; dz = point.Z - cz;
+
+			if(dx * dx + dy * dy + dz * dz <= r2)
+				return true;
+		}
+	}
+
+	return false;
+}
+
+
 static hBool blk_SurfacePresente(pEntity Ent, vect_t n)
 {
 	int	x, y, z;
@@ -3721,6 +3813,11 @@ static hBool blk_SurfacePresente(pEntity Ent, vect_t n)
 	sous.X = Ent->ent_anim.Pos.X - n.X * p;
 	sous.Y = Ent->ent_anim.Pos.Y - n.Y * p;
 	sous.Z = Ent->ent_anim.Pos.Z - n.Z * p;
+
+	// Sans grille de blocs — la map centrale — on interroge les
+	// polygones.
+	if(blk_ready == false || blk_chunk_count == 0)
+		return blk_SurfacePolygone(sous, n, p);
 
 	blk_WorldToBlock(sous, &x, &y, &z);
 
@@ -4229,6 +4326,9 @@ static GLint	blk_cel_u_tex = -1, blk_cel_u_time = -1;
 
 // Creatures lachees dans le pre du hub, pour l'ambiance.
 #define BLK_HERBE_CREATURES	8
+
+// Araignees posees contre les parois de l'edifice.
+#define BLK_HERBE_ARAIGNEES	5
 
 // 10 flottants par sommet, voir blk_herbe_v.
 #define BLK_HERBE_FLOATS	10
@@ -5267,6 +5367,9 @@ static const int	blk_bestiaire[BLK_HERBE_CREATURES] =
 };
 
 
+static void blk_PeupleMurs();
+
+
 static void blk_PoseCreature(int type, vect_t pos)
 {
 	ANIMENTITY	anim;
@@ -5393,6 +5496,73 @@ void blk_PeuplerHub()
 
 	if(poses)
 		m_ConsPrint((char *)"herbe: %d creatures lachees dans le pre", poses);
+
+	blk_PeupleMurs();
+}
+
+
+// Des araignees au pied des murs de l'edifice.
+//
+// Semees dans l'herbe elles n'auraient aucune raison d'aller grimper :
+// on les pose contre une paroi verticale, a portee de leur accrochage.
+static void blk_PeupleMurs()
+{
+	Face_t	*f;
+	int	poses = 0;
+	int	saut = 0;
+
+	if(MapDataFormat != MAP_POLYGONS || PolyList == NULL)
+		return;
+
+	for(f = PolyList; f && poses < BLK_HERBE_ARAIGNEES; f = f->Next)
+	{
+		vect_t	p;
+		float	haut = -1e30f, bas = 1e30f;
+		int	v;
+
+		// Une paroi verticale, et assez haute pour qu'y grimper se
+		// voie.
+		if(f->Plan.VecteurNormal.Y > 0.25f
+			|| f->Plan.VecteurNormal.Y < -0.25f)
+			continue;
+
+		for(v = 0; v < f->NumberOfVertices; v++)
+		{
+			if(f->Vertice[v].Y > haut) haut = f->Vertice[v].Y;
+			if(f->Vertice[v].Y < bas) bas = f->Vertice[v].Y;
+		}
+
+		if(haut - bas < 60.0f)
+			continue;
+
+		// Une paroi sur trente : sinon elles se retrouvent toutes
+		// collees au meme mur.
+		if(++saut % 30)
+			continue;
+
+		p.X = p.Y = p.Z = 0.0f;
+		for(v = 0; v < f->NumberOfVertices; v++)
+		{
+			p.X += f->Vertice[v].X;
+			p.Y += f->Vertice[v].Y;
+			p.Z += f->Vertice[v].Z;
+		}
+		p.X /= (float)f->NumberOfVertices;
+		p.Y /= (float)f->NumberOfVertices;
+		p.Z /= (float)f->NumberOfVertices;
+
+		// Legerement DEVANT la paroi, du cote ou elle regarde.
+		p.X += f->Plan.VecteurNormal.X * 14.0f;
+		p.Y  = bas + 12.0f;
+		p.Z += f->Plan.VecteurNormal.Z * 14.0f;
+
+		blk_PoseCreature(MORBAK, p);
+		poses++;
+	}
+
+	if(poses)
+		m_ConsPrint((char *)"murs: %d araignees posees contre l'edifice",
+			poses);
 }
 
 hBool blk_IsReady()
@@ -7745,6 +7915,12 @@ static const char *blk_vue_anims[4] =
 
 static Model	blk_vue_origine[BLK_VUE_NB];
 static Model	blk_vue_blender[BLK_VUE_NB];
+
+// Variante moins anguleuse, chargee depuis model/hd/. Elle sert a juger
+// ce que la subdivision apporte, et ce qu'elle coute.
+static Model	blk_vue_hd[BLK_VUE_NB];
+static hBool	blk_vue_hd_ok[BLK_VUE_NB];
+static hBool	blk_vue_hd_actif = false;
 static hBool	blk_vue_prete[BLK_VUE_NB];
 static hBool	blk_vue_a_blender[BLK_VUE_NB];
 static int	blk_vue_creature = 0;
@@ -7753,6 +7929,17 @@ static float	blk_vue_cap = 0.0f;
 static hBool	blk_vue_tourne = true;
 static ENTITY	blk_vue_ent;
 static int	blk_vue_touche = 0;
+
+// Arme montree dans la galerie. En jeu elle est tiree au sort a la
+// naissance ; ici on veut pouvoir comparer les deux a volonte.
+static int	blk_vue_arme = GUN3;
+
+// Le coup tire dans la galerie. Origine et direction sont FIGEES a
+// l'instant du tir : un projectile part une fois et poursuit sa route,
+// il ne suit pas le bras qui recule.
+static float	blk_vue_tir = -1.0f;
+static float	blk_vue_tir_pos[3];
+static float	blk_vue_tir_dir[3];
 
 
 // Charge une creature a la demande : les deux jeux de fichiers d'un coup
@@ -7778,12 +7965,160 @@ static void blk_VueCharge(int i)
 	// A droite, ce que produit la chaine aujourd'hui : le .h3d s'il
 	// existe, les .ms3d sinon.
 	blk_vue_a_blender[i] = msk_LoadData(&blk_vue_blender[i], nom);
+
+	// La variante affinee, si elle a ete construite. On verifie qu'elle
+	// porte VRAIMENT une animation : un chargement partiellement
+	// reussi laisserait un modele vide, et le dessiner planterait.
+	blk_vue_hd_ok[i] = msk_LoadDataFrom(&blk_vue_hd[i], nom, "hd/");
+
+	if(blk_vue_hd_ok[i])
+	{
+		if(blk_vue_hd[i].BoneAnim[0][0] == NULL
+			|| blk_vue_hd[i].m_numMeshes == 0
+			|| blk_vue_hd[i].m_pVertices == NULL)
+		{
+			blk_vue_hd_ok[i] = false;
+			m_ConsPrint((char *)"creatures: variante affinee de %s inutilisable",
+				nom);
+		}
+	}
 }
 
 
-static void blk_VueDessineModele(Model *m, float x, float taille)
+// La munition tiree dans la galerie : un trait lumineux qui part de la
+// gueule de l'arme et file devant. Il ne remplace pas le projectile du
+// jeu — il montre d'ou celui-ci partirait, ce qui est precisement le
+// reglage difficile a juger autrement.
+// La munition tiree dans la galerie : un trait lumineux lance depuis la
+// gueule de l'arme. Son origine et sa direction ont ete relevees au
+// moment du tir et ne bougent plus — c'est ce qui la distingue d'un
+// decor accroche a l'arme.
+static void blk_VueTraceur()
 {
-	if(m->m_numMeshes == 0)
+	float	pos[3], avance;
+	int	munition;
+
+	if(blk_vue_tir < 0.0f || blk_vue_tir > 0.9f)
+		return;
+
+	// La munition de l'arme, celle du jeu : une fleche pour l'arbalete,
+	// un plomb pour le tromblon.
+	munition = (blk_vue_arme == GUN1) ? FLECHE : SPINE;
+
+	// La munition part de la gueule, pas de la main.
+	avance = 26.0f + blk_vue_tir * 420.0f;
+
+	// La lueur du depart, brieve, A LA GUEULE — pas a la main. La gueule
+	// se trouve a (longueur - marge) x echelle devant elle, soit 26
+	// unites pour l'une comme pour l'autre arme, l'echelle etant
+	// normalisee sur la longueur.
+	if(blk_vue_tir < 0.12f && blk_vue_arme != GUN1)
+	{
+		float	r = 3.0f + blk_vue_tir * 90.0f;
+		float	a = 1.0f - blk_vue_tir / 0.12f;
+		float	g[3];
+		int	k;
+
+		g[0] = blk_vue_tir_pos[0] + blk_vue_tir_dir[0] * 26.0f;
+		g[1] = blk_vue_tir_pos[1] + blk_vue_tir_dir[1] * 26.0f;
+		g[2] = blk_vue_tir_pos[2] + blk_vue_tir_dir[2] * 26.0f;
+
+		glDisable(GL_TEXTURE_2D);
+		glDepthMask(GL_FALSE);
+		glEnable(GL_BLEND);
+		glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+		glColor4f(1.0f, 0.85f, 0.35f, a);
+
+		glBegin(GL_TRIANGLES);
+		for(k = 0; k < 10; k++)
+		{
+			float	c = (float)cos(k * 0.6283f), s2 = (float)sin(k * 0.6283f);
+
+			glVertex3f(g[0], g[1], g[2]);
+			glVertex3f(g[0] + c * r, g[1] + s2 * r, g[2] + c * r * 0.4f);
+			glVertex3f(g[0] + c * r * 0.6f, g[1] + s2 * r * 1.4f,
+				g[2] - s2 * r * 0.4f);
+		}
+		glEnd();
+
+		glDisable(GL_BLEND);
+		glDepthMask(GL_TRUE);
+		glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+		glEnable(GL_TEXTURE_2D);
+	}
+
+	pos[0] = blk_vue_tir_pos[0] + blk_vue_tir_dir[0] * avance;
+	pos[1] = blk_vue_tir_pos[1] + blk_vue_tir_dir[1] * avance;
+	pos[2] = blk_vue_tir_pos[2] + blk_vue_tir_dir[2] * avance;
+
+	if(munition == FLECHE)
+	{
+		// La pointe de la fleche est du cote oppose a son axe de
+		// modele : sans ce retournement elle vole a reculons.
+		float	sens[3];
+
+		sens[0] = -blk_vue_tir_dir[0];
+		sens[1] = -blk_vue_tir_dir[1];
+		sens[2] = -blk_vue_tir_dir[2];
+
+		gl_ModeleOriente(munition, pos, sens, 1.6f);
+		return;
+	}
+
+	// Le tromblon crache une GERBE. Un plomb unique ne se voyait pas et
+	// ne disait rien de l'arme ; on en montre plusieurs, ecartes autour
+	// de l'axe du tir, comme Launch le fait en jeu.
+	{
+		// Neuf plombs, ecartes davantage : une gerbe se reconnait a
+		// son ouverture, pas au nombre de grains.
+		static const float	ecart[9][2] =
+		{
+			{  0.000f,  0.000f },
+			{  0.085f,  0.045f }, { -0.070f,  0.080f },
+			{  0.050f, -0.090f }, { -0.090f, -0.035f },
+			{  0.130f, -0.020f }, { -0.020f,  0.135f },
+			{ -0.125f, -0.075f }, {  0.060f,  0.115f }
+		};
+		float	lat[3], vert[3], n;
+		int	k;
+
+		// Deux directions perpendiculaires au tir, pour ecarter les
+		// plombs autour de lui.
+		lat[0] = -blk_vue_tir_dir[2]; lat[1] = 0.0f; lat[2] = blk_vue_tir_dir[0];
+		n = (float)sqrt(lat[0]*lat[0] + lat[2]*lat[2]);
+		if(n < 0.001f) { lat[0] = 1.0f; lat[2] = 0.0f; n = 1.0f; }
+		lat[0] /= n; lat[2] /= n;
+
+		vert[0] = lat[1]*blk_vue_tir_dir[2] - lat[2]*blk_vue_tir_dir[1];
+		vert[1] = lat[2]*blk_vue_tir_dir[0] - lat[0]*blk_vue_tir_dir[2];
+		vert[2] = lat[0]*blk_vue_tir_dir[1] - lat[1]*blk_vue_tir_dir[0];
+
+		for(k = 0; k < 9; k++)
+		{
+			float	p[3], d[3];
+			int	c;
+
+			for(c = 0; c < 3; c++)
+			{
+				d[c] = blk_vue_tir_dir[c]
+					+ lat[c] * ecart[k][0] + vert[c] * ecart[k][1];
+				p[c] = blk_vue_tir_pos[c] + d[c] * avance;
+			}
+
+			gl_ModeleOriente(munition, p, d, 2.0f);
+		}
+	}
+}
+
+
+static void blk_VueDessineModele(Model *m, float x, float taille, hBool arme)
+{
+	// Garde-fou : l'animation courante doit exister. Sans elle,
+	// Model_advanceAnimation dereference un pointeur nul.
+	if(m->m_numMeshes == 0 || m->m_pVertices == NULL)
+		return;
+
+	if(m->BoneAnim[0][m->m_indexBoneAnim[0]] == NULL)
 		return;
 
 	// Le modele est en espace local : c'est a l'appelant de le poser,
@@ -7795,6 +8130,16 @@ static void blk_VueDessineModele(Model *m, float x, float taille)
 
 	Model_advanceAnimation(&blk_vue_ent, m);
 	msk_draw(m, &blk_vue_ent, 1000.0f, 1.0f, 1.0f, 1.0f);
+
+	// L'arme aussi : c'est en la voyant jouer les quatre animations,
+	// cote a cote avec l'original, qu'on regle sa tenue.
+	if(arme)
+	{
+		gl_ArmeSurOs(m, &blk_vue_ent, "handR", blk_vue_arme, NULL,
+			1.0f, 1.0f, 1.0f);
+
+		blk_VueTraceur();
+	}
 
 	glPopMatrix();
 }
@@ -7835,6 +8180,89 @@ static void blk_VueEntrees()
 	if(blk_VueAppui(SDL_SCANCODE_SPACE, 5))
 		blk_vue_tourne = !blk_vue_tourne;
 
+	// H : bascule la variante affinee, pour juger ce que la subdivision
+	// apporte — et ce qu'elle coute.
+	if(blk_VueAppui(SDL_SCANCODE_H, 8))
+	{
+		blk_vue_hd_actif = !blk_vue_hd_actif;
+
+		// La variante affinee n'a jamais recu les changements
+		// d'animation : on la met au diapason en la prenant en main.
+		if(blk_vue_hd_actif && blk_vue_hd_ok[blk_vue_creature])
+			msk_ChangeAnim(&blk_vue_ent,
+				&blk_vue_hd[blk_vue_creature], blk_vue_anim);
+	}
+
+	// A : passe d'une arme a l'autre, pour les juger cote a cote.
+	if(blk_VueAppui(SDL_SCANCODE_A, 6))
+		blk_vue_arme = (blk_vue_arme == GUN3) ? GUN1 : GUN3;
+
+	// T : declenche le tir. On repart du debut meme si l'attaque joue
+	// deja — c'est tout l'interet, pouvoir la rejouer a volonte.
+	if(blk_VueAppui(SDL_SCANCODE_T, 7))
+	{
+		int	k;
+
+		blk_vue_anim = MSK_ATTACK;
+		blk_VueCharge(blk_vue_creature);
+		blk_vue_tir = 0.0f;
+
+		// Releve unique : la ou se trouve la main, et vers ou pointe
+		// le bras, a cet instant precis.
+		{
+			Model	*mv = blk_vue_a_blender[blk_vue_creature]
+				? &blk_vue_blender[blk_vue_creature]
+				: &blk_vue_origine[blk_vue_creature];
+			int	ib = msk_TrouveOs(mv, 0, "armR");
+			float	n;
+
+			if(msk_PositionOs(mv, 0, "handR", blk_vue_tir_pos) == false
+				|| ib < 0)
+			{
+				blk_vue_tir = -1.0f;
+			}
+			else
+			{
+				const float	*coude = mv->BoneAnim[0][mv->m_indexBoneAnim[0]]
+						->m_pJoints[ib].m_final.m_matrix;
+
+				blk_vue_tir_dir[0] = blk_vue_tir_pos[0] - coude[12];
+				blk_vue_tir_dir[1] = blk_vue_tir_pos[1] - coude[13];
+				blk_vue_tir_dir[2] = blk_vue_tir_pos[2] - coude[14];
+
+				n = (float)sqrt(blk_vue_tir_dir[0] * blk_vue_tir_dir[0]
+					+ blk_vue_tir_dir[1] * blk_vue_tir_dir[1]
+					+ blk_vue_tir_dir[2] * blk_vue_tir_dir[2]);
+
+				if(n < 0.001f)
+					blk_vue_tir = -1.0f;
+				else
+				{
+					blk_vue_tir_dir[0] /= n;
+					blk_vue_tir_dir[1] /= n;
+					blk_vue_tir_dir[2] /= n;
+				}
+			}
+		}
+
+		for(k = 0; k < 2; k++)
+		{
+			Model	*m = k ? &blk_vue_blender[blk_vue_creature]
+					: &blk_vue_origine[blk_vue_creature];
+
+			if(k && blk_vue_a_blender[blk_vue_creature] == false)
+				continue;
+
+			msk_ChangeAnim(&blk_vue_ent, m, MSK_ATTACK);
+			Model_restart(&blk_vue_ent, m);
+
+			// Un tir se joue UNE fois. En boucle, on ne verrait plus
+			// ni le depart du coup ni le retour de l'arme.
+			if(m->BoneAnim[0][MSK_ATTACK])
+				m->BoneAnim[0][MSK_ATTACK]->m_looping = false;
+		}
+	}
+
 	if(blk_vue_creature != avant_creature || blk_vue_anim != avant_anim)
 	{
 		// Relancer les deux animations ensemble : decalees, on
@@ -7844,6 +8272,9 @@ static void blk_VueEntrees()
 			blk_vue_anim);
 		if(blk_vue_a_blender[blk_vue_creature])
 			msk_ChangeAnim(&blk_vue_ent, &blk_vue_blender[blk_vue_creature],
+				blk_vue_anim);
+		if(blk_vue_hd_ok[blk_vue_creature])
+			msk_ChangeAnim(&blk_vue_ent, &blk_vue_hd[blk_vue_creature],
 				blk_vue_anim);
 	}
 
@@ -7866,9 +8297,13 @@ void blk_VueCreatures()
 	i = blk_vue_creature;
 	blk_VueCharge(i);
 	blk_vue_ent.parent_id = 0;
+	blk_vue_ent.mst_arme = blk_vue_arme;
 
 	if(blk_vue_tourne)
 		blk_vue_cap += gFrameTime_msec * 0.04f;
+
+	if(blk_vue_tir >= 0.0f)
+		blk_vue_tir += gFrameTime_msec * 0.0012f;
 
 	// Camera propre au visualiseur, posee devant les deux modeles. On
 	// restaure celle du jeu en sortant : la partie continue derriere.
@@ -7891,10 +8326,14 @@ void blk_VueCreatures()
 	glEnable(GL_TEXTURE_2D);
 	glDisable(GL_CULL_FACE);
 
-	blk_VueDessineModele(&blk_vue_origine[i], -45.0f, 1.6f);
+	blk_VueDessineModele(&blk_vue_origine[i], -45.0f, 1.6f, false);
 
-	if(blk_vue_a_blender[i])
-		blk_VueDessineModele(&blk_vue_blender[i], 45.0f, 1.6f);
+	if(blk_vue_hd_actif && blk_vue_hd_ok[i])
+		blk_VueDessineModele(&blk_vue_hd[i], 45.0f, 1.6f,
+			gunhand.value != 0.0f && i == 0);
+	else if(blk_vue_a_blender[i])
+		blk_VueDessineModele(&blk_vue_blender[i], 45.0f, 1.6f,
+			gunhand.value != 0.0f && i == 0);
 
 	gCamera = sauve;
 
@@ -7904,6 +8343,12 @@ void blk_VueCreatures()
 		blk_vue_a_blender[i] ? "chaine Blender" : "MANQUANT");
 	g_DispString(13, (char *)"fleches G/D: creature   H/B: animation");
 	g_DispString(13, (char *)"espace: rotation        echap: sortir");
+	g_DispString(13, (char *)"A: arme -> %s        T: tirer",
+		blk_vue_arme == GUN3 ? "tromblon" : "arbalete");
+	g_DispString(13, (char *)"H: maillage -> %s",
+		blk_vue_hd_actif
+			? (blk_vue_hd_ok[i] ? "affine" : "affine ABSENT")
+			: "normal");
 }
 
 
@@ -7933,6 +8378,9 @@ void dev_RegisterVars()
 	Cvar_RegisterVariable(&gunhandz);
 	Cvar_RegisterVariable(&gunhandrot);
 	Cvar_RegisterVariable(&gunhandsize);
+	Cvar_RegisterVariable(&gunhandflip);
+	Cvar_RegisterVariable(&gunhandaxe);
+	Cvar_RegisterVariable(&monsterspeed);
 	Cvar_RegisterVariable(&blockonly);
 	Cvar_RegisterVariable(&mousegrab);
 	Cvar_RegisterVariable(&mouselook);

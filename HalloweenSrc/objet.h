@@ -108,6 +108,9 @@ typedef struct tag_entity
 
 	// Comportement de surface : les chauves-souris se posent et
 	// repartent, les araignees marchent aux murs et au plafond.
+	// Arme portee par la creature, choisie a sa naissance. Zero quand
+	// elle n'en porte pas.
+	int			mst_arme;
 	int			mst_etat;
 	float		mst_timer;
 	vect_t		mst_normale;
@@ -157,6 +160,7 @@ pEntity		o_FindEntityFromID(float id);
 void		o_RemoveEntityFromList_Pos(vect_t pos);
 void		o_RemoveEntityFromList_ID(float id);
 void		o_RemoveEntityFromList(pEntity remove);
+int		o_ArmeDeCreature(pEntity Ent);
 void		o_ClearAnimFields(ANIMENTITY *anim);
 void		o_UpdateEntities();
 hBool		o_IsVisible(pEntity Ent);
