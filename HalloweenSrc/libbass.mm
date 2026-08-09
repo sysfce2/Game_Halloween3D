@@ -355,7 +355,11 @@ hBool lb_LoadMusicStream(char* path)
 
     // Prepare the player
     [gMusicPlayer prepareToPlay];
-    gMusicPlayer.numberOfLoops = 0; // Play once
+    // En boucle, indefiniment.
+    //
+    // La musique s'arretait a la fin du morceau et rien ne la relancait :
+    // on jouait ensuite dans le silence. -1 boucle sans fin.
+    gMusicPlayer.numberOfLoops = -1;
 
     printf("ds_LoadStreamWAVE %s\n", path);
     return true;
@@ -366,6 +370,15 @@ hBool lb_LoadMusicStream(char* path)
 
 void lb_PlayMusic(int volume)
 {
+    // La boucle est reposee ICI aussi.
+    //
+    // Elle etait reglee a la creation du lecteur, mais play peut etre
+    // rappele sur un lecteur existant — et rien ne garantit alors que le
+    // reglage ait survecu a un stop. C'est peu couteux et cela ferme le
+    // cas.
+    if (gMusicPlayer)
+        gMusicPlayer.numberOfLoops = -1;
+
 #ifdef __APPLE__
     if (!gMusicPlayer) {
         printf("[DEBUG] lb_PlayMusic: No music player!\n");

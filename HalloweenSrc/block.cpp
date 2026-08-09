@@ -5,6 +5,7 @@
  ********************************************************/
 
 #include "alloween.cpp"
+#include "musicplayer.h"
 
 #ifndef H_WINDOWS
 #include <sys/stat.h>
@@ -109,6 +110,28 @@ cvar_t		manoir = { MANOIR, "0", 0.0f, NULL };
 // corps flotte loin du mur.
 cvar_t		blk_colle = { BLKCOLLE, "0.85", 0.85f, NULL };
 
+// Delai minimal entre deux coups d'une creature armee, en millisecondes.
+cvar_t		monstercadence = { MONSTERCADENCE, "1000", 1000.0f, NULL };
+
+// Hauteur des yeux du fantome, en espace modele.
+cvar_t		spectreoeil = { SPECTREOEIL, "15.8", 15.8f, NULL };
+
+// Duree d'un cycle jour-nuit complet, en secondes.
+cvar_t		cycledureee = { CYCLEDUREE, "120", 120.0f, NULL };
+
+// Nombre de coups de massue pour abattre un bloc.
+cvar_t		massuecoups = { MASSUECOUPS, "4", 4.0f, NULL };
+
+// Brume au sol de la map centrale.
+cvar_t		brume = { BRUME, "1", 1.0f, NULL };
+
+// Le lance bombes tire des roquettes.
+cvar_t		roquette = { ROQUETTEVAR, "1", 1.0f, NULL };
+
+// Avancee du cycle, relue par le reste du moteur pour accorder
+// l'eclairage du decor a celui du ciel.
+float		blk_nuit = 0.0f;
+
 
 static blkchunk_t	*blk_chunks = NULL;
 static int		blk_chunk_count = 0;
@@ -129,6 +152,11 @@ static char		blk_loaded_map[256] = { 0 };
 static int		blk_pending_map = -1;
 
 static void		blk_ClearWorld();
+
+// Le manoir est-il bati dans la grille courante ? Declare ici parce que
+// blk_Draw, qui vide le monde au changement de map, doit pouvoir le
+// desarmer.
+static hBool		man_bati = false;
 
 static void		blk_BuildTestStructure();
 static hBool		blk_MenuInput();
@@ -2158,6 +2186,12 @@ void blk_Draw()
 
 		blk_ClearWorld();
 
+		// Le manoir s'en va avec la grille. Son garde-fou « deja bati »
+		// evite de le reconstruire a chaque chargement du hub ; sans
+		// cette remise a zero, revenir d'une autre map le sautait
+		// aussi, et la map centrale ne s'affichait plus du tout.
+		man_bati = false;
+
 		blk_auto_done = false;
 		blk_demo_done = false;
 		blk_journal_replayed = false;
@@ -3199,6 +3233,7 @@ void blk_CartographieEx(hBool verbeux)
 		{
 			if(Ent->entity_id == MORBAK) nom = "morbak";
 			else if(Ent->entity_id == ZEBAT) nom = "zebat";
+			else if(Ent->entity_id == FANTOME) nom = "fantome";
 			else if(Ent->entity_id == ZEMUMMY) nom = "momie";
 			else if(Ent->entity_id == SUBZERAT) nom = "subzerat";
 			else if(Ent->entity_id == STOP2) nom = "sortie";
@@ -4558,6 +4593,7 @@ static const char *blk_herbe_fs =
 	"#version 120\n"
 	"uniform vec3 u_lum;\n"
 	"uniform vec3 u_sol;\n"
+	"uniform float u_nuit;\n"
 	"varying float v_t;\n"
 	"varying float v_graine;\n"
 	"varying float v_fondu;\n"
@@ -4622,8 +4658,948 @@ static const char *blk_herbe_fs =
 	"	// Fondu lointain vers la teinte du sol : le pre se ferme au lieu\n"
 	"	// de s'effilocher en points scintillants.\n"
 	"	col = mix(u_sol, col, clamp(v_fondu, 0.0, 1.0));\n"
+	"	// La nuit : on assombrit, et on refroidit. Baisser seulement\n"
+	"	// la luminosite donnerait un vert sale ; c'est le glissement\n"
+	"	// vers le bleu qui fait lire l'obscurite.\n"
+	"	col = mix(col, col * vec3(0.16, 0.21, 0.34), u_nuit);\n"
 	"	gl_FragColor = vec4(col, 1.0);\n"
 	"}\n";
+
+
+// Le spectre du fantome, en GLSL.
+//
+// Les creatures sont soumises par le chemin fixed function, ce qui
+// semblait interdire un shader. Mais en GLSL 1.20 sur un contexte de
+// compatibilite, gl_Vertex et les matrices integrees restent accessibles
+// depuis un programme : il suffit donc de le lier autour du dessin, sans
+// toucher a la soumission des sommets.
+//
+// La normale ne fait pas partie de ce que le moteur envoie. On la
+// reconstruit dans le fragment par les derivees de la position en espace
+// oeil — ce qui donne la normale de FACETTE, exacte ici puisque le
+// modele est facette de toute facon.
+static const char *blk_spectre_vs =
+	"#version 120\n"
+	"varying vec3 v_oeil;\n"
+	"varying vec3 v_obj;\n"
+	"void main()\n"
+	"{\n"
+	"	vec4 e = gl_ModelViewMatrix * gl_Vertex;\n"
+	"	v_oeil = e.xyz;\n"
+	"	v_obj = gl_Vertex.xyz;\n"
+	"	gl_Position = gl_ProjectionMatrix * e;\n"
+	"}\n";
+
+static const char *blk_spectre_fs =
+	"#version 120\n"
+	"uniform float u_time;\n"
+	"uniform float u_oeil;\n"
+	"uniform float u_att;\n"
+	"uniform float u_voile;\n"
+	"varying vec3 v_oeil;\n"
+	"varying vec3 v_obj;\n"
+	"void main()\n"
+	"{\n"
+	"	vec3 n = normalize(cross(dFdx(v_oeil), dFdy(v_oeil)));\n"
+	"	vec3 v = normalize(-v_oeil);\n"
+	"	// Fresnel : un spectre est presque invisible de face et vif\n"
+	"	// sur ses bords. C'est ce contraste qui le fait lire comme\n"
+	"	// une presence et non comme un objet vert.\n"
+	"	float f = pow(1.0 - abs(dot(n, v)), 2.4);\n"
+	"	// Deux ondes lentes remontent le corps : l'ectoplasme coule.\n"
+	"	float o1 = 0.5 + 0.5 * sin(v_obj.y * 0.34 - u_time * 2.3);\n"
+	"	float o2 = 0.5 + 0.5 * sin(v_obj.y * 0.11 + u_time * 0.8);\n"
+	"	// Filaments verticaux, pour que la matiere ne soit pas lisse.\n"
+	"	float fil = 0.5 + 0.5 * sin(atan(v_obj.z, v_obj.x) * 7.0\n"
+	"		+ v_obj.y * 0.2 - u_time * 1.1);\n"
+	"	float corps = 0.045 + 0.075 * o1 * o2 + 0.03 * fil;\n"
+	"	float bord = f * (0.80 + 0.20 * sin(u_time * 3.1));\n"
+	"	vec3 vert = vec3(0.10, 1.00, 0.28);\n"
+	"	vec3 clair = vec3(0.62, 1.00, 0.78);\n"
+	"	vec3 col = mix(vert, clair, bord);\n"
+	"	// Les yeux, sans geometrie.\n"
+	"	//\n"
+	"	// Le shader connait la position en espace modele : deux\n"
+	"	// orbites y sont donc definies par leur centre, et le meme\n"
+	"	// calcul vaut pour le maillage affine, qui partage ces\n"
+	"	// coordonnees. Une orbite sombre creusee dans l'ectoplasme,\n"
+	"	// avec une pupille vive au fond — c'est le contraste qui\n"
+	"	// donne le regard, pas la forme.\n"
+	"	//\n"
+	"	// L'avant du modele est vers les Z POSITIFS.\n"
+	"	//\n"
+	"	// J'avais suppose l'inverse, en me fiant a la convention des\n"
+	"	// creatures d'origine ; les yeux se retrouvaient donc dans le\n"
+	"	// dos. Le fantome est ne dans Blender, avec sa propre\n"
+	"	// orientation : il ne devait rien a cette convention.\n"
+	"	float orbite = 0.0;\n"
+	"	float pupille = 0.0;\n"
+	"	if(v_obj.z > 1.0)\n"
+	"	{\n"
+	"		vec3 g = vec3(-3.4, u_oeil, 6.2);\n"
+	"		vec3 d = vec3( 3.4, u_oeil, 6.2);\n"
+	"		float m = min(length(v_obj - g), length(v_obj - d));\n"
+	"		orbite = 1.0 - smoothstep(1.5, 3.2, m);\n"
+	"		pupille = 1.0 - smoothstep(0.0, 1.3, m);\n"
+	"	}\n"
+	"	// L'orbite mange la matiere, la pupille brule.\n"
+	"	col = mix(col, vec3(0.02, 0.10, 0.04),\n"
+	"		  orbite * 0.92 * (1.0 - u_voile));\n"
+	"	col += vec3(0.55, 1.00, 0.62) * pupille * 2.6;\n"
+	"	// L'attaque : le spectre s'embrase.\n"
+	"	//\n"
+	"	// Trois choses a la fois, et c'est leur simultaneite qui fait\n"
+	"	// l'effet : des anneaux d'energie remontent le corps, la\n"
+	"	// matiere passe du vert au blanc incandescent, et le regard\n"
+	"	// devient une braise. Un simple eclaircissement aurait juste\n"
+	"	// donne un fantome plus clair.\n"
+	"	if(u_att > 0.001)\n"
+	"	{\n"
+	"		float anneau = sin(v_obj.y * 0.55 - u_time * 16.0);\n"
+	"		anneau = pow(max(anneau, 0.0), 6.0);\n"
+	"		float souffle = u_att * u_att;\n"
+	"		corps += anneau * souffle * 0.85;\n"
+	"		bord *= 1.0 + souffle * 2.2;\n"
+	"		col = mix(col, vec3(0.85, 1.00, 0.90),\n"
+	"			  souffle * (0.35 + 0.65 * anneau));\n"
+	"		// La braise du regard, qui vire a l'orange.\n"
+	"		col += vec3(1.00, 0.45, 0.12) * pupille * souffle * 3.0;\n"
+	"	}\n"
+	"	// L'effacement : le corps s'en va, le regard reste.\n"
+	"	//\n"
+	"	// C'est de ne PAS tout faire disparaitre qui rend la chose\n"
+	"	// inquietante — deux yeux suspendus dans le vide en disent\n"
+	"	// plus qu'une absence.\n"
+	"	// Un facteur qui tend vers zero ne suffit pas : le liseré de\n"
+	"	// Fresnel est vif, et il en restait un contour fantomatique\n"
+	"	// bien lisible. On coupe donc NET des que l'effacement est\n"
+	"	// engage, et la pupille redouble pour rester seule au monde.\n"
+	"	float reste = 1.0 - smoothstep(0.0, 0.55, u_voile);\n"
+	"	corps *= reste;\n"
+	"	bord *= reste;\n"
+	"	pupille *= 1.0 + u_voile * 1.9;\n"
+	"	// Melange additif : l'alpha ne fait que doser l'apport.\n"
+	"	float a = clamp(corps + bord + pupille * 0.9, 0.0, 1.0);\n"
+	"	gl_FragColor = vec4(col * (corps + bord * 1.35 + pupille * 1.8),\n"
+	"			    a);\n"
+	"}\n";
+
+static GLuint	blk_spectre_prog = 0;
+static int	blk_spectre_tente = 0;
+
+
+// Lie ou delie le programme du spectre. Rend faux s'il n'a pas pu etre
+// bati : l'appelant retombe alors sur le rendu ordinaire.
+hBool blk_SpectreBind(hBool actif)
+{
+	if(gfx_caps.ready == false)
+		return false;
+
+	if(actif == false)
+	{
+		if(blk_spectre_prog)
+			GFX_UseProgram(0);
+		return true;
+	}
+
+	if(blk_spectre_tente == 0)
+	{
+		blk_spectre_tente = 1;
+		blk_spectre_prog = gfx_BuildProgram(blk_spectre_vs, blk_spectre_fs);
+	}
+
+	if(blk_spectre_prog == 0)
+		return false;
+
+	GFX_UseProgram(blk_spectre_prog);
+	GFX_Uniform1f(GFX_GetUniformLocation(blk_spectre_prog, "u_time"),
+		(float)disp_GetClock() * 0.001f);
+
+	// Hauteur des orbites, en espace modele.
+	//
+	// L'exporteur RECENTRE le modele sur sa boite avant d'ecrire : les
+	// yeux, dessines a 25 dans le generateur, se retrouvent plus bas
+	// dans le fichier. La valeur est donc reglable en jeu plutot que
+	// devinee — « spectreoeil 16 » suffit a les remonter.
+	GFX_Uniform1f(GFX_GetUniformLocation(blk_spectre_prog, "u_oeil"),
+		spectreoeil.value);
+
+	GFX_Uniform1f(GFX_GetUniformLocation(blk_spectre_prog, "u_att"),
+		msk_spectre_attaque);
+
+	GFX_Uniform1f(GFX_GetUniformLocation(blk_spectre_prog, "u_voile"),
+		msk_spectre_voile);
+
+	return true;
+}
+
+
+// Brume au sol.
+//
+// Des nappes horizontales empilees juste au dessus du terrain, dont la
+// matiere est entierement calculee dans le fragment : deux octaves de
+// bruit qui derivent a des vitesses differentes, ce qui evite le motif
+// qui se repete quand une seule couche glisse.
+//
+// Trois nappes plutot qu'une : c'est leur superposition, vue de biais,
+// qui donne l'epaisseur. Une seule couche se lit toujours comme une
+// decalcomanie posee sur le sol.
+//
+// La transparence tombe vers les bords de chaque nappe et augmente avec
+// la distance : la brume doit noyer l'horizon sans masquer ce qui est
+// sous notre nez.
+static const char *blk_brume_vs =
+	"#version 120\n"
+	"varying vec3 v_monde;\n"
+	"varying vec3 v_oeil;\n"
+	"void main()\n"
+	"{\n"
+	"	v_monde = gl_Vertex.xyz;\n"
+	"	vec4 e = gl_ModelViewMatrix * gl_Vertex;\n"
+	"	v_oeil = e.xyz;\n"
+	"	gl_Position = gl_ProjectionMatrix * e;\n"
+	"}\n";
+
+static const char *blk_brume_fs =
+	"#version 120\n"
+	"uniform float u_time;\n"
+	"uniform float u_nuit;\n"
+	"uniform float u_couche;\n"
+	"float alea(vec2 p)\n"
+	"{\n"
+	"	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);\n"
+	"}\n"
+	"float bruit(vec2 p)\n"
+	"{\n"
+	"	vec2 i = floor(p);\n"
+	"	vec2 f = fract(p);\n"
+	"	f = f * f * (3.0 - 2.0 * f);\n"
+	"	return mix(mix(alea(i), alea(i + vec2(1.0, 0.0)), f.x),\n"
+	"		   mix(alea(i + vec2(0.0, 1.0)),\n"
+	"		       alea(i + vec2(1.0, 1.0)), f.x), f.y);\n"
+	"}\n"
+	"float fbm(vec2 p)\n"
+	"{\n"
+	"	float v = 0.0, a = 0.5;\n"
+	"	int i;\n"
+	"	for(i = 0; i < 4; i++)\n"
+	"	{\n"
+	"		v += a * bruit(p);\n"
+	"		p *= 2.03;\n"
+	"		a *= 0.5;\n"
+	"	}\n"
+	"	return v;\n"
+	"}\n"
+	"varying vec3 v_monde;\n"
+	"varying vec3 v_oeil;\n"
+	"void main()\n"
+	"{\n"
+	"	vec2 p = v_monde.xz * 0.0045;\n"
+	"	float t = u_time * 0.035 + u_couche * 3.7;\n"
+	"	// Deux derives de vitesses et de directions differentes : une\n"
+	"	// seule donnerait un tapis qui glisse.\n"
+	"	float n1 = fbm(p + vec2(t, t * 0.42));\n"
+	"	float n2 = fbm(p * 1.9 + vec2(-t * 0.63, t * 0.21));\n"
+	"	float d = n1 * 0.68 + n2 * 0.32;\n"
+	"	// Le seuil creuse des trouees : une brume pleine cache tout,\n"
+	"	// une brume trouee laisse deviner ce qu'il y a derriere.\n"
+	"	float m = smoothstep(0.30, 0.74, d);\n"
+	"	// Epaisseur TRAVERSEE, et non densite de surface.\n"
+	"	//\n"
+	"	// Une nappe plate vue de dessus ne fait qu'un voile ; vue de\n"
+	"	// biais on en traverse une grande longueur, et c'est cette\n"
+	"	// longueur qui doit epaissir la brume. On la deduit de\n"
+	"	// l'inclinaison du rayon : c'est le terme qui donne le rendu\n"
+	"	// volumetrique, sans avoir a marcher le long du rayon.\n"
+	"	vec3 vue = normalize(v_oeil);\n"
+	"	float rasant = 1.0 / max(abs(vue.y), 0.10);\n"
+	"	rasant = min(rasant, 7.0);\n"
+	"	// Elle s'epaissit aussi avec la distance.\n"
+	"	float dist = length(v_oeil);\n"
+	"	float loin = smoothstep(80.0, 1500.0, dist);\n"
+	"	float a = m * (0.10 + 0.30 * loin) * rasant * 0.55\n"
+	"		* (1.0 - u_couche * 0.10);\n"
+	"	// Les volutes les plus denses s'eclairent : une brume epaisse\n"
+	"	// renvoie la lumiere au lieu de s'assombrir.\n"
+	"	float coeur = smoothstep(0.55, 0.95, d);\n"
+	"	// Violette la nuit, blanche autrement.\n"
+	"	vec3 jour = vec3(0.94, 0.93, 0.90);\n"
+	"	vec3 nuit = vec3(0.46, 0.26, 0.72);\n"
+	"	vec3 col = mix(jour, nuit, u_nuit);\n"
+	"	col += mix(vec3(0.06), vec3(0.30, 0.14, 0.42), u_nuit) * coeur;\n"
+	"	gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));\n"
+	"}\n";
+
+static GLuint	blk_brume_prog = 0;
+static int	blk_brume_tente = 0;
+
+
+// Trois nappes de brume au dessus du terrain.
+void blk_DrawBrume()
+{
+	float	s = blocksize.value;
+	float	etendue = 96.0f * s;
+	int	sol, k;
+
+	if(brume.value == 0.0f || manoir.value == 0.0f)
+		return;
+
+	if(gfx_caps.ready == false || blk_ready == false)
+		return;
+
+	if(blk_brume_tente == 0)
+	{
+		blk_brume_tente = 1;
+		blk_brume_prog = gfx_BuildProgram(blk_brume_vs, blk_brume_fs);
+	}
+
+	if(blk_brume_prog == 0)
+		return;
+
+	sol = (int)(-330.0f / s);
+
+	GFX_UseProgram(blk_brume_prog);
+	GFX_Uniform1f(GFX_GetUniformLocation(blk_brume_prog, "u_time"),
+		(float)disp_GetClock() * 0.001f);
+	GFX_Uniform1f(GFX_GetUniformLocation(blk_brume_prog, "u_nuit"), blk_nuit);
+
+	glPushAttrib(GL_ENABLE_BIT | GL_DEPTH_BUFFER_BIT | GL_CURRENT_BIT);
+	glEnable(GL_BLEND);
+	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	glDisable(GL_LIGHTING);
+	glDisable(GL_TEXTURE_2D);
+	glDisable(GL_CULL_FACE);
+
+	// Profondeur testee mais NON ecrite : les nappes ne doivent pas
+	// s'occulter entre elles, ni cacher ce qui sera dessine apres.
+	glDepthMask(GL_FALSE);
+
+	// Six nappes au lieu de trois, et plus rapprochees : c'est le
+	// nombre de couches traversees qui fait le volume, pas l'opacite de
+	// chacune.
+	for(k = 0; k < 6; k++)
+	{
+		float	y = (float)(sol + 1) * s + (float)k * s * 0.85f;
+
+		GFX_Uniform1f(GFX_GetUniformLocation(blk_brume_prog, "u_couche"),
+			(float)k);
+
+		glBegin(GL_QUADS);
+		glVertex3f(-etendue, y, -etendue);
+		glVertex3f( etendue, y, -etendue);
+		glVertex3f( etendue, y,  etendue);
+		glVertex3f(-etendue, y,  etendue);
+		glEnd();
+	}
+
+	glDepthMask(GL_TRUE);
+	glPopAttrib();
+
+	GFX_UseProgram(0);
+}
+
+
+static int man_Relief(int x, int z);
+
+
+// Les projecteurs au pied du manoir.
+//
+// Des cones de lumiere qui montent du sol et lechent la facade, comme
+// devant un batiment mis en valeur la nuit. Le nerf de l'effet n'est pas
+// le cone lui meme mais son DEGRADE : vif au sol, eteint en hauteur.
+// Un cone d'intensite constante ferait un cornet de papier.
+//
+// Melange additif et profondeur non ecrite : le faisceau s'ajoute a ce
+// qu'il eclaire au lieu de le masquer, et les cones se traversent.
+//
+// Ils ne s'allument que la nuit, ce qui leur donne un role : de jour ils
+// ne feraient que delaver la facade.
+static const char *blk_projo_vs =
+	"#version 120\n"
+	"varying float v_h;\n"
+	"void main()\n"
+	"{\n"
+	"	v_h = gl_MultiTexCoord0.y;\n"
+	"	gl_Position = gl_ModelViewProjectionMatrix * gl_Vertex;\n"
+	"}\n";
+
+static const char *blk_projo_fs =
+	"#version 120\n"
+	"uniform vec3 u_col;\n"
+	"uniform float u_force;\n"
+	"uniform float u_time;\n"
+	"varying float v_h;\n"
+	"void main()\n"
+	"{\n"
+	"	// Le degrade : le faisceau se perd en montant.\n"
+	"	float f = pow(1.0 - clamp(v_h, 0.0, 1.0), 2.1);\n"
+	"	// Un souffle lent, pour que la lumiere ne soit pas figee.\n"
+	"	float b = 0.88 + 0.12 * sin(u_time * 1.3 + v_h * 2.0);\n"
+	"	gl_FragColor = vec4(u_col * f * b * u_force, f * u_force * 0.55);\n"
+	"}\n";
+
+static GLuint	blk_projo_prog = 0;
+static int	blk_projo_tente = 0;
+
+
+// Lavis de lumiere plaques sur les facades.
+//
+// Le premier essai dessinait des cones en volume : ils se lisaient comme
+// des cornets translucides plantes devant le batiment. On plaque donc
+// des panneaux CONTRE les murs, a quelques centimetres devant. Il n'y a
+// plus de volume a voir — seulement une surface qui s'eclaircit, ce qui
+// est exactement ce que fait un projecteur sur une facade.
+//
+// Le degrade fait tout : vif en bas, eteint en haut, et attenue vers les
+// extremites de chaque pan pour que la lumiere ne s'arrete pas net a
+// l'angle.
+static const char *blk_lavis_vs =
+	"#version 120\n"
+	"varying vec2 v_uv;\n"
+	"void main()\n"
+	"{\n"
+	"	v_uv = gl_MultiTexCoord0.xy;\n"
+	"	gl_Position = gl_ModelViewProjectionMatrix * gl_Vertex;\n"
+	"}\n";
+
+static const char *blk_lavis_fs =
+	"#version 120\n"
+	"uniform vec3 u_col;\n"
+	"uniform float u_force;\n"
+	"uniform float u_time;\n"
+	"varying vec2 v_uv;\n"
+	"void main()\n"
+	"{\n"
+	"	// En hauteur : le lavis se perd en montant.\n"
+	"	float h = pow(1.0 - clamp(v_uv.y, 0.0, 1.0), 2.3);\n"
+	"	// En largeur : il s'eteint vers les bords du pan, sinon la\n"
+	"	// lumiere s'arreterait net a l'angle du mur.\n"
+	"	float l = sin(clamp(v_uv.x, 0.0, 1.0) * 3.14159);\n"
+	"	l = pow(l, 0.7);\n"
+	"	float b = 0.9 + 0.1 * sin(u_time * 1.1 + v_uv.x * 5.0);\n"
+	"	float a = h * l * u_force * b;\n"
+	"	gl_FragColor = vec4(u_col * a * 1.6, a);\n"
+	"}\n";
+
+static GLuint	blk_lavis_prog = 0;
+static int	blk_lavis_tente = 0;
+
+
+// Un pan de lumiere, de (x0,z0) a (x1,z1), monte de « haut » blocs.
+static void blk_LavisPan(float x0, float z0, float x1, float z1,
+	float base, float haut)
+{
+	glTexCoord2f(0.0f, 0.0f);
+	glVertex3f(x0, base, z0);
+	glTexCoord2f(1.0f, 0.0f);
+	glVertex3f(x1, base, z1);
+	glTexCoord2f(1.0f, 1.0f);
+	glVertex3f(x1, base + haut, z1);
+	glTexCoord2f(0.0f, 1.0f);
+	glVertex3f(x0, base + haut, z0);
+}
+
+
+void blk_DrawLavis()
+{
+	float	s = blocksize.value;
+	float	dx = 22.0f, dz = 15.0f;	// demi emprise du manoir
+	float	e = 0.35f * s;		// devant le mur, pas dedans
+	float	col[3];
+	float	base, haut;
+	int	sol, k;
+
+	if(manoir.value == 0.0f || blk_ready == false)
+		return;
+
+	if(gfx_caps.ready == false || blk_nuit < 0.04f)
+		return;
+
+	if(blk_lavis_tente == 0)
+	{
+		blk_lavis_tente = 1;
+		blk_lavis_prog = gfx_BuildProgram(blk_lavis_vs, blk_lavis_fs);
+	}
+
+	if(blk_lavis_prog == 0)
+		return;
+
+	sol = (int)(-330.0f / s);
+	base = (float)sol * s;
+	haut = 30.0f * s;
+
+	GFX_UseProgram(blk_lavis_prog);
+	GFX_Uniform1f(GFX_GetUniformLocation(blk_lavis_prog, "u_time"),
+		(float)disp_GetClock() * 0.001f);
+
+	glPushAttrib(GL_ENABLE_BIT | GL_DEPTH_BUFFER_BIT | GL_CURRENT_BIT);
+	glEnable(GL_BLEND);
+	glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+	glDisable(GL_LIGHTING);
+	glDisable(GL_TEXTURE_2D);
+	glDisable(GL_CULL_FACE);
+	glDepthMask(GL_FALSE);
+
+	// L'intensite suit le carre de la nuit : les projecteurs se
+	// revelent quand elle tombe et s'effacent au ciel orange.
+	GFX_Uniform1f(GFX_GetUniformLocation(blk_lavis_prog, "u_force"),
+		blk_nuit * blk_nuit * 0.85f);
+
+	// La facade, en bleu franc.
+	col[0] = 0.30f; col[1] = 0.62f; col[2] = 1.00f;
+	GFX_Uniform3fv(GFX_GetUniformLocation(blk_lavis_prog, "u_col"), 1, col);
+
+	glBegin(GL_QUADS);
+	blk_LavisPan(-dx * s, (dz * s) + e, dx * s, (dz * s) + e, base, haut);
+	blk_LavisPan(dx * s, -(dz * s) - e, -dx * s, -(dz * s) - e, base, haut);
+	glEnd();
+
+	// Les flancs, en turquoise : c'est le contraste des deux teintes
+	// qui donne son relief au batiment.
+	col[0] = 0.26f; col[1] = 1.00f; col[2] = 0.92f;
+	GFX_Uniform3fv(GFX_GetUniformLocation(blk_lavis_prog, "u_col"), 1, col);
+
+	glBegin(GL_QUADS);
+	blk_LavisPan((dx * s) + e, dz * s, (dx * s) + e, -dz * s, base, haut);
+	blk_LavisPan(-(dx * s) - e, -dz * s, -(dx * s) - e, dz * s, base, haut);
+	glEnd();
+
+	// Les deux tours des jeux bonus, ceinturees de pans.
+	col[0] = 0.34f; col[1] = 0.70f; col[2] = 1.00f;
+	GFX_Uniform3fv(GFX_GetUniformLocation(blk_lavis_prog, "u_col"), 1, col);
+
+	glBegin(GL_QUADS);
+
+	for(k = 0; k < 2; k++)
+	{
+		float	cx = (k == 0 ? -46.0f : 46.0f) * s;
+		float	cz = 30.0f * s;
+		float	r = 8.0f * s + e;
+		float	b2 = (float)(sol + man_Relief(k == 0 ? -46 : 46, 30)) * s;
+		int	i;
+
+		for(i = 0; i < 12; i++)
+		{
+			float	a0 = 6.2831853f * (float)i / 12.0f;
+			float	a1 = 6.2831853f * (float)(i + 1) / 12.0f;
+
+			blk_LavisPan(cx + (float)cos((double)a0) * r,
+				cz + (float)sin((double)a0) * r,
+				cx + (float)cos((double)a1) * r,
+				cz + (float)sin((double)a1) * r,
+				b2, 26.0f * s);
+		}
+	}
+
+	glEnd();
+
+	glDepthMask(GL_TRUE);
+	glPopAttrib();
+
+	GFX_UseProgram(0);
+}
+
+
+// Eclaire les murs par le BAS, sans faisceau visible.
+//
+// Le premier essai dessinait de vrais cones de lumiere. Ils se voyaient
+// comme de la geometrie — des cornets translucides plantes devant la
+// facade — alors que ce qu'on veut voir, c'est le MUR qui s'eclaircit.
+//
+// On depose donc la lueur dans les blocs eux memes, par le meme canal
+// que la lave : chaque projecteur illumine les blocs pleins dans son
+// rayon, d'autant plus fort qu'ils sont bas et proches. Rien n'est
+// ajoute a la scene, c'est le decor qui s'allume.
+//
+// Fait UNE FOIS a la construction, pas par image : repeindre la lueur a
+// chaque frame salirait tous les chunks et forcerait leur reconstruction
+// en continu.
+void blk_ProjecteursManoir(int sol)
+{
+	// x et z en blocs : les quatre coins du manoir, la facade, et le
+	// pied des deux tours des jeux bonus.
+	static const int	projo[8][2] =
+	{
+		{ -26,  18 }, {  26,  18 },
+		{ -26, -18 }, {  26, -18 },
+		{  -8,  24 }, {   8,  24 },
+		{ -46,  38 }, {  46,  38 }
+	};
+	const int	portee = 16;
+	const int	hauteur = 22;
+	int		k, x, y, z;
+
+	for(k = 0; k < 8; k++)
+	for(y = 0; y < hauteur; y++)
+	for(z = -portee; z <= portee; z++)
+	for(x = -portee; x <= portee; x++)
+	{
+		int	bx = projo[k][0] + x;
+		int	bz = projo[k][1] + z;
+		int	by = sol + man_Relief(projo[k][0], projo[k][1]) + y;
+		float	d, f2, h;
+		int	v;
+
+		if(blk_Get(bx, by, bz) == BLK_AIR)
+			continue;
+
+		d = (float)sqrt((double)(x * x + z * z));
+
+		if(d > (float)portee)
+			continue;
+
+		// Deux attenuations : avec l'eloignement, et avec la HAUTEUR.
+		// C'est la seconde qui fait l'eclairage par le bas — sans
+		// elle, le mur s'allumerait uniformement et l'on croirait a
+		// une texture plus claire.
+		f2 = 1.0f - d / (float)portee;
+		h = 1.0f - (float)y / (float)hauteur;
+		h = h * h;
+
+		v = (int)(f2 * h * 235.0f);
+
+		if(v > 255) v = 255;
+		if(v > 8)
+			blk_GlowSplat(bx, by, bz, (byte)v);
+	}
+}
+
+
+// La foudre : un eclair qui frappe le sol et le creuse.
+//
+// Le trace est une ligne brisee construite une fois par coup, du ciel au
+// point d'impact, avec un ecart lateral qui DIMINUE vers le bas : un
+// eclair erre en altitude et se resout en arrivant. Une jitter uniforme
+// donnerait un zigzag decoratif, pas une decharge.
+//
+// Chaque segment est dessine en quad tourne vers la camera. Le shader y
+// met un coeur blanc et une frange violette, plus un scintillement : le
+// nerf de l'effet est le CONTRASTE entre ce coeur sature et la frange,
+// pas la couleur elle meme.
+#define BLK_FOUDRE_PTS	18
+
+static float	blk_foudre_pt[BLK_FOUDRE_PTS][3];
+// Les gravats projetes par l'impact.
+//
+// De vrais cubes, simules et dessines ici, plutot que les entites SMOKE
+// du premier essai : la fumee est un sprite translucide, elle ne se lit
+// pas comme de la matiere arrachee. Ce sont ces blocs qui font l'impact,
+// davantage que le trait lumineux.
+#define BLK_GRAVATS	26
+
+typedef struct
+{
+	float	pos[3];
+	float	vel[3];
+	float	rot[3];
+	float	rvel[3];
+	float	taille;
+	float	vie;
+
+} blkgravat_t;
+
+static blkgravat_t	blk_gravat[BLK_GRAVATS];
+
+static float	blk_foudre_vie = 0.0f;
+static float	blk_foudre_flash = 0.0f;
+static GLuint	blk_foudre_prog = 0;
+static int	blk_foudre_tente = 0;
+
+static const char *blk_foudre_vs =
+	"#version 120\n"
+	"varying vec2 v_uv;\n"
+	"void main()\n"
+	"{\n"
+	"	v_uv = gl_MultiTexCoord0.xy;\n"
+	"	gl_Position = gl_ModelViewProjectionMatrix * gl_Vertex;\n"
+	"}\n";
+
+static const char *blk_foudre_fs =
+	"#version 120\n"
+	"uniform float u_vie;\n"
+	"uniform float u_time;\n"
+	"varying vec2 v_uv;\n"
+	"void main()\n"
+	"{\n"
+	"	// v_uv.x traverse le segment : 0.5 est l'axe de l'eclair.\n"
+	"	float d = abs(v_uv.x - 0.5) * 2.0;\n"
+	"	float coeur = pow(1.0 - d, 14.0);\n"
+	"	float frange = pow(1.0 - d, 2.2);\n"
+	"	// Scintillement : une decharge n'est jamais stable.\n"
+	"	float sc = 0.72 + 0.28 * sin(u_time * 90.0 + v_uv.y * 24.0);\n"
+	"	vec3 col = vec3(0.55, 0.32, 0.95) * frange * 1.5\n"
+	"		+ vec3(1.0, 0.96, 1.0) * coeur * 2.4;\n"
+	"	float a = clamp(frange * 0.55 + coeur, 0.0, 1.0)\n"
+	"		* u_vie * sc;\n"
+	"	gl_FragColor = vec4(col * sc, a);\n"
+	"}\n";
+
+
+// Declenche un coup de foudre sur le terrain.
+void blk_FoudreFrappe()
+{
+	float	s = blocksize.value;
+	int	sol = (int)(-330.0f / s);
+	vect_t	impact;
+	float	ax, az, dd;
+	int	i;
+
+	if(manoir.value == 0.0f || blk_ready == false)
+		return;
+
+	// Un point au hasard sur le terrain, a l'ecart du manoir : la
+	// foudre doit se voir tomber, pas demolir la facade a chaque coup.
+	ax = (float)(rand() % 628) * 0.01f;
+	dd = 34.0f + (float)(rand() % 40);
+
+	impact.X = (float)cos((double)ax) * dd * s;
+	impact.Z = (float)sin((double)ax) * dd * s;
+	impact.Y = (float)(sol + man_Relief((int)(impact.X / s),
+			(int)(impact.Z / s))) * s;
+
+	// Le trace, du ciel au sol.
+	for(i = 0; i < BLK_FOUDRE_PTS; i++)
+	{
+		float	t = (float)i / (float)(BLK_FOUDRE_PTS - 1);
+		// L'ecart se resserre en descendant.
+		float	e = (1.0f - t) * (1.0f - t) * 46.0f * s * 0.25f;
+
+		blk_foudre_pt[i][0] = impact.X
+			+ (float)(rand() % 200 - 100) * 0.01f * e;
+		blk_foudre_pt[i][1] = impact.Y + (1.0f - t) * 90.0f * s;
+		blk_foudre_pt[i][2] = impact.Z
+			+ (float)(rand() % 200 - 100) * 0.01f * e;
+	}
+
+	blk_foudre_pt[BLK_FOUDRE_PTS - 1][0] = impact.X;
+	blk_foudre_pt[BLK_FOUDRE_PTS - 1][2] = impact.Z;
+
+	blk_foudre_vie = 1.0f;
+	blk_foudre_flash = 1.0f;
+
+	// Elle creuse, et projette.
+	blk_Cratere(impact, 30.0f);
+
+	fx_Particule(impact, 40, GLYELLOW);
+	fx_Particule(impact, 26, GLBLUE);
+
+	// Les gravats. Ils partent d'un CONE vers le haut plutot qu'en
+	// tous sens : une gerbe se lit, une dispersion spherique ne fait que
+	// du bruit visuel.
+	for(i = 0; i < BLK_GRAVATS; i++)
+	{
+		float	a2 = (float)(rand() % 628) * 0.01f;
+		float	pente = 0.55f + (float)(rand() % 100) * 0.004f;
+		float	force = (0.9f + (float)(rand() % 100) * 0.014f) * s;
+
+		blk_gravat[i].pos[0] = impact.X
+			+ (float)(rand() % 200 - 100) * 0.012f * s;
+		blk_gravat[i].pos[1] = impact.Y + s * 0.4f;
+		blk_gravat[i].pos[2] = impact.Z
+			+ (float)(rand() % 200 - 100) * 0.012f * s;
+
+		blk_gravat[i].vel[0] = (float)cos((double)a2) * force
+			* (1.0f - pente);
+		blk_gravat[i].vel[1] = force * pente * 2.2f;
+		blk_gravat[i].vel[2] = (float)sin((double)a2) * force
+			* (1.0f - pente);
+
+		blk_gravat[i].rot[0] = (float)(rand() % 360);
+		blk_gravat[i].rot[1] = (float)(rand() % 360);
+		blk_gravat[i].rot[2] = (float)(rand() % 360);
+
+		blk_gravat[i].rvel[0] = (float)(rand() % 200 - 100) * 0.004f;
+		blk_gravat[i].rvel[1] = (float)(rand() % 200 - 100) * 0.004f;
+		blk_gravat[i].rvel[2] = (float)(rand() % 200 - 100) * 0.004f;
+
+		blk_gravat[i].taille = s * (0.18f
+			+ (float)(rand() % 100) * 0.0024f);
+		blk_gravat[i].vie = 1.0f;
+	}
+
+	ds_PlaySound3D(19, impact, impact);
+}
+
+
+// L'eclair, et l'embrasement du ciel qui l'accompagne.
+void blk_DrawFoudre()
+{
+	float	s = blocksize.value;
+	vect_t	cam;
+	int	i;
+
+	// Les gravats survivent au trait : on ne sort pas tant que l'un
+	// d'eux vole encore.
+	if(blk_foudre_vie <= 0.0f && blk_gravat[0].vie <= 0.0f)
+		return;
+
+	// Le trait tient plus longtemps que l'embrasement.
+	//
+	// A 0,0022 par milliseconde il s'eteignait en moins d'une demi
+	// seconde : on entendait le coup sans avoir le temps de tourner la
+	// tete. Ici il dure environ une seconde et demie, tandis que le
+	// flash de l'ecran reste bref — c'est lui qui doit surprendre, pas
+	// le trait, qui doit se laisser REGARDER.
+	blk_foudre_vie -= gFrameTime_msec * 0.00068f;
+	blk_foudre_flash -= gFrameTime_msec * 0.0022f;
+
+	if(blk_foudre_vie < 0.0f)
+		blk_foudre_vie = 0.0f;
+	if(blk_foudre_flash < 0.0f)
+		blk_foudre_flash = 0.0f;
+
+	if(gfx_caps.ready == false)
+		return;
+
+	if(blk_foudre_tente == 0)
+	{
+		blk_foudre_tente = 1;
+		blk_foudre_prog = gfx_BuildProgram(blk_foudre_vs, blk_foudre_fs);
+	}
+
+	if(blk_foudre_prog == 0)
+		return;
+
+	cam = gCamera.Pos;
+
+	GFX_UseProgram(blk_foudre_prog);
+	GFX_Uniform1f(GFX_GetUniformLocation(blk_foudre_prog, "u_vie"),
+		blk_foudre_vie);
+	GFX_Uniform1f(GFX_GetUniformLocation(blk_foudre_prog, "u_time"),
+		(float)disp_GetClock() * 0.001f);
+
+	glPushAttrib(GL_ENABLE_BIT | GL_DEPTH_BUFFER_BIT | GL_CURRENT_BIT);
+	glEnable(GL_BLEND);
+	glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+	glDisable(GL_LIGHTING);
+	glDisable(GL_TEXTURE_2D);
+	glDisable(GL_CULL_FACE);
+	glDepthMask(GL_FALSE);
+
+	glBegin(GL_QUADS);
+
+	for(i = 0; blk_foudre_vie > 0.0f && i < BLK_FOUDRE_PTS - 1; i++)
+	{
+		float	*a = blk_foudre_pt[i];
+		float	*b = blk_foudre_pt[i + 1];
+		float	dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
+		float	vx = a[0] - cam.X, vy = a[1] - cam.Y, vz = a[2] - cam.Z;
+		float	px, py, pz, n;
+		// Plus epais, et il s'affine vers le sol : une decharge est
+		// large en altitude et se resout en pointe a l'impact.
+		float	larg = s * (1.9f - 1.1f * (float)i
+				/ (float)(BLK_FOUDRE_PTS - 1));
+
+		// La largeur est portee par le produit vectoriel du segment et
+		// de l'axe camera : le ruban reste ainsi toujours de face,
+		// quelle que soit la position du joueur.
+		px = dy * vz - dz * vy;
+		py = dz * vx - dx * vz;
+		pz = dx * vy - dy * vx;
+
+		n = (float)sqrt((double)(px * px + py * py + pz * pz));
+
+		if(n < 0.0001f)
+			continue;
+
+		px = px / n * larg;
+		py = py / n * larg;
+		pz = pz / n * larg;
+
+		glTexCoord2f(0.0f, (float)i);
+		glVertex3f(a[0] - px, a[1] - py, a[2] - pz);
+		glTexCoord2f(1.0f, (float)i);
+		glVertex3f(a[0] + px, a[1] + py, a[2] + pz);
+		glTexCoord2f(1.0f, (float)(i + 1));
+		glVertex3f(b[0] + px, b[1] + py, b[2] + pz);
+		glTexCoord2f(0.0f, (float)(i + 1));
+		glVertex3f(b[0] - px, b[1] - py, b[2] - pz);
+	}
+
+	glEnd();
+
+	glDepthMask(GL_TRUE);
+	glPopAttrib();
+
+	GFX_UseProgram(0);
+
+	// Les gravats : chute, rotation, et une teinte qui refroidit.
+	{
+		int	k;
+
+		glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT);
+		glDisable(GL_TEXTURE_2D);
+		glDisable(GL_LIGHTING);
+		glDisable(GL_BLEND);
+		glEnable(GL_CULL_FACE);
+
+		for(k = 0; k < BLK_GRAVATS; k++)
+		{
+			float	c, t2;
+
+			if(blk_gravat[k].vie <= 0.0f)
+				continue;
+
+			blk_gravat[k].vie -= gFrameTime_msec * 0.00040f;
+
+			blk_gravat[k].vel[1] -= gFrameTime_msec * 0.0026f * s;
+
+			blk_gravat[k].pos[0] += blk_gravat[k].vel[0]
+				* gFrameTime_msec * 0.05f;
+			blk_gravat[k].pos[1] += blk_gravat[k].vel[1]
+				* gFrameTime_msec * 0.05f;
+			blk_gravat[k].pos[2] += blk_gravat[k].vel[2]
+				* gFrameTime_msec * 0.05f;
+
+			blk_gravat[k].rot[0] += blk_gravat[k].rvel[0]
+				* gFrameTime_msec;
+			blk_gravat[k].rot[1] += blk_gravat[k].rvel[1]
+				* gFrameTime_msec;
+			blk_gravat[k].rot[2] += blk_gravat[k].rvel[2]
+				* gFrameTime_msec;
+
+			t2 = blk_gravat[k].taille;
+
+			// Braise a la naissance, pierre en retombant : c'est ce
+			// refroidissement qui raconte l'arrachement.
+			c = blk_gravat[k].vie;
+			glColor3f(0.34f + 0.66f * c * c,
+				  0.30f + 0.32f * c * c,
+				  0.27f + 0.10f * c);
+
+			glPushMatrix();
+			glTranslatef(blk_gravat[k].pos[0], blk_gravat[k].pos[1],
+				blk_gravat[k].pos[2]);
+			glRotatef(blk_gravat[k].rot[0], 1.0f, 0.0f, 0.0f);
+			glRotatef(blk_gravat[k].rot[1], 0.0f, 1.0f, 0.0f);
+			glRotatef(blk_gravat[k].rot[2], 0.0f, 0.0f, 1.0f);
+
+			glBegin(GL_QUADS);
+			glVertex3f(-t2,-t2, t2); glVertex3f( t2,-t2, t2);
+			glVertex3f( t2, t2, t2); glVertex3f(-t2, t2, t2);
+			glVertex3f( t2,-t2,-t2); glVertex3f(-t2,-t2,-t2);
+			glVertex3f(-t2, t2,-t2); glVertex3f( t2, t2,-t2);
+			glVertex3f(-t2, t2,-t2); glVertex3f(-t2, t2, t2);
+			glVertex3f( t2, t2, t2); glVertex3f( t2, t2,-t2);
+			glVertex3f(-t2,-t2, t2); glVertex3f(-t2,-t2,-t2);
+			glVertex3f( t2,-t2,-t2); glVertex3f( t2,-t2, t2);
+			glVertex3f( t2,-t2, t2); glVertex3f( t2,-t2,-t2);
+			glVertex3f( t2, t2,-t2); glVertex3f( t2, t2, t2);
+			glVertex3f(-t2,-t2,-t2); glVertex3f(-t2,-t2, t2);
+			glVertex3f(-t2, t2, t2); glVertex3f(-t2, t2,-t2);
+			glEnd();
+
+			glPopMatrix();
+		}
+
+		glPopAttrib();
+	}
+
+	// L'embrasement du ciel, une fraction de seconde apres le trait.
+	if(blk_foudre_flash > 0.0f)
+		fx_ColorScreen(60, blk_foudre_flash * 0.55f,
+			0.75f, 0.70f, 1.0f, false);
+}
 
 
 static const char *blk_ciel_vs =
@@ -4642,6 +5618,9 @@ static const char *blk_ciel_vs =
 static const char *blk_ciel_fs =
 	"#version 120\n"
 	"uniform float u_time;\n"
+	"uniform float u_nuit;\n"
+	"uniform sampler2D u_lune;\n"
+	"uniform float u_course;\n"
 	"uniform vec3 u_soleil;\n"
 	"varying vec3 v_dir;\n"
 	"float alea(vec2 p)\n"
@@ -4675,15 +5654,98 @@ static const char *blk_ciel_fs =
 	"	vec3 d = normalize(v_dir);\n"
 	"	float h = clamp(d.y, -1.0, 1.0);\n"
 	"	float mh = max(h, 0.0);\n"
-	"	// Degrade : braise a l'horizon, sang caille au zenith.\n"
-	"	vec3 ciel = mix(vec3(1.05, 0.34, 0.07),\n"
-	"			vec3(0.30, 0.055, 0.10), pow(mh, 0.55));\n"
-	"	ciel = mix(ciel, vec3(0.10, 0.02, 0.05), pow(mh, 2.4) * 0.55);\n"
+	"	// Le cycle : le crepuscule bascule dans la nuit, puis revient.\n"
+	"	//\n"
+	"	// u_nuit vaut 0 au couchant et 1 au coeur de la nuit. La\n"
+	"	// bascule n'est pas lineaire : le jour tient, la nuit tombe\n"
+	"	// vite — smoothstep sur une sinusoide donne ce palier haut et\n"
+	"	// ce palier bas, avec un passage franc entre les deux, ce qui\n"
+	"	// est le rythme d'un vrai crepuscule.\n"
+	"	// Degrade : braise a l'horizon, sang caille au zenith. La nuit\n"
+	"	// eteint la braise et fait virer le zenith au bleu profond.\n"
+	"	vec3 chaud_bas = vec3(1.05, 0.34, 0.07);\n"
+	"	vec3 chaud_haut = vec3(0.30, 0.055, 0.10);\n"
+	"	vec3 nuit_bas = vec3(0.055, 0.075, 0.155);\n"
+	"	vec3 nuit_haut = vec3(0.010, 0.016, 0.045);\n"
+	"	vec3 c_bas = mix(chaud_bas, nuit_bas, u_nuit);\n"
+	"	vec3 c_haut = mix(chaud_haut, nuit_haut, u_nuit);\n"
+	"	vec3 ciel = mix(c_bas, c_haut, pow(mh, 0.55));\n"
+	"	ciel = mix(ciel, mix(vec3(0.10, 0.02, 0.05),\n"
+	"			     vec3(0.004, 0.008, 0.028), u_nuit),\n"
+	"		   pow(mh, 2.4) * 0.55);\n"
+	"	// La lune a tete de mort, prise sur une image.\n"\
+	"	//\n"\
+	"	// La version procedurale ne tenait pas : un crane creuse au\n"\
+	"	// bruit donne une tache, pas un visage. On echantillonne donc\n"\
+	"	// la texture, projetee sur le disque comme sur une sphere —\n"\
+	"	// sans quoi les traits s'ecraseraient au bord.\n"\
+	"	//\n"\
+	"	// L'image est un crane blanc sur fond noir : le fond sert donc\n"\
+	"	// de masque, et il n'y a pas de canal alpha a gerer.\n"\
+	"	if(u_nuit > 0.02)\n"\
+	"	{\n"\
+	"		// Elle se leve, traverse le ciel, se couche.\n"\
+	"		//\n"\
+	"		// Sa course est calee sur u_course, qui avance avec le\n"\
+	"		// cycle : elle sort de terre au crepuscule, culmine au\n"\
+	"		// milieu de la nuit et retombe a l'aube. Un simple\n"\
+	"		// mouvement independant l'aurait fait se coucher en\n"\
+	"		// pleine nuit, ou monter sous le ciel orange.\n"\
+	"		//\n"\
+	"		// Elle passe SOUS l'horizon aux extremites : le disque\n"\
+	"		// est alors coupe par le sol, et l'on voit un lever.\n"\
+	"		float ph = u_course * 3.14159;\n"\
+	"		vec3 axe = normalize(vec3(cos(ph) * 0.95,\n"\
+	"					 sin(ph) * 0.85 - 0.12,\n"\
+	"					 -0.55));\n"\
+	"		vec3 rd = normalize(v_dir);\n"\
+	"		float md = dot(rd, axe);\n"\
+	"		if(md > 0.968)\n"\
+	"		{\n"\
+	"			vec3 tx = normalize(cross(vec3(0.0, 1.0, 0.0), axe));\n"\
+	"			vec3 ty = cross(axe, tx);\n"\
+	"			float R = 0.21;\n"\
+	"			vec2 q = vec2(dot(rd, tx), dot(rd, ty)) / R;\n"\
+	"			float r2 = dot(q, q);\n"\
+	"			if(r2 < 1.0)\n"\
+	"			{\n"\
+	"				vec3 t = texture2D(u_lune, q * 0.5 + 0.5).rgb;\n"\
+	"				// Tres lumineuse, et legerement bleutee : une\n"\
+	"				// lune neutre parait grise a cote d'un ciel\n"\
+	"				// colore.\n"\
+	"				// Lune d'or : on la garde CHAUDE plutot que de la\n"\
+	"				// bleuir comme la precedente. C'est elle qui donne\n"\
+	"				// sa couleur a la nuit, et un halo froid sur un\n"\
+	"				// disque dore se verrait aussitot.\n"\
+	"				vec3 lc = t * vec3(1.16, 1.02, 0.72) * 2.1;\n"\
+	"				float b = 1.0 - smoothstep(0.90, 1.0, r2);\n"\
+	"				ciel = mix(ciel, lc, b * u_nuit);\n"\
+	"			}\n"\
+	"			// Le halo, qui deborde du disque et la fait lire\n"\
+	"			// comme une SOURCE et non comme un objet eclaire.\n"\
+	"			float h = (md - 0.968) / 0.032;\n"\
+	"			ciel += vec3(1.00, 0.80, 0.42)\n"\
+	"				* pow(clamp(h, 0.0, 1.0), 2.6) * 0.55 * u_nuit;\n"\
+	"		}\n"\
+	"	}\n"\
+	"	// Les etoiles ne sortent que la nuit, et scintillent a peine.\n"
+	"	if(u_nuit > 0.05)\n"
+	"	{\n"
+	"		vec2 gr = floor(v_dir.xz * 220.0 / max(abs(v_dir.y), 0.15));\n"
+	"		float e = alea(gr);\n"
+	"		float etoile = smoothstep(0.9975, 1.0, e)\n"
+	"			* (0.65 + 0.35 * sin(u_time * 2.3 + e * 40.0));\n"
+	"		ciel += vec3(0.85, 0.92, 1.00) * etoile\n"
+	"			* u_nuit * smoothstep(0.0, 0.35, mh);\n"
+	"	}\n"
 	"	// Halo du soleil bas, plus une lueur large qui chauffe tout un\n"
 	"	// pan du ciel : c'est elle qui donne sa direction a la lumiere.\n"
 	"	float s = max(dot(d, u_soleil), 0.0);\n"
-	"	ciel += vec3(1.10, 0.42, 0.10) * pow(s, 4.0) * 0.55;\n"
-	"	ciel += vec3(1.60, 0.90, 0.45) * pow(s, 420.0);\n"
+	"	// Le halo du soleil s'eteint ; une lune froide prend le relais.\n"
+	"	ciel += vec3(1.10, 0.42, 0.10) * pow(s, 4.0) * 0.55\n"
+	"		* (1.0 - u_nuit);\n"
+	"	ciel += mix(vec3(1.60, 0.90, 0.45), vec3(0.70, 0.80, 1.00),\n"
+	"		    u_nuit) * pow(s, 420.0);\n"
 	"	// Deux couches de nuages projetees sur des plans d'altitudes\n"
 	"	// differentes : leur parallaxe donne la profondeur.\n"
 	"	float ah = max(h, 0.035);\n"
@@ -4701,8 +5763,10 @@ static const char *blk_ciel_fs =
 	"	// Eclairage des nuages : ventre sombre, bord tourne vers le\n"
 	"	// soleil incandescent. L'epaisseur sert de fausse extinction.\n"
 	"	float lum = pow(clamp(bas, 0.0, 1.0), 1.6);\n"
-	"	vec3 nuage = mix(vec3(0.085, 0.020, 0.045),\n"
-	"			 vec3(1.25, 0.52, 0.16), lum);\n"
+	"	vec3 nuage = mix(mix(vec3(0.085, 0.020, 0.045),\n"
+	"			     vec3(0.020, 0.026, 0.058), u_nuit),\n"
+	"			 mix(vec3(1.25, 0.52, 0.16),\n"
+	"			     vec3(0.16, 0.20, 0.34), u_nuit), lum);\n"
 	"	nuage += vec3(1.30, 0.60, 0.20) * pow(s, 3.0) * 0.45 * lum;\n"
 	"	vec3 cirrus = mix(vec3(0.35, 0.10, 0.09),\n"
 	"			  vec3(1.35, 0.70, 0.32),\n"
@@ -5198,6 +6262,15 @@ void blk_DrawHerbe()
 		GFX_Uniform3fv(u_cam, 1, c);
 	}
 
+	// La nuit du ciel doit gagner le pre : une herbe restee en plein
+	// jour sous un ciel noir trahit aussitot le procede.
+	{
+		GLint	u_nuit = GFX_GetUniformLocation(blk_herbe_prog, "u_nuit");
+
+		if(u_nuit >= 0)
+			GFX_Uniform1f(u_nuit, blk_nuit);
+	}
+
 	u_lum = GFX_GetUniformLocation(blk_herbe_prog, "u_lum");
 	if(u_lum >= 0)
 	{
@@ -5359,6 +6432,68 @@ void blk_DrawCiel()
 
 	u_time = GFX_GetUniformLocation(blk_ciel_prog, "u_time");
 	if(u_time >= 0) GFX_Uniform1f(u_time, (float)disp_GetClock() * 0.001f);
+
+	// Avancee du cycle jour-nuit, entre 0 (couchant) et 1 (nuit noire).
+	// Le palier tenu de part et d'autre vient du smoothstep : le jour
+	// dure, la nuit tombe vite.
+	{
+		GLint	u_nuit = GFX_GetUniformLocation(blk_ciel_prog, "u_nuit");
+
+		if(u_nuit >= 0)
+		{
+			float	duree = (cycledureee.value > 1.0f)
+					? cycledureee.value : 120.0f;
+			float	t = (float)disp_GetClock() * 0.001f / duree;
+			float	c = 0.5f - 0.5f * (float)cos(t * 6.2831853f);
+
+			c = c * c * (3.0f - 2.0f * c);
+			GFX_Uniform1f(u_nuit, c);
+			blk_nuit = c;
+
+			// Les deux ambiances se croisent au meme rythme que le
+			// ciel : c'est la SEULE valeur qui commande le cycle,
+			// donc image et son ne peuvent pas se desaccorder.
+			mp_VolumeBase(musicvol.value / 100.0f);
+			mp_Fondu(c);
+		}
+	}
+
+	// La texture de la lune, sur l'unite 0.
+	{
+		static int	tex = -2;
+		GLint		u_lune;
+
+		if(tex == -2)
+			tex = im_Load((char *)"lune.tga", -1,
+				(int)picmip.value, false);
+
+		// Avancee de la lune sur sa course, de 0 (levant) a 1
+		// (couchant). Elle suit la MEME horloge que le cycle jour
+		// nuit, decalee d'un quart de periode : la lune se leve
+		// quand le soleil se couche.
+		{
+			GLint	u_course = GFX_GetUniformLocation(blk_ciel_prog,
+					"u_course");
+
+			if(u_course >= 0)
+			{
+				float	duree = (cycledureee.value > 1.0f)
+						? cycledureee.value : 120.0f;
+				float	t2 = (float)disp_GetClock() * 0.001f / duree;
+
+				GFX_Uniform1f(u_course, (float)fmod((double)t2, 1.0));
+			}
+		}
+
+		u_lune = GFX_GetUniformLocation(blk_ciel_prog, "u_lune");
+
+		if(u_lune >= 0 && tex >= 0)
+		{
+			GFX_ActiveTexture(GL_TEXTURE0);
+			gl_BindTexture(tex);
+			GFX_Uniform1i(u_lune, 0);
+		}
+	}
 
 	u_soleil = GFX_GetUniformLocation(blk_ciel_prog, "u_soleil");
 	if(u_soleil >= 0) GFX_Uniform3fv(u_soleil, 1, soleil);
@@ -5862,8 +6997,8 @@ void blk_PorteHantee()
 // bestiole dupliquee.
 static const int	blk_bestiaire[BLK_HERBE_CREATURES] =
 {
-	DEPLA, MORBAK, ZEMUMMY, DEPLA,
-	SUBZERAT, MORBAK, DEPLA, MORBAK
+	DEPLA, MORBAK, ZEMUMMY, FANTOME,
+	SUBZERAT, MORBAK, FANTOME, MORBAK
 };
 
 
@@ -5950,6 +7085,44 @@ static void blk_PeuplerManoir()
 	}
 
 	m_ConsPrint((char *)"manoir: %d creatures lachees sur le terrain\n", poses);
+}
+
+
+// Trois fantomes dans chaque map.
+//
+// Aucun besoin de leur trouver un sol : ils volent et traversent la
+// matiere, ce qui les dispense de la contrainte qui complique le semis
+// des autres creatures. On les repartit donc autour du point de depart,
+// a des caps et des altitudes differents, et ils iront eux memes ou bon
+// leur semble.
+void blk_LacheFantomes()
+{
+	int	i;
+
+	if(gIsMultiplayer)
+		return;
+
+	for(i = 0; i < 3; i++)
+	{
+		ANIMENTITY	anim;
+		float		a = blk_Hasard(i, 61, 907) * 6.2831853f;
+		float		d = 180.0f + blk_Hasard(i, 67, 911) * 460.0f;
+
+		o_ClearAnimFields(&anim);
+
+		anim.Pos.X = gStart.X + (float)cos((double)a) * d;
+		anim.Pos.Z = gStart.Z + (float)sin((double)a) * d;
+		anim.Pos.Y = gStart.Y + 40.0f
+			+ blk_Hasard(i, 71, 919) * 220.0f;
+
+		anim.Siz.X = 1.0f;
+		anim.Siz.Y = 1.0f;
+		anim.Siz.Z = 1.0f;
+
+		o_AddEntityToList(FANTOME, -1, anim, false);
+	}
+
+	m_ConsPrint((char *)"fantomes: 3 laches\n");
 }
 
 
@@ -8503,11 +9676,15 @@ static void blk_cons_Blockify()
    d'animation, Echap pour sortir.
    --------------------------------------------------------------------- */
 
-#define BLK_VUE_NB	5
+#define BLK_VUE_NB	6
 
+// Le fantome n'a PAS de .ms3d : il est ne dans Blender, pas dans
+// MilkShape. La colonne « origine » de la galerie restera donc vide pour
+// lui, et c'est normal — c'est la premiere creature du jeu qui n'a pas
+// d'ancetre a comparer.
 static const char *blk_vue_noms[BLK_VUE_NB] =
 {
-	"depla", "morbak", "zebat", "subzerat", "zemummy"
+	"depla", "morbak", "zebat", "subzerat", "zemummy", "fantome"
 };
 
 static const char *blk_vue_anims[4] =
@@ -8713,6 +9890,14 @@ static void blk_VueTraceur()
 }
 
 
+// Le fantome se dessine en spectre : c'est la creature, pas le modele,
+// qui decide du rendu.
+static hBool blk_VueEstSpectre()
+{
+	return (hBool)(strcmp(blk_vue_noms[blk_vue_creature], "fantome") == 0);
+}
+
+
 static void blk_VueDessineModele(Model *m, float x, float taille, hBool arme)
 {
 	// Garde-fou : l'animation courante doit exister. Sans elle,
@@ -8731,7 +9916,9 @@ static void blk_VueDessineModele(Model *m, float x, float taille, hBool arme)
 	glScalef(taille, taille, taille);
 
 	Model_advanceAnimation(&blk_vue_ent, m);
+	msk_spectre = blk_VueEstSpectre();
 	msk_draw(m, &blk_vue_ent, 1000.0f, 1.0f, 1.0f, 1.0f);
+	msk_spectre = false;
 
 	// L'arme aussi : c'est en la voyant jouer les quatre animations,
 	// cote a cote avec l'original, qu'on regle sa tenue.
@@ -8982,7 +10169,6 @@ static void blk_cons_Creatures()
    monde.
    --------------------------------------------------------------------- */
 
-static hBool	man_bati = false;
 static char	man_map[64] = "";
 
 
@@ -9599,10 +10785,35 @@ static void man_TourBonus(int cx, int cz, int sol, int hauteur, int rayon,
 	man_Creneaux(cx, cz, rayon, sol + hauteur + 1, man_pierre);
 	man_Creneaux(cx, cz, rayon, sol + hauteur + 2, man_pierre);
 
-	// La tremie par laquelle le colimacon debouche sur la terrasse.
-	for(z = -2; z <= 2; z++)
-	for(x = rayon - 4; x <= rayon - 2; x++)
-		blk_Set(cx + x, sol + hauteur, cz + z, BLK_AIR);
+	// La tremie, percee LA OU L'ESCALIER ARRIVE.
+	//
+	// Elle etait a une position fixe, alors que les volees alternees
+	// peuvent finir n'importe ou dans la cage : selon la hauteur de la
+	// tour, l'escalier debouchait sous un plafond plein. On ouvre donc
+	// la terrasse au dessus de chaque marche du dernier niveau, ce qui
+	// s'adapte tout seul a la course reelle.
+	for(z = -rayon; z <= rayon; z++)
+	for(x = -rayon; x <= rayon; x++)
+	{
+		int	k;
+
+		// Une marche juste dessous, dans les trois derniers blocs de
+		// montee ?
+		for(k = 1; k <= 3; k++)
+		if(blk_Get(cx + x, sol + hauteur - k, cz + z) == man_bois)
+		{
+			int	dx2, dz2;
+
+			// On degage aussi le pourtour immediat : on ne debouche
+			// pas par un trou d'un bloc.
+			for(dz2 = -1; dz2 <= 1; dz2++)
+			for(dx2 = -1; dx2 <= 1; dx2++)
+				blk_Set(cx + x + dx2, sol + hauteur,
+					cz + z + dz2, BLK_AIR);
+
+			break;
+		}
+	}
 }
 
 
@@ -9669,6 +10880,114 @@ static int man_PoseCitrouilles(int sol, const int coin[2][2], int rayon)
 //
 // Comme les citrouilles, une lettre ne vit que par sa fiche de
 // reapparition : deplacer entity_pos suffit.
+// Repose sur le terrain tout ce qui se ramasse.
+//
+// Fioles, munitions, armes et coeurs viennent du fichier de map, aux
+// coordonnees de l'ancien batiment. Les citrouilles et les lettres ont
+// deja ete replacees une a une ; ceux la restaient en l'air, parfois
+// tres haut, hors d'atteinte — une fiole flottait en plein ciel.
+//
+// On ne choisit pas de nouvel emplacement : on garde leur x et leur z, et
+// on les DESCEND simplement sur le sol qui existe maintenant. Leur
+// repartition d'origine est ainsi preservee.
+// Seme le lance roquettes et ses munitions sur le terrain.
+//
+// L'arme est UNIQUE et placee loin du depart : au sommet de la tour est,
+// qu'il faut gravir. Les munitions, elles, sont dispersees — sans quoi
+// la trouver ne servirait a rien.
+//
+// Les entites sont ajoutees a la table de reapparition comme celles du
+// fichier de map : elles reviennent donc apres avoir ete ramassees, et
+// suivent exactement les memes regles que le reste.
+static void man_PoseRoquettes(int sol)
+{
+	// x, z en blocs, puis 0 pour l'arme et 1 pour des munitions.
+	static const int	pose[6][3] =
+	{
+		{  46,  30, 0 },	// l'arme, sur la terrasse de la tour est
+		{ -46,  30, 1 },	// puis les munitions, dispersees
+		{  58, -34, 1 },
+		{ -62,  12, 1 },
+		{   0, -40, 1 },
+		{ -30,  58, 1 }
+	};
+	float	s = blocksize.value;
+	int	k, n = 0;
+
+	for(k = 0; k < 6 && gNb_Respawn < MAX_RESPAWN_OBJ; k++)
+	{
+		int	bx = pose[k][0];
+		int	bz = pose[k][1];
+		int	i = gNb_Respawn;
+		int	by;
+
+		if(pose[k][2] == 0)
+			by = sol + man_Relief(bx, bz) + 23;	// la terrasse
+		else
+			by = sol + man_Relief(bx, bz) + 2;	// au sol
+
+		RespawnTab[i].entity_id = pose[k][2] ? AMO4 : GUN4;
+		RespawnTab[i].used = true;
+		RespawnTab[i].pickedup = true;
+		RespawnTab[i].Timer = 0.0f;
+		RespawnTab[i].RotY = 0;
+		RespawnTab[i].entity_pos.X = (float)bx * s;
+		RespawnTab[i].entity_pos.Y = (float)by * s;
+		RespawnTab[i].entity_pos.Z = (float)bz * s;
+		RespawnTab[i].list_id = RespawnTab[i].entity_pos.X
+			+ 8.0f * RespawnTab[i].entity_pos.Y
+			+ 70.0f * RespawnTab[i].entity_pos.Z;
+
+		gNb_Respawn++;
+		n++;
+	}
+
+	m_ConsPrint((char *)"manoir: lance roquettes + %d munitions posees\n",
+		n - 1);
+}
+
+
+static void man_PoseObjets(int sol)
+{
+	float	s = blocksize.value;
+	int	i, n = 0;
+
+	for(i = 0; i < gNb_Respawn; i++)
+	{
+		int	id = RespawnTab[i].entity_id;
+		int	bx, bz;
+
+		// Ni monstres, ni citrouilles, ni lettres : eux ont leur
+		// propre placement.
+		if(id == DEPLA || id == MORBAK || id == ZEBAT
+			|| id == SUBZERAT || id == ZEMUMMY || id == FANTOME)
+			continue;
+		if(id == PUMPKIN)
+			continue;
+		if(id >= H && id <= N)
+			continue;
+
+		bx = (int)(RespawnTab[i].entity_pos.X / s);
+		bz = (int)(RespawnTab[i].entity_pos.Z / s);
+
+		// Hors du terrain : on les ramene dans l'enceinte, sinon ils
+		// tomberaient dans le vide au lieu de flotter.
+		if(bx < -(MAN_RAYON - 6)) bx = -(MAN_RAYON - 6);
+		if(bx >  (MAN_RAYON - 6)) bx =  (MAN_RAYON - 6);
+		if(bz < -(MAN_RAYON - 6)) bz = -(MAN_RAYON - 6);
+		if(bz >  (MAN_RAYON - 6)) bz =  (MAN_RAYON - 6);
+
+		RespawnTab[i].entity_pos.X = (float)bx * s;
+		RespawnTab[i].entity_pos.Z = (float)bz * s;
+		RespawnTab[i].entity_pos.Y =
+			(float)(sol + man_Relief(bx, bz) + 2) * s;
+		n++;
+	}
+
+	m_ConsPrint((char *)"manoir: %d objets reposes au sol\n", n);
+}
+
+
 static void man_PoseLettres(int sol)
 {
 	float	s = blocksize.value;
@@ -9681,8 +11000,15 @@ static void man_PoseLettres(int sol)
 		// Les deux premieres sont DEHORS : leur hauteur suit le
 		// relief. Le terrain n'est aplani qu'au centre, et « sol + 2 »
 		// les enterrait des qu'on s'en eloignait.
-		{   0, sol + man_Relief(0, 40) + 2,  40 },	// 1. l'allee
-		{  -8, sol + man_Relief(-8, 19) + 2, 19 },	// 2. le perron
+		// Plus haut qu'un simple « +2 » : le relief est calcule en
+		// blocs entiers et arrondit vers le bas, si bien qu'une lettre
+		// posee au ras du sol pouvait se retrouver enfoncee de
+		// plusieurs unites dans une bosse. Trois blocs la degagent sans
+		// la faire flotter.
+		{   0, sol + man_Relief(0, 40) + 3,  40 },	// 1. l'allee
+		// Sur le PERRON, devant les colonnes du portique : posee a
+		// z = 19 elle etait dessous, dans son ombre.
+		{  -8, sol + 3,                      26 },	// 2. le perron
 		{  16, sol + 2, -10 },		// 3. le hall
 		{ -16, sol + 11,   6 },		// 4. premier etage
 		{  16, sol + 20,  -6 },		// 5. deuxieme
@@ -9735,6 +11061,20 @@ static void man_PoseLettres(int sol)
 		n++;
 	}
 
+	// On trace ou chaque lettre atterrit : « je ne la vois pas » ne dit
+	// pas si elle est enterree, dans un mur, ou simplement ailleurs.
+	for(i = 0; i < gNb_Respawn; i++)
+	{
+		if(RespawnTab[i].entity_id < H || RespawnTab[i].entity_id > N)
+			continue;
+
+		m_ConsPrint((char *)"lettre id%d en %d %d %d (blocs)\n",
+			RespawnTab[i].entity_id,
+			(int)(RespawnTab[i].entity_pos.X / s),
+			(int)(RespawnTab[i].entity_pos.Y / s),
+			(int)(RespawnTab[i].entity_pos.Z / s));
+	}
+
 	m_ConsPrint((char *)"manoir: %d lettres disposees\n", n);
 }
 
@@ -9769,11 +11109,147 @@ static void man_PoseJoueur(int sol)
 			Joueur->ent_anim.Pos_Vel.Z = 0.0f;
 		}
 		gCamera.Pos = gStart;
+
+		// La massue en main des l'arrivee.
+		//
+		// Le jeu demarre sans arme (gPlayerHasGun = -1) : sur la map
+		// centrale, ou l'on peut deja croiser des creatures et casser
+		// des blocs, se retrouver les mains vides n'a pas de sens. La
+		// massue est l'arme 1 et ne demande aucun deblocage, elle est
+		// donc la seule qu'on puisse donner sans fausser la
+		// progression.
+		if(Joueur && gPlayerHasGun < 1)
+			PlayerSwapWeapon(1);
 	}
 }
 
 
 // Batit la map centrale en blocs. Appelee une fois par chargement.
+// Cratere d'explosion : une bombe creuse la grille.
+//
+// Le rayon n'est pas net. Une sphere exacte laisse une bille parfaite,
+// qui trahit la grille au lieu de la faire oublier ; on module donc le
+// rayon par un bruit sur la direction, ce qui donne un bord dechiquete.
+//
+// Le fond est plus large que le haut : une charge posee au sol creuse en
+// cloche, pas en boule. Et la lisiere est grignotee, ce qui achieve
+// d'effacer la coupe geometrique.
+//
+// blk_Edit et non blk_Set : le cratere est une modification VOLONTAIRE
+// du monde, elle doit donc etre journalisee et se retrouver au retour
+// sur la map.
+// Un coup de massue sur la grille.
+//
+// Un bloc ne cede pas au premier choc : il encaisse, et c'est le
+// MEME bloc qu'il faut frapper. Changer de cible remet le compteur a
+// zero — sans quoi on abattrait un mur en tapant au hasard.
+//
+// Le compteur ne vit que le temps de la sequence : rien n'est stocke
+// dans le monde, ce qui evite d'inventer un etat de degat par bloc pour
+// une mecanique qui tient en trois variables.
+void blk_MassueCoup()
+{
+	static int	cx = 0, cy = 0, cz = 0;
+	static int	coups = 0;
+	int		hx, hy, hz, px, py, pz;
+	vect_t		dir;
+
+	if(blk_ready == false)
+		return;
+
+	if(blockonly.value == 0.0f && manoir.value == 0.0f)
+		return;
+
+	dir = blk_ViewDir();
+
+	if(blk_RayCast(gCamera.Pos, dir, blocksize.value * 3.0f,
+		&hx, &hy, &hz, &px, &py, &pz) == false)
+	{
+		coups = 0;
+		return;
+	}
+
+	if(hx != cx || hy != cy || hz != cz)
+	{
+		cx = hx; cy = hy; cz = hz;
+		coups = 0;
+	}
+
+	coups++;
+
+	// Un peu de gravats a chaque coup : on doit VOIR que le bloc
+	// encaisse, sinon les trois premiers chocs semblent sans effet.
+	{
+		vect_t	p;
+
+		p.X = ((float)hx + 0.5f) * blocksize.value;
+		p.Y = ((float)hy + 0.5f) * blocksize.value;
+		p.Z = ((float)hz + 0.5f) * blocksize.value;
+
+		fx_Particule(p, 4 + coups * 3, GLYELLOW);
+	}
+
+	if(coups >= (int)massuecoups.value)
+	{
+		blk_Edit(hx, hy, hz, BLK_AIR);
+		coups = 0;
+		ds_PlaySound3D(14, gCamera.Pos, gCamera.Pos);
+	}
+}
+
+
+void blk_Cratere(vect_t centre, float rayon)
+{
+	int	cx, cy, cz;
+	int	x, y, z, r;
+	float	s = blocksize.value;
+
+	if(blk_ready == false || s <= 0.0f)
+		return;
+
+	if(blockonly.value == 0.0f && manoir.value == 0.0f)
+		return;
+
+	blk_WorldToBlock(centre, &cx, &cy, &cz);
+
+	r = (int)(rayon / s + 0.5f);
+
+	if(r < 1)
+		r = 1;
+	if(r > 12)
+		r = 12;
+
+	for(y = -r; y <= r; y++)
+	for(z = -r; z <= r; z++)
+	for(x = -r; x <= r; x++)
+	{
+		float	fx = (float)x, fy = (float)y, fz = (float)z;
+		float	d, seuil, n;
+
+		// En cloche : plus large en bas qu'en haut.
+		if(y > 0)
+			fy *= 1.45f;
+
+		d = (float)sqrt((double)(fx * fx + fy * fy + fz * fz));
+
+		if(d > (float)r + 1.5f)
+			continue;
+
+		// Bord dechiquete : le rayon depend de la direction.
+		n = blk_Hasard(cx + x, cz + z, 7717 + cy + y);
+		seuil = (float)r * (0.74f + 0.34f * n);
+
+		if(d > seuil)
+			continue;
+
+		if(blk_Get(cx + x, cy + y, cz + z) == BLK_AIR)
+			continue;
+
+		blk_Edit(cx + x, cy + y, cz + z, BLK_AIR);
+	}
+}
+
+
 void blk_ManoirHante()
 {
 	static hBool	force = false;
@@ -9881,6 +11357,8 @@ void blk_ManoirHante()
 			sol + man_Relief(coin[1][0], coin[1][1]), 22, 8, man_bois);
 
 		man_PoseLettres(sol);
+		man_PoseObjets(sol);
+		man_PoseRoquettes(sol);
 
 		n = man_PoseCitrouilles(sol, coin, 8);
 		m_ConsPrint((char *)"manoir: %d citrouille(s) posee(s)\n", n);
@@ -9893,6 +11371,13 @@ void blk_ManoirHante()
 	man_PoseJoueur(sol);
 
 	blk_ComputeLavaGlow();
+
+	// Les projecteurs, APRES le calcul general.
+	//
+	// blk_ComputeLavaGlow commence par remettre TOUTE la lueur a zero.
+	// Depose avant lui, l'eclairage des murs etait donc efface aussitot,
+	// et l'on ne voyait rien.
+	blk_ProjecteursManoir(sol);
 
 	// Le decor d'origine n'a plus lieu d'etre, et seule la grille doit
 	// arreter le joueur.
@@ -9935,6 +11420,12 @@ void dev_RegisterVars()
 	Cvar_RegisterVariable(&monsterspeed);
 	Cvar_RegisterVariable(&manoir);
 	Cvar_RegisterVariable(&blk_colle);
+	Cvar_RegisterVariable(&monstercadence);
+	Cvar_RegisterVariable(&spectreoeil);
+	Cvar_RegisterVariable(&cycledureee);
+	Cvar_RegisterVariable(&massuecoups);
+	Cvar_RegisterVariable(&brume);
+	Cvar_RegisterVariable(&roquette);
 	Cvar_RegisterVariable(&blockonly);
 	Cvar_RegisterVariable(&mousegrab);
 	Cvar_RegisterVariable(&mouselook);

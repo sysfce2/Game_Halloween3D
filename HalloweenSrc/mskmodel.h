@@ -240,6 +240,10 @@ void	msk_PeauSommet(Model *model, int maID, int animINDEX, int index, double *ou
 int		msk_cloneAnimModelData(Model *Model);
 void	msk_uncloneAnimModelData(Model *Model, int maID);
 void	msk_unloadModelData(Model *MilkshapeModel);
+extern hBool	msk_spectre;
+extern float	msk_spectre_attaque;
+extern float	msk_spectre_voile;
+
 void	msk_draw(Model *model, pEntity Ent, float timing, float R, float G, float B);
 void	msk_ChangeAnim(pEntity MonsterEnt, Model *model, int newAnim);
 double	Win32Timer_getTime(Timer *m_pTimer);

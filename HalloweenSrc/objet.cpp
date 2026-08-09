@@ -82,6 +82,8 @@ void o_FreeEntity(pEntity Ent)
 		msk_uncloneAnimModelData(&gModel_subzerat,Ent->parent_id);
 	else if(Ent->entity_id == ZEMUMMY)
 		msk_uncloneAnimModelData(&gModel_zemummy,Ent->parent_id);
+	else if(Ent->entity_id == FANTOME)
+		msk_uncloneAnimModelData(&gModel_fantome,Ent->parent_id);
 
 	s_free(Ent);
 }
@@ -988,6 +990,14 @@ hBool o_AddEntityToList(int id, int parent_id, ANIMENTITY anim, hBool PlayerHold
 	{
 		pNewEntity->parent_id = msk_cloneAnimModelData(&gModel_zemummy);
 		pNewEntity->Monster_Life = MonsterLife[4][diff];
+	}
+	else if(id==FANTOME)
+	{
+		// Sans ce clonage, l'entite garde le parent_id par defaut et
+		// msk_PeauSommet lit un squelette absent : le jeu tombait des
+		// que le premier fantome entrait dans le champ.
+		pNewEntity->parent_id = msk_cloneAnimModelData(&gModel_fantome);
+		pNewEntity->Monster_Life = MonsterLife[2][diff];
 	}
 	else if(id==PERSO)
 	{

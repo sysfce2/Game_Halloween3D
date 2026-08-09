@@ -87,6 +87,9 @@
 #define	TRACK_PRES2			"pres_2.mp3"
 #define	TRACK_PRES3			"pres_3.mp3"
 #define	TRACK_PRES4			"pres_4.mp3"
+
+// Ambiance de la map centrale rebatie en manoir hante.
+#define	TRACK_MANOIR		"manoir.mp3"
 #define	TRACK_0				"Halloween0.mp3"
 #define	TRACK_1				"Halloween1.mp3"
 #define	TRACK_2				"Halloween2.mp3"

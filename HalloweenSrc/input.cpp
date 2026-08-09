@@ -40,6 +40,9 @@ int		gIdScannedKey;
 hBool		gPlayerCrouch=false;
 float		gPlayerCrouchStep = 0;
 hBool		gPlayerRun=false;
+// La touche de saut a-t-elle ete relachee depuis le dernier saut ?
+static hBool	gJumpRelache = true;
+
 hBool		gClientJumpKey;
 KEYSINPUT	KeysInput[K_MAXKEYS+4];
 hMOUSEINPUT	MouseInput;
@@ -228,6 +231,47 @@ hBool IN_Init()
 	{
 		KeysInput[i].key = 0;
 		strcpy(KeysInput[i].keyname, "");
+	}
+
+	// Les noms de touches, pour l'ecran d'options.
+	//
+	// Sur Mac rien ne remplissait ce champ — c'est IN_SetKeyboard qui
+	// s'en charge ailleurs, et sa branche H_MAC est vide — si bien que
+	// l'ecran de configuration affichait « Attack [] » alors que la
+	// touche etait bel et bien reglee. On nomme donc la table une fois
+	// pour toutes.
+#ifdef H_MAC
+	{
+		static const struct { int id; const char *nom; } noms[] =
+		{
+			{ 0, "Left" }, { 1, "Up" }, { 2, "Down" }, { 3, "Right" },
+			{ 4, "Space" }, { 5, "Left Shift" }, { 6, "Right Shift" },
+			{ 7, "Return" }, { 8, "Right Ctrl" }, { 9, "Left Ctrl" },
+			{ 22, "Backspace" }, { 23, "Tab" }, { 24, "Escape" },
+			{ 101, "Mouse Left" }, { 102, "Mouse Right" },
+			{ 103, "Mouse Middle" }
+		};
+		int	k;
+
+		// Les lettres, A a Z, puis les chiffres 0 a 9.
+		for(k = 0; k < 26; k++)
+		{
+			KeysInput[25 + k].keyname[0] = (char)('A' + k);
+			KeysInput[25 + k].keyname[1] = '\0';
+		}
+
+		for(k = 0; k < 10; k++)
+		{
+			KeysInput[51 + k].keyname[0] = (char)('0' + k);
+			KeysInput[51 + k].keyname[1] = '\0';
+		}
+
+		for(k = 0; k < (int)(sizeof(noms) / sizeof(noms[0])); k++)
+		if(noms[k].id < K_MAXKEYS + 4)
+			strncpy(KeysInput[noms[k].id].keyname, noms[k].nom, 31);
+	}
+#endif
+	{
 	}
 	for(i=0 ; i<KEY_BUFFER_MAX ; i++)
 	{
@@ -948,7 +992,7 @@ char *IN_GetKeyStringName(int IdScannedKey)
     #ifdef H_MAC
         if(IdScannedKey < 0) IdScannedKey = 0;
         if(IdScannedKey > K_MAXKEYS+1) IdScannedKey = 0;
-	printf("IdScannedKey %d\n", IdScannedKey);
+	// (trace retiree : elle se declenchait par ligne et par image)
         return NomDeTouches2[IdScannedKey];
     #else
 		return (char*)KeyToStringName[IdScannedKey-8];
@@ -1293,6 +1337,11 @@ void IN_Process(hMOUSEINPUT Mouse, pEntity PlayerEnt)
 						LaunchPlayer(BOMBE,0.5f);
 						break;
 
+						// Le lance roquettes, arme a part entiere.
+						case 5:
+						LaunchPlayer(ROQUETTE,1.4f);
+						break;
+
 						case 4:
 						LaunchPlayer(SPINE,2.0f);
 						break;
@@ -1306,16 +1355,31 @@ void IN_Process(hMOUSEINPUT Mouse, pEntity PlayerEnt)
 				if(!gIsMultiplayer || gIsServer)
 				{
 					// PLAYER JUMP
+					//
+					// Un verrou sur le RELACHEMENT de la touche.
+					//
+					// La branche « touche enfoncee » etait evaluee a
+					// chaque frame : garder le doigt dessus rappelait
+					// JumpCreature indefiniment, et l'on montait sans
+					// fin. Remettre JumpPossible a faux ne suffisait
+					// pas, puisque la branche ne le consultait meme
+					// pas. Il faut donc avoir lache la touche pour
+					// sauter a nouveau.
 					if(di_IsKeyActivated(gGameIdKeys[4],Mouse))
 					{
-						if(PlayerEnt)
+						if(PlayerEnt && gJumpRelache
+							&& PlayerEnt->JumpPossible)
 						{
 							JumpCreature(PERSO);
-							PlayerEnt->JumpPossible = false; 
+							PlayerEnt->JumpPossible = false;
 						}
+
+						gJumpRelache = false;
 					}
 					else
 					{
+						gJumpRelache = true;
+
 						if(PlayerEnt)
 							PlayerEnt->JumpPossible = true;
 					}
@@ -2017,6 +2081,18 @@ no_bobroll:
 		{
 			PlayerSwapWeapon(4);
 		}
+
+		// Le lance roquettes, sur sa propre touche.
+		//
+		// gGameIdKeys ne va que jusqu'a l'index 12 des armes connues :
+		// on lit donc directement la variable, sans passer par le
+		// tableau, ce qui evite d'en changer la taille et le format de
+		// sauvegarde.
+		if(player_view.value
+			&& di_IsKeyActivated((int)gamekey_roquette.value, *Mouse))
+		{
+			PlayerSwapWeapon(5);
+		}
 //	}
 
 	// Controller LB/RB for weapon cycling
@@ -2033,7 +2109,7 @@ no_bobroll:
 			{
 				rbWasPressed = true;
 				int nextWeapon = gPlayerHasGun + 1;
-				if(nextWeapon > 4) nextWeapon = 1;
+				if(nextWeapon > 5) nextWeapon = 1;
 				PlayerSwapWeapon(nextWeapon);
 			}
 		}
@@ -2049,7 +2125,7 @@ no_bobroll:
 			{
 				lbWasPressed = true;
 				int prevWeapon = gPlayerHasGun - 1;
-				if(prevWeapon < 1) prevWeapon = 4;
+				if(prevWeapon < 1) prevWeapon = 5;
 				PlayerSwapWeapon(prevWeapon);
 			}
 		}

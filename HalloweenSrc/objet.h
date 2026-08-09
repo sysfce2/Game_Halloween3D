@@ -51,7 +51,23 @@ enum
 	MORBAKBODY,
 	SPINE,
 	STOP2,
-	SKYDOME2
+	SKYDOME2,
+
+	// Ajoute EN FIN : les fichiers de map designent les entites par
+	// leur rang dans cette enumeration. Inserer ailleurs decalerait
+	// tout ce qui suit et changerait le contenu de chaque map.
+	FANTOME,
+
+	// Projectile du lance roquettes : il explose au PREMIER contact,
+	// monstre ou decor, la ou la bombe rebondit et compte trois
+	// secondes.
+	ROQUETTE,
+
+	// Le lance roquettes et ses munitions. En fin d'enumeration,
+	// comme tout ajout : les fichiers de map designent les entites
+	// par leur rang.
+	GUN4,
+	AMO4
 };
 
 enum
@@ -114,6 +130,8 @@ typedef struct tag_entity
 	int			mst_etat;
 	float		mst_timer;
 	vect_t		mst_normale;
+	float		mst_tir;		// date du dernier coup, en ms
+	float		mst_sol;		// cote de surface, pour la momie qui s'enterre
 
 	int			health;
 	float		Monster_Life;

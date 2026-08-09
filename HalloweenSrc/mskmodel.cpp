@@ -1276,6 +1276,20 @@ void msk_ChangeAnim(pEntity MonsterEnt, Model *model, int newAnim)
 
 	maID = MonsterEnt->parent_id;
 
+	// Une animation absente ne doit pas abattre le jeu.
+	//
+	// La galerie compare trois versions d'une creature — MilkShape,
+	// Blender, affinee — et le fantome, ne dans Blender, n'a pas
+	// d'ancetre MilkShape : sa colonne « origine » pointe un modele
+	// jamais charge, dont les BoneAnim sont nuls. On lisait alors
+	// m_looping a l'adresse 0x1c.
+	if(!model || !MonsterEnt)
+		return;
+	if(maID < 0 || newAnim < 0)
+		return;
+	if(model->BoneAnim[maID][newAnim] == NULL)
+		return;
+
 	if(model->m_indexBoneAnim[maID] != newAnim)
 	{
 		model->m_indexBoneAnim[maID] = newAnim;
@@ -1487,6 +1501,63 @@ void msk_PeauSommet(Model *model, int maID, int animINDEX, int index,
 	}
 }
 
+// Rendu spectral : le fantome ne se dessine pas comme une creature.
+//
+// Les modeles passent par gl_RenderPoly, c'est a dire le chemin fixed
+// function : un programme GLSL demanderait de rerouter toute la
+// soumission des sommets. On obtient le spectre par les etats de rendu,
+// ce que ce chemin sait faire — melange additif, ecriture de profondeur
+// coupee, et une teinte vert fluo qui respire.
+//
+// L'additif donne l'essentiel : la matiere ne cache pas ce qu'il y a
+// derriere, elle s'y AJOUTE. Les plis du drap se surimposent la ou il
+// est vu de biais, et c'est cette accumulation qui fait l'ectoplasme.
+hBool	msk_spectre = false;
+
+// Embrasement de l'attaque, entre 0 et 1.
+//
+// Pilote par l'ETAT d'animation plutot que par un minuteur a part : un
+// minuteur independant finit toujours par deriver de ce qu'on voit.
+// L'embrasement monte d'un coup et retombe en une demi seconde, ce qui
+// laisse une remanence apres le geste.
+float	msk_spectre_attaque = 0.0f;
+
+// Effacement du spectre, entre 0 (visible) et 1 (seuls les yeux).
+float	msk_spectre_voile = 0.0f;
+
+static void msk_SpectreEtat(hBool actif)
+{
+	if(actif)
+	{
+		float	t = (float)disp_GetClock() * 0.001f;
+		float	p = 0.72f + 0.28f * (float)sin(t * 2.1f)
+				* (0.6f + 0.4f * (float)sin(t * 0.7f));
+
+		glPushAttrib(GL_ENABLE_BIT | GL_DEPTH_BUFFER_BIT
+			| GL_CURRENT_BIT | GL_LIGHTING_BIT);
+
+		glEnable(GL_BLEND);
+		glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+		glDisable(GL_LIGHTING);
+		glDisable(GL_TEXTURE_2D);
+		glDepthMask(GL_FALSE);
+		glDisable(GL_CULL_FACE);
+
+		// Le shader fait la couleur ; cette teinte ne sert que s'il
+		// n'a pas pu etre bati.
+		glColor4f(0.14f * p, 0.60f * p, 0.26f * p, 0.30f);
+
+		blk_SpectreBind(true);
+	}
+	else
+	{
+		blk_SpectreBind(false);
+		glDepthMask(GL_TRUE);
+		glPopAttrib();
+	}
+}
+
+
 void msk_draw(Model *model, pEntity Ent, float timing, float R, float G, float B)
 {
 	int			i, j, k;
@@ -1510,6 +1581,49 @@ void msk_draw(Model *model, pEntity Ent, float timing, float R, float G, float B
 	maID = Ent->parent_id;
 	animINDEX = model->m_indexBoneAnim[maID];
 
+	if(msk_spectre)
+	{
+		if(animINDEX == MSK_ATTACK)
+			msk_spectre_attaque = 1.0f;
+		else if(msk_spectre_attaque > 0.0f)
+		{
+			msk_spectre_attaque -= gFrameTime_msec * 0.002f;
+			if(msk_spectre_attaque < 0.0f)
+				msk_spectre_attaque = 0.0f;
+		}
+
+		// La phase d'effacement, recalculee a l'identique de
+		// monster.cpp — meme horloge, meme graine, donc meme resultat.
+		{
+			float	t = (float)disp_GetClock() * 0.001f;
+			float	graine = (float)maID * 2.399f;
+			float	c = (float)sin((double)(t * 0.55f + graine * 2.7f));
+
+			msk_spectre_voile = (c - 0.52f) / 0.30f;
+
+			if(msk_spectre_voile < 0.0f)
+				msk_spectre_voile = 0.0f;
+			if(msk_spectre_voile > 1.0f)
+				msk_spectre_voile = 1.0f;
+
+			// De jour il reste efface en permanence : seuls ses
+			// yeux flottent au dessus du pre. Le cycle d'apparition
+			// ne reprend qu'a la nuit.
+			// Seulement sur la map centrale : ailleurs, le cycle
+			// n'existe pas et le spectre doit vivre normalement.
+			if(manoir.value != 0.0f && MapDataFormat == MAP_POLYGONS)
+			{
+				float	j = 1.0f - blk_nuit / 0.42f;
+
+				if(j > 0.0f && j > msk_spectre_voile)
+					msk_spectre_voile = (j > 1.0f) ? 1.0f : j;
+			}
+		}
+
+		msk_SpectreEtat(true);
+		R = G = B = 1.0f;
+	}
+
 
 	rend.is_texture = true;
 	rend.nvert = 3;
@@ -1517,6 +1631,7 @@ void msk_draw(Model *model, pEntity Ent, float timing, float R, float G, float B
 	rend.is_depthtest = true;
 	rend.is_depthmask = true;
 	rend.is_draw2D = false;
+
 
 	if(timing < 1000.0f)
 	{
@@ -1547,6 +1662,24 @@ void msk_draw(Model *model, pEntity Ent, float timing, float R, float G, float B
 		rend.color.R = R * WorldColorR;
 		rend.color.G = G * WorldColorG;
 		rend.color.B = B * WorldColorB;
+	}
+
+	// Le spectre impose SON melange, et il faut le faire ICI.
+	//
+	// gl_RenderPoly reapplique le contenu de « rend » a chaque
+	// polygone, et le bloc ci dessus le remet a is_blend = false des que
+	// timing vaut 1000. Mon additif, pose plus haut comme en etat GL,
+	// etait donc ecrase deux fois : la creature se dessinait OPAQUE, et
+	// le fantome apparaissait NOIR des que le shader assombrissait sa
+	// couleur — a l'effacement, precisement quand il devait disparaitre.
+	if(msk_spectre)
+	{
+		rend.is_blend = true;
+		rend.blend_src_mode = GL_SRC_ALPHA;
+		rend.blend_dst_mode = GL_ONE;
+		rend.is_depthmask = false;
+		rend.is_texture = false;
+		rend.is_color = false;
 	}
 
 	for(i=0 ; i<model->m_numMeshes ; i++)
@@ -1590,6 +1723,9 @@ void msk_draw(Model *model, pEntity Ent, float timing, float R, float G, float B
 			gl_RenderPoly(rend);
 		}
 	}
+
+	if(msk_spectre)
+		msk_SpectreEtat(false);
 }
 
 

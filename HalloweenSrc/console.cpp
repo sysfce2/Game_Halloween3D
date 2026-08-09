@@ -55,6 +55,10 @@ cvar_t		monster = {MONSTER,"1"};
 cvar_t		bombslow = {BOMB_SLOWFACTOR,"0.3"};
 cvar_t		musicvol = {MUSICVOL,"50.0"};
 cvar_t		soundvol = {SOUNDVOL,"50.0"};
+// Part du volume des effets reservee au tonnerre.
+cvar_t		orageson = {ORAGESON,"0.35",0.35f};
+// Part du volume des effets reservee aux cris de monstres.
+cvar_t		monstreson = {MONSTRESON,"0.45",0.45f};
 cvar_t		autoswitch = {AUTOSWITCH,"1"};
 cvar_t		fullscreen = {FULLSCREEN,"0"};
 cvar_t		colordepth = {COLORDEPTH,"16"}; // 32
@@ -79,34 +83,63 @@ cvar_t		fogmode = {C_FOGMODE,"2"};
 cvar_t		fogdensity = {C_FOGDENSITY,"0.0002f"};
 
 #ifdef H_MAC
-cvar_t		gamekey_up = {GAMEKEY_UP,"50"};
-cvar_t		gamekey_down = {GAMEKEY_DOWN,"43"};
-cvar_t		gamekey_left = {GAMEKEY_LEFT,"41"};
-cvar_t		gamekey_right = {GAMEKEY_RIGHT,"28"};
-cvar_t		gamekey_jump = {GAMEKEY_JUMP,"102"};
-cvar_t		gamekey_attack = {GAMEKEY_ATTACK,"101"};
-cvar_t		gamekey_axe = {GAMEKEY_AXE,"52"};
-cvar_t		gamekey_arbalet = {GAMEKEY_ARBALET,"53"};
-cvar_t		gamekey_bombgun = {GAMEKEY_BOMBGUN,"54"};
-cvar_t		gamekey_tromblon = {GAMEKEY_TROMBLON,"55"};
-cvar_t		gamekey_crouch = {GAMEKEY_CROUCH,"25"};
-cvar_t		gamekey_action = {GAMEKEY_ACTION,"42"};
-cvar_t		gamekey_run = {GAMEKEY_RUN,"4"};
+// Mapping par defaut, dans la table du moteur.
+//
+// Le Mac n'utilise NI SDL NI les scancodes : il lit le clavier par
+// KInput et indexe KeysInput avec EKeyboardLayout (KInput.h). Dans cette
+// table :
+//
+//   0 gauche  1 haut  2 bas  3 droite  4 espace  5 maj-g  9 ctrl-g
+//   25 A  26 B  27 C  28 D  29 E ... 41 Q  42 R  43 S  47 W  50 Z
+//   52..55 = 1 2 3 4
+//   101 102 103 = boutons de SOURIS A, B, C
+//
+// D'ou deux pieges ou je suis tombe : les scancodes SDL n'ont aucun sens
+// ici — 224 designait F12 et non Ctrl — et 101 n'est pas la touche
+// « Application » mais le bouton gauche de la souris. L'attaque etait
+// donc correctement reglee des l'origine.
+//
+// Clavier QWERTY : W A S D pour se deplacer, Q pour tirer.
+//
+// Dans la table du moteur, les lettres commencent a 25 pour A : W vaut
+// donc 25+22 = 47, A 25, S 43, D 28, Q 41.
+cvar_t		gamekey_up = {GAMEKEY_UP,"47"};		// W
+cvar_t		gamekey_down = {GAMEKEY_DOWN,"43"};	// S
+cvar_t		gamekey_left = {GAMEKEY_LEFT,"25"};	// A
+cvar_t		gamekey_right = {GAMEKEY_RIGHT,"28"};	// D
+cvar_t		gamekey_jump = {GAMEKEY_JUMP,"4"};	// espace
+cvar_t		gamekey_attack = {GAMEKEY_ATTACK,"41"};	// Q
+cvar_t		gamekey_axe = {GAMEKEY_AXE,"52"};	// 1
+cvar_t		gamekey_arbalet = {GAMEKEY_ARBALET,"53"};// 2
+cvar_t		gamekey_bombgun = {GAMEKEY_BOMBGUN,"54"};// 3
+cvar_t		gamekey_tromblon = {GAMEKEY_TROMBLON,"55"};// 4
+cvar_t		gamekey_crouch = {GAMEKEY_CROUCH,"27"};	// C
+cvar_t		gamekey_action = {GAMEKEY_ACTION,"29"};	// E
+cvar_t		gamekey_run = {GAMEKEY_RUN,"5"};	// maj gauche
 cvar_t		player_rvel = {PRVEL,"0.05"};
 #else
-cvar_t		gamekey_up = {GAMEKEY_UP,"200"};
-cvar_t		gamekey_down = {GAMEKEY_DOWN,"208"};
-cvar_t		gamekey_left = {GAMEKEY_LEFT,"203"};
-cvar_t		gamekey_right = {GAMEKEY_RIGHT,"205"};
-cvar_t		gamekey_jump = {GAMEKEY_JUMP,"257"};
-cvar_t		gamekey_attack = {GAMEKEY_ATTACK,"256"};
-cvar_t		gamekey_axe = {GAMEKEY_AXE,"2"};
-cvar_t		gamekey_arbalet = {GAMEKEY_ARBALET,"3"};
-cvar_t		gamekey_bombgun = {GAMEKEY_BOMBGUN,"4"};
-cvar_t		gamekey_tromblon = {GAMEKEY_TROMBLON,"5"};
-cvar_t		gamekey_crouch = {GAMEKEY_CROUCH,"54"}; // 157
-cvar_t		gamekey_action = {GAMEKEY_ACTION,"28"};
-cvar_t		gamekey_run = {GAMEKEY_RUN,"54"};
+// C'EST CE BLOC QUI EST COMPILE, pas celui du dessus.
+//
+// H_MAC n'est pas defini dans ce fichier — le journal le prouve : les
+// variables s'enregistrent a 200 et 256, valeurs d'ici. La table est
+// donc celle des SCANCODES SDL2, et non EKeyboardLayout.
+//
+//   W 26  A 4  S 22  D 7  Q 20  espace 44  C 6  E 8  maj-g 225
+//   1..4 = 30 31 32 33
+cvar_t		gamekey_up = {GAMEKEY_UP,"26"};		// W
+cvar_t		gamekey_down = {GAMEKEY_DOWN,"22"};	// S
+cvar_t		gamekey_left = {GAMEKEY_LEFT,"4"};	// A
+cvar_t		gamekey_right = {GAMEKEY_RIGHT,"7"};	// D
+cvar_t		gamekey_jump = {GAMEKEY_JUMP,"44"};	// espace
+cvar_t		gamekey_attack = {GAMEKEY_ATTACK,"20"};	// Q
+cvar_t		gamekey_axe = {GAMEKEY_AXE,"30"};	// 1
+cvar_t		gamekey_arbalet = {GAMEKEY_ARBALET,"31"};// 2
+cvar_t		gamekey_bombgun = {GAMEKEY_BOMBGUN,"32"};// 3
+cvar_t		gamekey_tromblon = {GAMEKEY_TROMBLON,"33"};// 4
+cvar_t		gamekey_roquette = {GAMEKEY_ROQUETTE,"34"};// 5
+cvar_t		gamekey_crouch = {GAMEKEY_CROUCH,"6"};	// C
+cvar_t		gamekey_action = {GAMEKEY_ACTION,"8"};	// E
+cvar_t		gamekey_run = {GAMEKEY_RUN,"225"};	// maj gauche
 cvar_t		player_rvel = {PRVEL,"0.10"};
 #endif
 
@@ -1027,6 +1060,8 @@ void m_RegisterConsoleVar()
 	Cvar_RegisterVariable(&bombslow);
 	Cvar_RegisterVariable(&musicvol);
 	Cvar_RegisterVariable(&soundvol);
+	Cvar_RegisterVariable(&orageson);
+	Cvar_RegisterVariable(&monstreson);
 	Cvar_RegisterVariable(&autoswitch);
 	Cvar_RegisterVariable(&bms);
 	Cvar_RegisterVariable(&bmd);
@@ -1055,6 +1090,7 @@ void m_RegisterConsoleVar()
 	Cvar_RegisterVariable(&gamekey_arbalet);
 	Cvar_RegisterVariable(&gamekey_bombgun);
 	Cvar_RegisterVariable(&gamekey_tromblon);
+	Cvar_RegisterVariable(&gamekey_roquette);
 	Cvar_RegisterVariable(&gamekey_crouch);
 	Cvar_RegisterVariable(&gamekey_action);
 	Cvar_RegisterVariable(&gamekey_run);
@@ -1834,6 +1870,8 @@ void m_cons_map()
 	// monde. Et le hub se retrouvait desert, faute de peuplement.
 	blk_ManoirHante();
 	blk_PeuplerHub();
+
+	blk_LacheFantomes();
 
 	// On entre dans la map chargee.
 	//

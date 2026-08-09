@@ -704,6 +704,15 @@ void gl_RenderEntity(pEntity Entity, pEntity PlayerEnt, float R, float G, float 
 		msk_draw(&gModel_zemummy, Entity,timing, R, G, B);
 		return;
 	}
+	else if(Entity->entity_id == FANTOME)
+	{
+		// En jeu comme dans la galerie : le fantome se dessine en
+		// spectre, additif et sans profondeur.
+		msk_spectre = true;
+		msk_draw(&gModel_fantome, Entity,timing, R, G, B);
+		msk_spectre = false;
+		return;
+	}
 //	else if(Entity->entity_id == FIOLE1 ||
 //			Entity->entity_id == FIOLE2 ||
 //			Entity->entity_id == FIOLE3)

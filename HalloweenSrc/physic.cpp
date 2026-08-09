@@ -690,6 +690,7 @@ void Launch(pEntity CreatureEnt, int id, float Speed)
 		{
 			game_fleches = 100;
 			game_bombes = 100;
+			game_roquettes = 100;
 			game_bullet = 100;
 		}
 
@@ -748,6 +749,27 @@ void Launch(pEntity CreatureEnt, int id, float Speed)
 					gPlayerGunRecul = 4000.0f; //2300.0f;
 					ds_PlaySound(29);
 					game_bullet--;
+				}
+			}
+			break;
+
+			// Le lance roquettes : recharge plus lente et recul plus
+			// fort que le lance bombes, pour que sa puissance se paie.
+			case 5:
+			{
+				ReloadValue = TROMBLON_RELOADTIME * 1.6f;
+				CreatureEnt->ReloadTime = ReloadValue;
+
+				if(game_roquettes==0)
+				{
+					ds_PlaySound(5);
+					return;
+				}
+				else
+				{
+					gPlayerGunRecul = 5200.0f;
+					ds_PlaySound(13);
+					game_roquettes--;
 				}
 			}
 			break;

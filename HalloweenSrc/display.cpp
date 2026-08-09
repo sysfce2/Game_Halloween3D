@@ -317,6 +317,12 @@ void disp_World()
 		// Le champ d'herbe de la map centrale, seme sur ses propres
 		// polygones de sol.
 		blk_DrawHerbe();
+		// La brume APRES l'herbe : elle doit la noyer, pas l'inverse.
+		blk_DrawBrume();
+		// Les lavis de facade avant la foudre : un eclair doit
+		// pouvoir les eclipser.
+		blk_DrawLavis();
+		blk_DrawFoudre();
 		if(en_jeu)
 			blk_DispHUD();
 		// Portes, plateformes et decor mobile : meme eclairage que les

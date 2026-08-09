@@ -1,5 +1,6 @@
 
 #include "alloween.h" //was .cpp ?? by farox
+#include "musicplayer.h"
 
 int		ProgramState;
 int		NextProgramState;
@@ -9,6 +10,7 @@ int		game_NbMaps=0;
 int		game_fleches=0;
 int		game_bullet=0;
 int		game_bombes=0;
+int		game_roquettes=0;
 int		game_heart=0;
 float	game_clock=0;
 int		game_jade=0;
@@ -16,6 +18,7 @@ hBool	game_isover;
 hBool	game_weapon1;
 hBool	game_weapon2;
 hBool	game_weapon3;
+hBool	game_weapon4;
 char	HalloLetters[10]; // = "_________";	// "HALLOWEEN" letters to find and pick up
 float	HLetter_Time = 0;
 float	KillDepla_Time = 0;
@@ -29,6 +32,7 @@ Model	gModel_morbak;
 Model	gModel_zebat;
 Model	gModel_subzerat;
 Model	gModel_zemummy;
+Model	gModel_fantome;
 hBool	game_fiole1_catched;
 hBool	game_fiole2_catched;
 hBool	game_fiole3_catched;
@@ -341,6 +345,12 @@ void game_LoadEntities()
 	o_LoadEntityToStruct("spine.ent",SPINE);
 	o_LoadEntityToStruct("masse.ent",SABRE);
 	o_LoadEntityToStruct("bombe.ent",BOMBE);
+	// La roquette emprunte le modele de la bombe.
+	o_LoadEntityToStruct("bombe.ent",ROQUETTE);
+	// L'arme et ses munitions reprennent les modeles du lance
+	// bombes : c'est la meme silhouette, seul le tir differe.
+	o_LoadEntityToStruct("gun2.ent",GUN4);
+	o_LoadEntityToStruct("amo2.ent",AMO4);
 	o_LoadEntityToStruct("monstre.ent",DEPLA);
 	o_LoadEntityToStruct("monstre.ent",MORBAK);
 	o_LoadEntityToStruct("skydome.ent",SKYDOME);
@@ -445,7 +455,18 @@ void game_PlayThunderSound()
 	if(ThunderTime <= 0)
 	{
 		eclairLancee = false;
-		ThunderTime = 3000.0f + (float)randInt(0, 3000);
+
+		// Bien plus espace qu'avant.
+		//
+		// Un coup toutes les trois a six secondes rendait l'orage
+		// permanent, donc invisible. A ce rythme la, chaque coup
+		// redevient un evenement — et il en faut un, puisqu'il frappe
+		// desormais le sol pour de bon.
+		ThunderTime = 7000.0f + (float)randInt(0, 9000);
+
+		// La foudre tombe VRAIMENT : un eclair, un cratere, des
+		// gravats projetes.
+		blk_FoudreFrappe();
 	}
 	else
 	{
@@ -692,11 +713,22 @@ hBool game_LoadModels()
 		game_QuitMessage("loadModelData: zemummy.ms3d FAILED!");
 		return false;
 	}
+
+	// Le fantome n'est pas fatal : il est ne dans Blender et n'a que du
+	// .h3d. Une installation qui ne l'aurait pas doit tourner quand meme.
+	// Le fantome prend la version affinee. Il est d'une seule piece,
+	// contrairement au Morbak bati en ilots disjoints : la subdivision
+	// lui profite pleinement, et son drap s'arrondit vraiment. On
+	// retombe sur le maillage brut si le dossier hd manque.
+	if(!msk_LoadDataFrom(&gModel_fantome, (char *)"fantome", "hd/"))
+	if(!msk_LoadData(&gModel_fantome,(char *)"fantome"))
+		m_ConsPrint((char *)"fantome: modele absent\n");
 	msk_GetModelBound(&gModel_depla,DEPLA);
 	msk_GetModelBound(&gModel_morbak,MORBAK);
 	msk_GetModelBound(&gModel_zebat,ZEBAT);
 	msk_GetModelBound(&gModel_subzerat,SUBZERAT);
 	msk_GetModelBound(&gModel_zemummy,ZEMUMMY);
+	msk_GetModelBound(&gModel_fantome,FANTOME);
 	return true;
 }
 
@@ -707,6 +739,7 @@ void game_UnloadModels()
 	msk_unloadModelData(&gModel_zebat);
 	msk_unloadModelData(&gModel_subzerat);
 	msk_unloadModelData(&gModel_zemummy);
+	msk_unloadModelData(&gModel_fantome);
 }
 
 hBool game_Load()
@@ -770,12 +803,14 @@ void game_Init()
 		game_fleches = 10;
 		game_bullet = 10;
 		game_bombes = 10;
+		game_roquettes = 5;
 	}
 	else
 	{
 		game_fleches = 0;
 		game_bullet=0;
 	    game_bombes=0;
+	    game_roquettes=0;
 	}
 
 	game_jade=0;
@@ -786,6 +821,7 @@ void game_Init()
 	game_weapon1 = false;
 	game_weapon2 = false;
 	game_weapon3 = false;
+	game_weapon4 = false;
 
 	if(gIsMultiplayer)
 	{
@@ -793,6 +829,7 @@ void game_Init()
 		game_weapon1 = true;
 		game_weapon2 = true;
 		game_weapon3 = true;
+		game_weapon4 = true;
 	}
 
 	o_RemoveHudFlask();
@@ -2600,6 +2637,8 @@ void game_LoadMap(int map_id)
 
 	blk_PeuplerHub();
 
+	blk_LacheFantomes();
+
 	if(gMapIntro == false && gMapBonus == false)
 	{
 		game_clock = MapTime[(int)difficulty.value];
@@ -2789,7 +2828,21 @@ void game_LaunchBonusMapMusic()
 
 void game_LaunchPresMusic()
 {
+    // Deux ambiances sur le manoir, croisees par le cycle.
+    //
+    // Le morceau d'origine joue sous le ciel orange, le nouveau a la
+    // nuit, et les deux tournent EN MEME TEMPS : c'est leur volume qui
+    // se croise. Couper l'un pour lancer l'autre s'entendrait, et les
+    // deux resteraient desynchronises.
     ds_LoadStreamWAVE(TRACK_PRES1);
+
+    if(manoir.value != 0.0f)
+    {
+        char    chemin[512];
+
+        sprintf(chemin, "%s%s%s", SYSDIR, MUSDIR, TRACK_MANOIR);
+        mp_ChargeNuit(chemin);
+    }
 }
 
 hBool game_ReadBit(int value, int idbit)

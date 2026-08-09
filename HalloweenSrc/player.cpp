@@ -203,6 +203,22 @@ void EnnemyDammage(pEntity PlayerEnt)
 	if(ProgramState == PS_DIE)
 		return;
 
+	// Tomber hors du monde tue.
+	//
+	// Rien ne rattrapait le joueur passe sous le decor : il chutait sans
+	// fin, et la partie restait bloquee sur une chute qui ne finissait
+	// jamais. Le seuil est pris tres bas — bien sous le sol du manoir,
+	// qui est deja a -330 — pour qu'aucune cave ni aucun cratere ne le
+	// declenche par erreur.
+	if(PlayerEnt->ent_anim.Pos.Y < -2400.0f)
+	{
+		if(!gIsMultiplayer || gIsServer)
+			fx_ColorScreen(100, 0.5f, 1.0f, 0.2f, 0.2f, false);
+
+		PlayerHurt(PlayerEnt, 10000);
+		return;
+	}
+
 	for(pTemp=gEntitiesList ; pTemp ; pTemp=pTemp->Next)
 	{
 		if(pTemp->entity_id == EXPLOSION)
@@ -413,6 +429,30 @@ void PickupItems(pEntity PlayerEnt)
 			game_fleches+=10;
 			if(game_fleches>WEAPON_MAXAMMO)
 				game_fleches=WEAPON_MAXAMMO;
+			break;
+
+			// Le lance roquettes et ses munitions.
+			case GUN4:
+			game_catchedinit(3);
+			game_weapon4=true;
+			o_RemoveEntityFromList(RespawnEnt);
+			ds_PlaySound(28);
+			RespawnTab[i].pickedup = true;
+			RespawnTab[i].Timer = RespawnTime;
+			game_roquettes+=5;
+			if(game_roquettes>WEAPON_MAXAMMO)
+				game_roquettes=WEAPON_MAXAMMO;
+			break;
+
+			case AMO4:
+			game_catchedinit(5);
+			o_RemoveEntityFromList(RespawnEnt);
+			RespawnTab[i].pickedup = true;
+			RespawnTab[i].Timer = RespawnTime;
+			ds_PlaySound(1);
+			game_roquettes+=4;
+			if(game_roquettes>WEAPON_MAXAMMO)
+				game_roquettes=WEAPON_MAXAMMO;
 			break;
 
 			case AMO2:
@@ -818,6 +858,10 @@ void SabreWulf()
 	{
 		SabreEnt->Timing = true;
 		SabreEnt->Time_msec = 400.0f;
+
+		// Le coup porte aussi sur le decor : plusieurs chocs au meme
+		// endroit finissent par abattre le bloc.
+		blk_MassueCoup();
 		switch(randInt(0,3))
 		{
 			case 0:
@@ -901,6 +945,8 @@ void PlayerSwapWeapon(int weapon)
 			return;
 		if(weapon==4 && !game_weapon3)
 			return;
+		if(weapon==5 && !game_weapon4)
+			return;
 	}
 
 	// si on change d'arme alors on a plus le recul de l'arme : HACK
@@ -918,6 +964,9 @@ void PlayerSwapWeapon(int weapon)
 	if(GunEnt)	o_RemoveEntityFromList(GunEnt);
 
 	GunEnt = o_FindHoldedEntity(GUN3);
+	if(GunEnt)	o_RemoveEntityFromList(GunEnt);
+
+	GunEnt = o_FindHoldedEntity(GUN4);
 	if(GunEnt)	o_RemoveEntityFromList(GunEnt);
 
 	switch(weapon)
@@ -960,6 +1009,19 @@ void PlayerSwapWeapon(int weapon)
 		Anim.Pos.Y = -12.0f;
 		Anim.Pos.Z = -24.0f;
 		o_AddEntityToList(GUN3,-1,Anim,true);
+		break;
+
+		// Le lance roquettes. Tenu un peu plus bas et plus en avant
+		// que le lance bombes, pour qu'on distingue les deux d'un coup
+		// d'oeil malgre leur modele commun.
+		case 5:
+		ds_PlaySound(6);
+		o_ClearAnimFields(&Anim);
+		Anim.Pos.Y = -16.0f;
+		Anim.Pos.Z = -19.0f;
+		Anim.Pos.X = +3.0f;
+		Anim.Rot.Z = 8.0f;
+		o_AddEntityToList(GUN4,-1,Anim,true);
 		break;
 	}
 }

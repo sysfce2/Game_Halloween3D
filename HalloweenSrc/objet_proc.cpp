@@ -40,6 +40,145 @@ pEntity BombProcess(pEntity BombEnt, pEntity PlayerEnt)
 
 	if(!BombEnt)
 		return NULL;
+	// La roquette explose au premier contact.
+	//
+	// Elle emprunte le trajet de la bombe — meme lancement, meme
+	// gravite — mais rien de son compte a rebours ni de ses rebonds :
+	// des qu'elle touche quoi que ce soit, elle part. C'est cette
+	// difference, et elle seule, qui en fait une autre arme.
+	if(BombEnt->entity_id == ROQUETTE)
+	{
+		pEntity	Cible;
+		hBool	touche = false;
+
+		// Elle meurt de vieillesse, et surtout elle S'ARME.
+		//
+		// Au depart elle nait dans le joueur : contact immediat, donc
+		// explosion a bout portant des la premiere image. Un delai
+		// d'armement — le temps qu'elle quitte le canon — regle le
+		// probleme, et c'est d'ailleurs ce que fait une vraie roquette.
+		if(!BombEnt->Timing)
+		{
+			BombEnt->Timing = true;
+			BombEnt->Time_msec = 6000.0f;
+			BombEnt->fxTime_msec = 0.0f;
+		}
+
+		BombEnt->fxTime_msec += gFrameTime_msec;
+
+		// La trainee de fumee : c'est elle qui la distingue d'une
+		// bombe au premier coup d'oeil, bien plus qu'une couleur.
+		if(BombEnt->fxTime_msec > 110.0f)
+		{
+			ANIMENTITY	fum;
+
+			o_ClearAnimFields(&fum);
+			fum.Pos = BombEnt->ent_anim.Pos;
+			fum.Siz_Vel.X = 0.016f;
+			fum.Siz_Vel.Y = 0.016f;
+			fum.Siz_Vel.Z = 0.016f;
+			o_AddEntityToList(SMOKE, -1, fum, false);
+		}
+
+		// Le decor : IsBounce est arme par la physique des qu'il y a
+		// contact. On ne l'ecoute qu'une fois la roquette sortie.
+		// Seulement IsBounce, et seulement une fois armee.
+		//
+		// SolidSpace est vrai des que l'entite chevauche du solide —
+		// ce qui arrive au depart, dans le joueur, et parfois en
+		// rasant le sol. Il faisait donc peter la roquette en plein
+		// vol. IsBounce, lui, marque un vrai impact.
+		if(BombEnt->fxTime_msec > 260.0f)
+		if(BombEnt->IsBounce)
+			touche = true;
+
+		// Les creatures.
+		for(Cible = gEntitiesList;
+			Cible && !touche && BombEnt->fxTime_msec > 260.0f;
+			Cible = Cible->Next)
+		{
+			if(Cible->entity_id != DEPLA && Cible->entity_id != MORBAK
+				&& Cible->entity_id != ZEBAT
+				&& Cible->entity_id != SUBZERAT
+				&& Cible->entity_id != ZEMUMMY
+				&& Cible->entity_id != FANTOME)
+				continue;
+
+			if(CollideEntity(Cible, BombEnt, 1.0f))
+				touche = true;
+		}
+
+		BombEnt->Time_msec -= gFrameTime_msec;
+
+		if(BombEnt->Time_msec <= 0.0f)
+			touche = true;
+
+		if(touche)
+		{
+			ANIMENTITY	anim2;
+			pEntity		Joueur = o_FindEntity(PERSO);
+			pEntity		Suivant;
+			int		diff = (int)difficulty.value;
+
+			if(Joueur)
+			{
+				float	d = m_Distance(BombEnt->ent_anim.Pos,
+						Joueur->ent_anim.Pos) * 0.01f;
+
+				cam_EarthQuake_Launch(1.6f / (d + 1.0f));
+			}
+
+			fx_Particule(BombEnt->ent_anim.Pos, 44, GLYELLOW);
+			fx_Particule(BombEnt->ent_anim.Pos, 22, GLRED);
+
+			o_ClearAnimFields(&anim2);
+			anim2.Pos = BombEnt->ent_anim.Pos;
+			anim2.Siz_Vel.X = 0.030f;
+			anim2.Siz_Vel.Y = 0.030f;
+			anim2.Siz_Vel.Z = 0.030f;
+			o_AddEntityToList(EXPLOSION, BombEnt->parent_id, anim2, false);
+
+			ds_PlaySound3D(14, BombEnt->ent_anim.Pos,
+				BombEnt->ent_anim.Pos);
+
+			// Le cratere : plus large que celui d'une bombe.
+			blk_Cratere(BombEnt->ent_anim.Pos, 34.0f);
+
+			// Les creatures prises dans le souffle.
+			for(Cible = gEntitiesList; Cible; Cible = Suivant)
+			{
+				float	d;
+
+				Suivant = Cible->Next;
+
+				if(Cible->entity_id != DEPLA
+					&& Cible->entity_id != MORBAK
+					&& Cible->entity_id != ZEBAT
+					&& Cible->entity_id != SUBZERAT
+					&& Cible->entity_id != ZEMUMMY
+					&& Cible->entity_id != FANTOME)
+					continue;
+
+				d = m_Distance(BombEnt->ent_anim.Pos,
+					Cible->ent_anim.Pos);
+
+				if(d > 70.0f)
+					continue;
+
+				// Degat degressif : au centre elle tue, au bord elle
+				// entame. Un souffle uniforme rendrait la visee
+				// inutile.
+				Cible->Monster_Life -= WeaponDammage[2][diff]
+					* (1.0f - d / 70.0f) * 2.5f;
+			}
+
+			o_RemoveEntityFromList(BombEnt);
+			return NULL;
+		}
+
+		return BombEnt;
+	}
+
 	if(BombEnt->entity_id != BOMBE)
 		return BombEnt;
 
@@ -149,6 +288,9 @@ pEntity BombProcess(pEntity BombEnt, pEntity PlayerEnt)
 		anim.Siz_Vel.Z = 0.04f;
 		anim.Rot.Y = PlayerEnt->ent_anim.Rot.Y + 90.0f;
 		o_AddEntityToList(EXPLOSION,BombEnt->parent_id,anim,false);
+
+		// La charge creuse la grille : sol, murs, plafonds.
+		blk_Cratere(BombEnt->ent_anim.Pos, 46.0f);
 		ds_PlaySound3D(14,BombEnt->ent_anim.Pos,BombEnt->ent_anim.Pos_Vel);
 
 		o_RemoveEntityFromList(BombEnt);

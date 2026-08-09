@@ -266,12 +266,48 @@ hBool ds_PlaySound(int SoundID)
 	if(soundsys.value == 0)
 		return true;
 
+	// Le tonnerre est mixe plus fort que le reste des effets.
+	//
+	// Ces trois echantillons couvraient toute l'ambiance sonore a
+	// chaque coup. On les attenue ici plutot que de retoucher les
+	// fichiers : le reglage reste visible et modifiable en jeu.
+	if(SoundID == 19 || SoundID == 22 || SoundID == 30)
+	{
+		int	v = (int)(soundvol.value * orageson.value);
+
+		if(v < 0)
+			v = 0;
+
+		lb_PlaySound(SoundID, v);
+		return true;
+	}
+
 	lb_PlaySound(SoundID,(int)soundvol.value);
 	return true;
 }
 
 hBool ds_PlaySound3D(int SoundID, vect_t pos, vect_t vel)
 {
+	// Les cris de monstres sont mixes trop fort.
+	//
+	// Attenues ici, comme le tonnerre, plutot que dans les fichiers :
+	// le reglage reste modifiable en jeu par « monstreson ».
+	{
+		static const int	cris[] = { 43, 44, 45, 46, 47, 53 };
+		int			k;
+
+		for(k = 0; k < (int)(sizeof(cris) / sizeof(cris[0])); k++)
+		if(SoundID == cris[k])
+		{
+			if(soundsys.value == 0)
+				return true;
+
+			lb_PlaySound3D(SoundID, pos,
+				(int)(soundvol.value * monstreson.value));
+			return true;
+		}
+	}
+
 	if(gIsServer && net_dedicated.value)
 		return true;
 
