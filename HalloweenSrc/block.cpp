@@ -99,6 +99,16 @@ cvar_t		gunhandaxe = { GUNHANDAXE, "1", 1.0f, NULL };
 // vive que la momie — c'est l'ensemble qui ralentit.
 cvar_t		monsterspeed = { MONSTERSPEED, "0.75", 0.75f, NULL };
 
+// La map centrale rebatie en blocs : un manoir hante sur des collines.
+// Coupee par defaut — c'est un autre monde que le hub d'origine, on
+// choisit d'y aller.
+cvar_t		manoir = { MANOIR, "0", 0.0f, NULL };
+
+// A quelle fraction de son rayon une creature accrochee repose contre la
+// paroi. Le rayon englobe les pattes tendues ; a un rayon plein, le
+// corps flotte loin du mur.
+cvar_t		blk_colle = { BLKCOLLE, "0.55", 0.55f, NULL };
+
 
 static blkchunk_t	*blk_chunks = NULL;
 static int		blk_chunk_count = 0;
@@ -2158,7 +2168,8 @@ void blk_Draw()
 	// sur blockonly (sinon le BSP continue de bloquer et creuser ne sert
 	// a rien) et on masque les faces BSP, qui feraient doublon avec les
 	// cubes.
-	if(blockifyauto.value != 0.0f && blk_auto_done == false)
+	if(blockifyauto.value != 0.0f && blk_auto_done == false
+		&& !(manoir.value != 0.0f && MapDataFormat == MAP_POLYGONS))
 	{
 		blk_auto_done = true;
 
@@ -2206,7 +2217,15 @@ void blk_Draw()
 	// Changer la taille de bloc, en revanche, change la grille elle
 	// meme : les coordonnees stockees ne designent plus les memes
 	// endroits du monde. Il faut refaire la cubisation, pas remailler.
-	if(blocksize.value != blk_last_size)
+	// Le manoir est bati une fois pour toutes, main dans la main avec la
+	// taille de bloc du moment. La cubisation automatique n'a rien a
+	// convertir sur une map de polygones — elle se contentait de vider
+	// le monde derriere nous.
+	if(manoir.value != 0.0f && MapDataFormat == MAP_POLYGONS)
+	{
+		blk_last_size = blocksize.value;
+	}
+	else if(blocksize.value != blk_last_size)
 	{
 		blk_last_size = blocksize.value;
 
@@ -3707,6 +3726,28 @@ hBool blk_ZebatOccupee(pEntity Ent)
 // s'accrocher. Avec deux distances differentes, la surface est trouvee
 // a l'accrochage puis introuvable a la verification : la creature se
 // decroche a l'image suivante, se raccroche a la suivante, et vibre.
+// Distance a laquelle une creature accrochee repose contre la paroi.
+//
+// Ce n'est PAS la portee de sonde. Celle-ci porte une marge, pour
+// atteindre le bloc sous la surface ; s'en servir aussi pour poser la
+// bete la faisait flotter d'autant. Et le rayon d'une araignee englobe
+// ses pattes tendues, bien au dela de son corps : c'est le corps qu'on
+// veut voir toucher, pas l'enveloppe.
+static float blk_DistancePose(pEntity Ent, vect_t n)
+{
+	float	r;
+
+	if((float)fabs(n.Y) > 0.5f)
+		r = Ent->Radius.Y;
+	else if((float)fabs(n.X) > 0.5f)
+		r = Ent->Radius.X;
+	else
+		r = Ent->Radius.Z;
+
+	return r * blk_colle.value;
+}
+
+
 static float blk_PorteeSonde(pEntity Ent, vect_t n)
 {
 	float	s = blocksize.value;
@@ -3938,12 +3979,18 @@ void blk_MorbakSurface(pEntity Ent)
 			face.Z = Ent->ent_anim.Pos.Z - n.Z * p;
 			blk_WorldToBlock(face, &bx, &by, &bz);
 
-			// Bord du bloc du cote de l'araignee, plus son rayon.
-			if(n.X > 0.5f)  Ent->ent_anim.Pos.X = (float)(bx + 1) * s + Ent->Radius.X;
-			if(n.X < -0.5f) Ent->ent_anim.Pos.X = (float)bx * s - Ent->Radius.X;
-			if(n.Z > 0.5f)  Ent->ent_anim.Pos.Z = (float)(bz + 1) * s + Ent->Radius.Z;
-			if(n.Z < -0.5f) Ent->ent_anim.Pos.Z = (float)bz * s - Ent->Radius.Z;
-			if(n.Y < -0.5f) Ent->ent_anim.Pos.Y = (float)by * s - Ent->Radius.Y;
+			// Bord du bloc du cote de l'araignee, plus sa distance de
+			// pose — plus courte que son rayon, pour que les pattes
+			// touchent.
+			{
+				float	d = blk_DistancePose(Ent, n);
+
+				if(n.X > 0.5f)  Ent->ent_anim.Pos.X = (float)(bx + 1) * s + d;
+				if(n.X < -0.5f) Ent->ent_anim.Pos.X = (float)bx * s - d;
+				if(n.Z > 0.5f)  Ent->ent_anim.Pos.Z = (float)(bz + 1) * s + d;
+				if(n.Z < -0.5f) Ent->ent_anim.Pos.Z = (float)bz * s - d;
+				if(n.Y < -0.5f) Ent->ent_anim.Pos.Y = (float)by * s - d;
+			}
 		}
 
 		// Elle avance vers le joueur, mais uniquement DANS le plan de
@@ -4320,6 +4367,14 @@ static GLint	blk_cel_u_tex = -1, blk_cel_u_time = -1;
    tuer le scintillement des brins d'un pixel.
    --------------------------------------------------------------------- */
 
+// Etendue du terrain, en blocs. 225 de cote coutait les trois quarts
+// des images par seconde pour du relief qu'on ne voit meme pas.
+#define MAN_RAYON	76
+
+// Types de blocs propres au manoir, pris sur les textures de la map.
+static byte	man_herbe, man_terre, man_pierre, man_pave;
+static byte	man_bois, man_tuile, man_fer;
+
 // Un brin = 3 segments : deux quads et une pointe triangulaire.
 #define BLK_HERBE_VERTS		15
 #define BLK_HERBE_MAX_BRINS	96000
@@ -4364,8 +4419,26 @@ static const char *blk_herbe_vs =
 	"varying float v_t;\n"
 	"varying float v_graine;\n"
 	"varying float v_fondu;\n"
+	"varying float v_plaque;\n"
 	"varying vec3 v_normal;\n"
 	"varying vec3 v_vue;\n"
+	"// Bruit de valeur, deux octaves : sert a decouper le pre en\n"
+	"// plaques de teintes differentes. Un pre d'une seule couleur se\n"
+	"// lit comme un tapis ; ce sont les zones seches et les coins plus\n"
+	"// sombres qui lui donnent son grain.\n"
+	"float alea(vec2 p)\n"
+	"{\n"
+	"	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);\n"
+	"}\n"
+	"float bruit(vec2 p)\n"
+	"{\n"
+	"	vec2 i = floor(p);\n"
+	"	vec2 f = fract(p);\n"
+	"	f = f * f * (3.0 - 2.0 * f);\n"
+	"	return mix(mix(alea(i), alea(i + vec2(1.0, 0.0)), f.x),\n"
+	"		   mix(alea(i + vec2(0.0, 1.0)), alea(i + vec2(1.0, 1.0)),\n"
+	"		       f.x), f.y);\n"
+	"}\n"
 	"void main()\n"
 	"{\n"
 	"	float t = a_forme.x;\n"
@@ -4408,6 +4481,10 @@ static const char *blk_herbe_vs =
 	"	v_t = t;\n"
 	"	v_graine = graine;\n"
 	"	v_fondu = fondu;\n"
+	"	// Deux echelles : de larges zones, et des taches plus serrees\n"
+	"	// a l'interieur.\n"
+	"	v_plaque = bruit(base.xz * 0.0045) * 0.68\n"
+	"		+ bruit(base.xz * 0.019) * 0.32;\n"
 	"	v_normal = n;\n"
 	"	v_vue = u_cam - p;\n"
 	"	// Hors de portee le brin se retracte dans le sol.\n"
@@ -4423,6 +4500,7 @@ static const char *blk_herbe_fs =
 	"varying float v_t;\n"
 	"varying float v_graine;\n"
 	"varying float v_fondu;\n"
+	"varying float v_plaque;\n"
 	"varying vec3 v_normal;\n"
 	"varying vec3 v_vue;\n"
 	"void main()\n"
@@ -4432,9 +4510,35 @@ static const char *blk_herbe_fs =
 	"	// Teinte propre au brin : sans variation, un pre entier vire au\n"
 	"	// tapis de billard.\n"
 	"	float g = fract(v_graine * 13.17);\n"
-	"	vec3 racine = vec3(0.050, 0.105, 0.042);\n"
-	"	vec3 pointe = mix(vec3(0.28, 0.50, 0.15),\n"
-	"			  vec3(0.46, 0.54, 0.13), g);\n"
+	"	// Quatre teintes echelonnees le long de la plaque : vert sombre\n"
+	"	// et un peu bleute a l'ombre, vert franc, olive, puis paille la\n"
+	"	// ou l'herbe a seche. Le brin tire ensuite sa propre nuance\n"
+	"	// autour de celle de sa plaque, pour qu'aucune zone ne soit\n"
+	"	// unie non plus.\n"
+	"	float q = clamp(v_plaque, 0.0, 1.0);\n"
+	"	vec3 t0 = vec3(0.16, 0.34, 0.19);\n"
+	"	vec3 t1 = vec3(0.28, 0.50, 0.15);\n"
+	"	vec3 t2 = vec3(0.46, 0.52, 0.14);\n"
+	"	vec3 t3 = vec3(0.60, 0.55, 0.22);\n"
+	"	vec3 teinte = mix(mix(t0, t1, smoothstep(0.00, 0.42, q)),\n"
+	"			  mix(t2, t3, smoothstep(0.62, 1.00, q)),\n"
+	"			  smoothstep(0.38, 0.72, q));\n"
+	"	teinte *= 0.84 + 0.32 * g;\n"
+	"	teinte.g *= 0.94 + 0.12 * fract(v_graine * 5.71);\n"
+	"	// L'espece du brin — la meme que celle dont le CPU a tire sa\n"
+	"	// taille — decale encore la teinte : le gazon ras est plus\n"
+	"	// sombre, le roseau tire au bleu, la tige seche a la paille.\n"
+	"	float esp = floor(v_graine * 5.0);\n"
+	"	if(esp < 0.5)\n"
+	"		teinte *= vec3(0.72, 0.86, 0.66);\n"
+	"	else if(esp < 2.5 && esp > 1.5)\n"
+	"		teinte *= vec3(0.70, 0.95, 0.92);\n"
+	"	else if(esp > 2.5 && esp < 3.5)\n"
+	"		teinte *= vec3(1.10, 1.04, 0.72);\n"
+	"	else if(esp > 3.5)\n"
+	"		teinte *= vec3(1.25, 1.06, 0.60);\n"
+	"	vec3 racine = teinte * vec3(0.26, 0.30, 0.34);\n"
+	"	vec3 pointe = teinte;\n"
 	"	// Le vert monte vers la pointe, la base reste dans l'ombre du\n"
 	"	// couvert : c'est cette occlusion qui donne l'epaisseur au pre.\n"
 	"	vec3 col = mix(racine, pointe, pow(v_t, 0.75));\n"
@@ -4635,6 +4739,33 @@ static void blk_HerbeSommet(blkherbe_v *v, const float *pied, float t,
 }
 
 
+// Cinq especes d'herbe, tirees de la graine du brin.
+//
+// La graine sert deja de phase de vent et de nuance dans le shader ; en
+// faire aussi l'espece evite d'ajouter un attribut de sommet, et surtout
+// garantit que le CPU et le shader designent le MEME brin — la taille
+// est calculee ici, la couleur la-bas.
+//
+//   0 gazon ras     1 brin commun   2 roseau haut
+//   3 feuille large 4 tige seche
+static void blk_HerbeEspece(float graine, float *k_haut, float *k_larg)
+{
+	int	e = (int)(graine * 5.0f);
+
+	if(e < 0) e = 0;
+	if(e > 4) e = 4;
+
+	switch(e)
+	{
+		case 0:	*k_haut = 0.45f; *k_larg = 1.25f; break;
+		case 1:	*k_haut = 1.00f; *k_larg = 1.00f; break;
+		case 2:	*k_haut = 1.70f; *k_larg = 0.70f; break;
+		case 3:	*k_haut = 0.80f; *k_larg = 1.90f; break;
+		default:*k_haut = 1.35f; *k_larg = 0.55f; break;
+	}
+}
+
+
 // Un brin : deux quads empiles puis une pointe. La largeur tend vers
 // zero dans le shader, la pointe n'est donc qu'un triangle.
 static void blk_HerbeBrin(blkherbe_v *tampon, int *n, const float *pied,
@@ -4672,6 +4803,109 @@ static void blk_HerbeBrin(blkherbe_v *tampon, int *n, const float *pied,
 // Deux passes : la premiere mesure l'aire couverte, la seconde repartit
 // le budget de brins dessus — sinon une grande map se retrouve avec un
 // gazon ras et une petite avec une jungle.
+// Seme les brins sur le dessus des blocs d'herbe.
+//
+// Meme principe que sur les polygones — position deterministe, VBO
+// statique — mais la surface vient de la grille. Chaque colonne du
+// terrain porte quelques brins sur sa face superieure.
+static void blk_HerbeSurBlocs()
+{
+	blkherbe_v	*tampon;
+	float		s = blocksize.value;
+	int		n = 0, colonnes = 0, brins = 0;
+	int		x, z, y;
+
+	if(s <= 0.0f)
+		s = 12.0f;
+
+	brins = BLK_HERBE_MAX_BRINS;
+	tampon = (blkherbe_v *)malloc(sizeof(blkherbe_v) * brins * BLK_HERBE_VERTS);
+	if(!tampon)
+		return;
+
+	for(z = -MAN_RAYON; z <= MAN_RAYON && n + BLK_HERBE_VERTS * 4 < brins * BLK_HERBE_VERTS; z++)
+	for(x = -MAN_RAYON; x <= MAN_RAYON && n + BLK_HERBE_VERTS * 4 < brins * BLK_HERBE_VERTS; x++)
+	{
+		int	k, sommet = -1000;
+		int	sol_h = (int)(-330.0f / s);
+
+		// Le dessus de la colonne : le premier bloc plein rencontre en
+		// descendant depuis le ciel.
+		for(y = 40; y > -40; y--)
+		{
+			if(blk_Get(x, y, z) == man_herbe)
+			{
+				sommet = y;
+				break;
+			}
+			if(blk_Get(x, y, z) != BLK_AIR)
+				break;		// pierre, bois : pas d'herbe dessus
+		}
+
+		if(sommet < -900)
+			continue;
+
+		// Uniquement sur le terrain, jamais sur les batiments.
+		//
+		// La colonne s'arrete au premier bloc plein en descendant : un
+		// plancher de bois ou une terrasse en haut d'une tour arretait
+		// la descente et se retrouvait coiffee d'herbe, d'ou des touffes
+		// en plein ciel. Le relief ne depasse pas une quinzaine de blocs
+		// au dessus du sol ; au dela, ce n'est plus de la terre.
+		if(sommet > sol_h + 16 || sommet < sol_h - 8)
+			continue;
+
+		colonnes++;
+
+		for(k = 0; k < 3; k++)
+		{
+			float	pied[3], ang, dx, dz, haut, larg, graine;
+
+			graine = blk_Hasard(x, z, k * 13 + 1);
+
+			pied[0] = ((float)x + blk_Hasard(x, z, k) ) * s;
+			pied[1] = (float)(sommet + 1) * s;
+			pied[2] = ((float)z + blk_Hasard(x, z, k + 21)) * s;
+
+			ang = graine * 6.2831853f;
+			dx = (float)cos(ang);
+			dz = (float)sin(ang);
+
+			haut = 5.0f + blk_Hasard(x, z, k + 31) * 7.0f;
+			larg = 0.55f + blk_Hasard(x, z, k + 41) * 0.5f;
+
+			{
+				float	kh, kl;
+
+				blk_HerbeEspece(graine, &kh, &kl);
+				haut *= kh;
+				larg *= kl;
+			}
+
+			blk_HerbeBrin(tampon, &n, pied, dx, dz, haut, larg, graine);
+		}
+	}
+
+	if(n > 0)
+	{
+		if(blk_herbe_vbo == 0)
+			GFX_GenBuffers(1, &blk_herbe_vbo);
+
+		GFX_BindBuffer(GL_ARRAY_BUFFER, blk_herbe_vbo);
+		GFX_BufferData(GL_ARRAY_BUFFER, n * sizeof(blkherbe_v),
+			tampon, GL_STATIC_DRAW);
+		GFX_BindBuffer(GL_ARRAY_BUFFER, 0);
+
+		blk_herbe_verts = n;
+	}
+
+	free(tampon);
+
+	m_ConsPrint((char *)"herbe: %d colonnes, %d brins sur les blocs",
+		colonnes, n / BLK_HERBE_VERTS);
+}
+
+
 static void blk_HerbeConstruit()
 {
 	blkherbe_v	*tampon;
@@ -4682,6 +4916,14 @@ static void blk_HerbeConstruit()
 	int		iface;
 
 	blk_herbe_verts = 0;
+
+	// Le manoir remplace le sol par une grille : l'herbe se seme alors
+	// sur le dessus des blocs d'herbe, pas sur des polygones caches.
+	if(manoir.value != 0.0f)
+	{
+		blk_HerbeSurBlocs();
+		return;
+	}
 
 	if(MapDataFormat != MAP_POLYGONS || PolyList == NULL)
 		return;
@@ -4783,6 +5025,14 @@ static void blk_HerbeConstruit()
 				// pas comme un pre.
 				haut = 6.5f + blk_Hasard(iface * 977 + v, k, 4) * 8.5f;
 				larg = 0.75f + blk_Hasard(iface * 977 + v, k, 5) * 0.65f;
+
+				{
+					float	kh, kl;
+
+					blk_HerbeEspece(graine, &kh, &kl);
+					haut *= kh;
+					larg *= kl;
+				}
 
 				if(n + BLK_HERBE_VERTS > brins * BLK_HERBE_VERTS)
 					break;
@@ -5260,6 +5510,192 @@ static void blk_PorteScan()
 }
 
 
+static int man_Relief(int x, int z);
+
+
+// Amene les portes dans les embrasures du manoir.
+//
+// Elles appartiennent au fichier de map et se tiennent donc la ou etait
+// l'ancien batiment — lequel n'existe plus.
+//
+// Les poser ne suffit pas : il faut aussi les TOURNER. Chaque porte
+// garde l'orientation qu'elle avait dans l'ancien decor, si bien qu'une
+// fois translatee elle se presentait de biais, voire de dos — d'ou
+// l'impression qu'elles etaient jetees au hasard. On aligne donc leur
+// normale sur celle de l'embrasure avant de les mettre en place.
+//
+// La hauteur suit le relief. Le terrain n'est aplani que dans un rayon
+// de 46 blocs : les deux tours, a 55 du centre, sont sur la pente, et
+// viser « sol » y enterrait ou suspendait leur porte.
+//
+// Le placement est ABSOLU : on mesure le groupe et on le porte sur sa
+// cible. Rappeler la fonction ne deplace donc rien de plus.
+static void blk_PorteVersManoir()
+{
+	// x et z en blocs ; les memes reperes que le constructeur. Les trois
+	// embrasures ouvrent au sud, leur normale pointe donc vers +Z.
+	static const int	cible[3][2] =
+	{
+		{   0, 15 },
+		{ -46, 38 },
+		{  46, 38 }
+	};
+	float	s = blocksize.value;
+	int	sol = (int)(-330.0f / s);
+	int	g, i, v;
+
+	for(g = 0; g < blk_porte_groupes && g < 3; g++)
+	{
+		float	cx = 0.0f, cy = 0.0f, cz = 0.0f;
+		float	nx = 0.0f, nz = 0.0f;
+		float	co, si, ln;
+		float	x0, x1, y0, y1;
+		float	tx, ty, tz;
+		int	n = 0, nf = 0;
+
+		for(i = 0; i < blk_porte_count; i++)
+		{
+			if(blk_porte[i].groupe != g)
+				continue;
+
+			nx += blk_porte[i].face->Plan.VecteurNormal.X;
+			nz += blk_porte[i].face->Plan.VecteurNormal.Z;
+			nf++;
+
+			for(v = 0; v < blk_porte[i].face->NumberOfVertices; v++)
+			{
+				cx += blk_porte[i].origine[v].X;
+				cy += blk_porte[i].origine[v].Y;
+				cz += blk_porte[i].origine[v].Z;
+				n++;
+			}
+		}
+
+		if(n == 0 || nf == 0)
+			continue;
+
+		cx /= (float)n; cy /= (float)n; cz /= (float)n;
+
+		// Rotation autour de Y qui amene la normale moyenne sur +Z.
+		ln = (float)sqrt((double)(nx * nx + nz * nz));
+
+		if(ln < 0.001f)
+		{
+			co = 1.0f; si = 0.0f;
+		}
+		else
+		{
+			nx /= ln; nz /= ln;
+			// (nx,nz) -> (0,1) : c'est la transposee de la matrice qui
+			// enverrait (0,1) sur (nx,nz).
+			co = nz; si = -nx;
+		}
+
+		for(i = 0; i < blk_porte_count; i++)
+		{
+			vect_t	*vn;
+
+			if(blk_porte[i].groupe != g)
+				continue;
+
+			for(v = 0; v < blk_porte[i].face->NumberOfVertices; v++)
+			{
+				float	dx = blk_porte[i].origine[v].X - cx;
+				float	dz = blk_porte[i].origine[v].Z - cz;
+
+				blk_porte[i].origine[v].X = cx + dx * co + dz * si;
+				blk_porte[i].origine[v].Z = cz - dx * si + dz * co;
+			}
+
+			vn = &blk_porte[i].face->Plan.VecteurNormal;
+			{
+				float	ax = vn->X, az = vn->Z;
+
+				vn->X = ax * co + az * si;
+				vn->Z = -ax * si + az * co;
+			}
+		}
+
+		{
+			float	dx = blk_porte_gond[g].X - cx;
+			float	dz = blk_porte_gond[g].Z - cz;
+
+			blk_porte_gond[g].X = cx + dx * co + dz * si;
+			blk_porte_gond[g].Z = cz - dx * si + dz * co;
+		}
+
+		// Une fois droite, on mesure la porte : c'est son bas qu'on pose
+		// sur le seuil, pas son centre — une porte centree s'enfonce de
+		// la moitie de sa hauteur.
+		x0 = y0 = 1.0e9f;
+		x1 = y1 = -1.0e9f;
+
+		for(i = 0; i < blk_porte_count; i++)
+		{
+			if(blk_porte[i].groupe != g)
+				continue;
+
+			for(v = 0; v < blk_porte[i].face->NumberOfVertices; v++)
+			{
+				float	px = blk_porte[i].origine[v].X;
+				float	py = blk_porte[i].origine[v].Y;
+
+				if(px < x0) x0 = px;
+				if(px > x1) x1 = px;
+				if(py < y0) y0 = py;
+				if(py > y1) y1 = py;
+			}
+		}
+
+		tx = (float)cible[g][0] * s - cx;
+		tz = (float)cible[g][1] * s - cz;
+		ty = (float)(sol + man_Relief(cible[g][0], cible[g][1])) * s - y0;
+
+		for(i = 0; i < blk_porte_count; i++)
+		{
+			if(blk_porte[i].groupe != g)
+				continue;
+
+			blk_porte[i].face->Plan.PointOnPlane.X += tx;
+			blk_porte[i].face->Plan.PointOnPlane.Y += ty;
+			blk_porte[i].face->Plan.PointOnPlane.Z += tz;
+
+			for(v = 0; v < blk_porte[i].face->NumberOfVertices; v++)
+			{
+				blk_porte[i].origine[v].X += tx;
+				blk_porte[i].origine[v].Y += ty;
+				blk_porte[i].origine[v].Z += tz;
+				blk_porte[i].face->Vertice[v] = blk_porte[i].origine[v];
+			}
+		}
+
+		blk_porte_gond[g].X += tx;
+		blk_porte_gond[g].Y += ty;
+		blk_porte_gond[g].Z += tz;
+
+		m_ConsPrint((char *)"porte %d: %d x %d blocs, posee en %d %d",
+			g, (int)((x1 - x0) / s + 0.5f), (int)((y1 - y0) / s + 0.5f),
+			cible[g][0], cible[g][1]);
+	}
+}
+
+
+// Dessine les portes. Necessaire des que la grille remplace le decor
+// d'origine : bsp_DrawMap n'est plus appele, et c'est lui qui les
+// affichait.
+void blk_PorteDraw()
+{
+	int	i;
+
+	if(blk_porte_count == 0)
+		return;
+
+	for(i = 0; i < blk_porte_count; i++)
+		gl_RenderFace(blk_porte[i].face, NULL, false,
+			1.0f, 1.0f, 1.0f, 1.0f);
+}
+
+
 void blk_PorteHantee()
 {
 	float	t;
@@ -5286,6 +5722,9 @@ void blk_PorteHantee()
 	{
 		blk_porte_scan = 1;
 		blk_PorteScan();
+
+		if(manoir.value != 0.0f)
+			blk_PorteVersManoir();
 	}
 
 	if(blk_porte_count == 0)
@@ -5402,6 +5841,57 @@ static void blk_PoseCreature(int type, vect_t pos)
 }
 
 
+// Seme les creatures sur le terrain du manoir.
+static void blk_PeuplerManoir()
+{
+	vect_t	pose[BLK_HERBE_CREATURES];
+	float	s = blocksize.value;
+	int	sol = (int)(-330.0f / s);
+	int	essai, poses = 0;
+
+	for(essai = 0; essai < 900 && poses < BLK_HERBE_CREATURES; essai++)
+	{
+		int	bx = (int)((blk_Hasard(essai, 7, 401) * 2.0f - 1.0f)
+				* (float)(MAN_RAYON - 10));
+		int	bz = (int)((blk_Hasard(essai, 9, 403) * 2.0f - 1.0f)
+				* (float)(MAN_RAYON - 10));
+		vect_t	p;
+		int	deja, ok = 1;
+
+		// Ni dans le manoir, ni dans une tour bonus.
+		if(abs(bx) < 28 && abs(bz) < 26)
+			continue;
+		if(abs(abs(bx) - 46) < 11 && abs(bz - 30) < 11)
+			continue;
+
+		p.X = (float)bx * s;
+		p.Z = (float)bz * s;
+		p.Y = (float)(sol + man_Relief(bx, bz) + 2) * s;
+
+		for(deja = 0; deja < poses; deja++)
+		{
+			float	dx = p.X - pose[deja].X;
+			float	dz = p.Z - pose[deja].Z;
+
+			if(dx * dx + dz * dz < (14.0f * s) * (14.0f * s))
+			{
+				ok = 0;
+				break;
+			}
+		}
+
+		if(!ok)
+			continue;
+
+		pose[poses] = p;
+		blk_PoseCreature(blk_bestiaire[poses], p);
+		poses++;
+	}
+
+	m_ConsPrint((char *)"manoir: %d creatures lachees sur le terrain", poses);
+}
+
+
 void blk_PeuplerHub()
 {
 	vect_t	pose[BLK_HERBE_CREATURES];
@@ -5414,6 +5904,19 @@ void blk_PeuplerHub()
 	// hub le laisserait desert.
 	if(MapDataFormat != MAP_POLYGONS || PolyList == NULL)
 		return;
+
+	// Sur le manoir, le sol n'est plus fait de polygones.
+	//
+	// Les creatures etaient semees sur les faces du hub d'origine. Une
+	// bonne part d'entre elles tombe HORS du terrain rebati — le journal
+	// montrait des araignees en z = -85 ou x = 113, pour un terrain de
+	// rayon 76 — et n'ayant plus rien sous les pieds, elles chutaient
+	// sans fin. D'ou un pre desert.
+	if(manoir.value != 0.0f)
+	{
+		blk_PeuplerManoir();
+		return;
+	}
 
 	// 200 tirages suffisent largement a placer une poignee de creatures
 	// en les gardant a distance les unes des autres.
@@ -8359,6 +8862,893 @@ static void blk_cons_Creatures()
 }
 
 
+/* ---------------------------------------------------------------------
+   La map centrale, cubisee : un manoir hante sur des collines.
+
+   Le hub n'est pas un BSP. blk_BlockifyMap s'appuie sur les feuilles et
+   sur la notion d'espace plein, que ce format n'a pas : on ne peut donc
+   pas le cubiser en le convertissant. On le REBATIT.
+
+   Ce qui est bati ici tient en trois idees. Un terrain vallonne, obtenu
+   par un bruit de valeur a plusieurs octaves — le sol plat du hub est ce
+   qui trahissait le plus sa vieille geometrie. Un manoir dont la
+   silhouette reprend celle des maisons hantees de parc : facade
+   symetrique, portique a colonnes, toit mansarde, deux tourelles en
+   pointe. Et autour, ce qui fait le lieu plutot que le batiment — une
+   allee, une grille, des pierres tombales, des arbres morts.
+
+   Rien n'est importe : un maillage triangule ne se convertit pas en
+   cubes sans perdre ce qui en fait un modele. Tout est pose bloc par
+   bloc, ce qui a l'avantage d'etre modifiable en jeu comme le reste du
+   monde.
+   --------------------------------------------------------------------- */
+
+static hBool	man_bati = false;
+static char	man_map[64] = "";
+
+
+// Bruit de valeur : meme case, meme relief, a jamais. On interpole en
+// douceur entre les points d'une grille lache, ce qui donne des collines
+// plutot que du grain.
+static float man_Bruit(int x, int z, int graine)
+{
+	int	n = x * 1619 + z * 31337 + graine * 6971;
+
+	n = (n << 13) ^ n;
+	n = n * (n * n * 15731 + 789221) + 1376312589;
+
+	return (float)(n & 0x7fffffff) / 1073741823.5f - 1.0f;
+}
+
+
+static float man_Lisse(float a, float b, float t)
+{
+	t = t * t * (3.0f - 2.0f * t);
+	return a + (b - a) * t;
+}
+
+
+static float man_Octave(float x, float z, float taille, int graine)
+{
+	float	fx = x / taille, fz = z / taille;
+	int	ix = (int)floor(fx), iz = (int)floor(fz);
+	float	tx = fx - (float)ix, tz = fz - (float)iz;
+
+	float	a = man_Bruit(ix, iz, graine);
+	float	b = man_Bruit(ix + 1, iz, graine);
+	float	c = man_Bruit(ix, iz + 1, graine);
+	float	d = man_Bruit(ix + 1, iz + 1, graine);
+
+	return man_Lisse(man_Lisse(a, b, tx), man_Lisse(c, d, tx), tz);
+}
+
+
+// Altitude du terrain a une case donnee, en blocs.
+static int man_Relief(int x, int z)
+{
+	float	h;
+	float	dx = (float)x, dz = (float)z;
+	float	d;
+
+	h = man_Octave(dx, dz, 38.0f, 1) * 7.0f;
+	h += man_Octave(dx, dz, 17.0f, 2) * 3.0f;
+	h += man_Octave(dx, dz, 7.0f, 3) * 1.2f;
+
+	// Le manoir a besoin d'une assise plate. On aplanit le terrain sous
+	// son emprise, avec un raccord progressif pour eviter la falaise.
+	d = (float)sqrt((double)(x * x + z * z));
+
+	if(d < 46.0f)
+	{
+		float	f = d / 46.0f;
+
+		f = f * f;
+		h *= f;
+	}
+
+	return (int)h;
+}
+
+
+// Pose un bloc si la case est libre ou moins prioritaire.
+static void man_Pose(int x, int y, int z, byte type)
+{
+	if(y < -40 || y > 80)
+		return;
+
+	blk_Set(x, y, z, type);
+}
+
+
+static void man_Boite(int x0, int y0, int z0, int x1, int y1, int z1,
+	byte type)
+{
+	int	x, y, z;
+
+	for(y = y0; y <= y1; y++)
+	for(z = z0; z <= z1; z++)
+	for(x = x0; x <= x1; x++)
+		man_Pose(x, y, z, type);
+}
+
+
+// Une paroi creuse : les quatre murs, sans plancher ni plafond.
+static void man_Murs(int x0, int y0, int z0, int x1, int y1, int z1,
+	byte type)
+{
+	int	x, y, z;
+
+	for(y = y0; y <= y1; y++)
+	for(z = z0; z <= z1; z++)
+	for(x = x0; x <= x1; x++)
+	{
+		if(x == x0 || x == x1 || z == z0 || z == z1)
+			man_Pose(x, y, z, type);
+	}
+}
+
+
+// Toit mansarde : des assises qui se retrecissent, la pente forte en bas
+// et douce en haut. C'est ce profil casse qui donne son air a ces
+// batiments.
+static void man_Toit(int x0, int z0, int x1, int z1, int y, byte type,
+	int hauteur)
+{
+	int	i;
+
+	for(i = 0; i < hauteur; i++)
+	{
+		int	retrait = (i < hauteur / 2) ? i : hauteur / 2 + (i - hauteur / 2) * 2;
+
+		if(x0 + retrait > x1 - retrait || z0 + retrait > z1 - retrait)
+			break;
+
+		man_Boite(x0 + retrait, y + i, z0 + retrait,
+			x1 - retrait, y + i, z1 - retrait, type);
+	}
+}
+
+
+// Une tourelle ronde, coiffee d'un cone.
+static void man_Tourelle(int cx, int cz, int sol, int hauteur, int rayon)
+{
+	int	x, z, y, i;
+
+	for(y = sol; y < sol + hauteur; y++)
+	for(z = -rayon; z <= rayon; z++)
+	for(x = -rayon; x <= rayon; x++)
+	{
+		int	d2 = x * x + z * z;
+
+		if(d2 > rayon * rayon)
+			continue;
+
+		// Creuse : seule la couronne exterieure est batie.
+		if(d2 < (rayon - 1) * (rayon - 1) && y > sol)
+			continue;
+
+		// Meurtrieres.
+		if(y > sol + 3 && ((y - sol) % 5) == 0 && (x == 0 || z == 0))
+			continue;
+
+		man_Pose(cx + x, y, cz + z, man_pierre);
+	}
+
+	// Le cone.
+	for(i = 0; i <= rayon + 2; i++)
+	{
+		int	r = rayon - i + 1;
+
+		if(r < 0)
+			break;
+
+		for(z = -r; z <= r; z++)
+		for(x = -r; x <= r; x++)
+		{
+			if(x * x + z * z > r * r)
+				continue;
+			man_Pose(cx + x, sol + hauteur + i, cz + z, man_tuile);
+		}
+	}
+}
+
+
+static void man_ArbreMort(int cx, int cz, int sol, int graine)
+{
+	int	h = 7 + (int)(fabs(man_Bruit(cx, cz, graine)) * 6.0f);
+	int	y, b;
+
+	for(y = 0; y < h; y++)
+		man_Pose(cx, sol + y, cz, man_bois);
+
+	// Quelques branches nues, jetees de part et d'autre.
+	for(b = 0; b < 5; b++)
+	{
+		int	yy = sol + h - 2 - b;
+		int	dir = (int)(man_Bruit(cx + b, cz, graine + 7) * 3.9f);
+		int	l = 2 + (b % 3);
+		int	i;
+
+		for(i = 1; i <= l; i++)
+		{
+			int	dx = (dir % 2) ? ((dir < 2) ? i : -i) : 0;
+			int	dz = (dir % 2) ? 0 : ((dir < 2) ? i : -i);
+
+			man_Pose(cx + dx, yy + i / 2, cz + dz, man_bois);
+		}
+	}
+}
+
+
+static void man_Tombe(int cx, int cz, int sol)
+{
+	man_Pose(cx, sol, cz, man_pave);
+	man_Pose(cx, sol + 1, cz, man_pierre);
+	man_Pose(cx, sol + 2, cz, man_pierre);
+	man_Pose(cx - 1, sol + 2, cz, man_pierre);
+	man_Pose(cx + 1, sol + 2, cz, man_pierre);
+	man_Pose(cx, sol + 3, cz, man_pierre);
+}
+
+
+// Un rempart tout autour du domaine.
+//
+// Sans lui, le terrain s'arrete net et l'on tombe dans le vide. Il suit
+// le relief plutot que de le trancher, et monte assez haut pour qu'on ne
+// puisse pas le franchir d'un saut.
+static void man_Enceinte(int sol)
+{
+	const int	b = MAN_RAYON - 1;
+	int		i, y, h;
+
+	for(i = -b; i <= b; i++)
+	{
+		int	cotes[4][2];
+		int	c;
+
+		cotes[0][0] = i;  cotes[0][1] = -b;
+		cotes[1][0] = i;  cotes[1][1] = b;
+		cotes[2][0] = -b; cotes[2][1] = i;
+		cotes[3][0] = b;  cotes[3][1] = i;
+
+		for(c = 0; c < 4; c++)
+		{
+			int	x = cotes[c][0], z = cotes[c][1];
+
+			h = man_Relief(x, z);
+
+			// Deux epaisseurs : un mur d'un bloc se voit a travers
+			// des qu'on le longe.
+			for(y = -8; y < 14; y++)
+			{
+				man_Pose(x, sol + h + y, z, man_pierre);
+				man_Pose(x - (x > 0) + (x < 0), sol + h + y, z,
+					man_pierre);
+			}
+
+			// Un creneau sur deux, pour la silhouette.
+			if((i & 1) == 0)
+			{
+				man_Pose(x, sol + h + 14, z, man_pierre);
+				man_Pose(x, sol + h + 15, z, man_pierre);
+			}
+		}
+	}
+}
+
+
+// Le manoir : facade symetrique, portique, toit mansarde, tourelles.
+#define MAN_ETAGE	9
+
+// La cage d'escalier, en blocs. Elle traverse tout le batiment.
+#define MAN_CAGE_X0	(-11)
+#define MAN_CAGE_X1	11
+#define MAN_CAGE_Z0	(-8)
+#define MAN_CAGE_Z1	(-2)
+
+
+// Combien d'etages pour rejoindre les lettres.
+//
+// Les lettres de HALLOWEEN sont posees par le fichier de map, parfois
+// bien au dessus du toit d'origine. Plutot que de bricoler un etage de
+// rattrapage, on batit d'emblee le nombre de niveaux qu'il faut.
+static int man_Etages(int sol)
+{
+	int	i, haut = sol;
+	int	e;
+
+	for(i = 0; i < gNb_Respawn; i++)
+	{
+		int	bx, by, bz;
+
+		if(RespawnTab[i].entity_id < H || RespawnTab[i].entity_id > N)
+			continue;
+
+		blk_WorldToBlock(RespawnTab[i].entity_pos, &bx, &by, &bz);
+
+		if(by > haut)
+			haut = by;
+	}
+
+	e = (haut - sol + MAN_ETAGE - 1) / MAN_ETAGE;
+
+	if(e < 3)
+		e = 3;
+	if(e > 6)
+		e = 6;
+
+	return e;
+}
+
+
+// Une volee droite, d'un plancher au suivant.
+//
+// Une volee par etage, alternee : on monte vers l'est, on repart vers
+// l'ouest. La tremie est percee AU DESSUS de la volee et de rien
+// d'autre, si bien qu'on arrive toujours sur du plancher plein — le
+// trou precedent, taille sur les seules marches, laissait le joueur
+// buter dans le plafond des la troisieme marche.
+static void man_EscalierEtage(int y0, int etage, int pair, byte type)
+{
+	int	xa = pair ? MAN_CAGE_X0 + 1 : MAN_CAGE_X1 - 1;
+	int	sens = pair ? 1 : -1;
+	int	x = xa;
+	int	y, z, k;
+
+	// La tremie du plancher d'arrivee, sur toute la course de la volee
+	// et toute la largeur de la cage.
+	for(k = 0; k <= etage + 1; k++)
+	for(z = MAN_CAGE_Z0; z <= MAN_CAGE_Z1; z++)
+	{
+		int	xx = xa + sens * k;
+
+		if(xx < MAN_CAGE_X0 || xx > MAN_CAGE_X1)
+			continue;
+
+		blk_Set(xx, y0 + etage, z, BLK_AIR);
+	}
+
+	for(y = y0 + 1; y <= y0 + etage; y++)
+	{
+		for(z = MAN_CAGE_Z0 + 2; z <= MAN_CAGE_Z0 + 4; z++)
+		{
+			man_Pose(x, y, z, type);
+
+			// Cinq blocs vides au dessus de la marche : de quoi passer
+			// debout, quoi qu'il y ait eu la.
+			for(k = 1; k <= 5; k++)
+				blk_Set(x, y + k, z, BLK_AIR);
+		}
+
+		x += sens;
+
+		if(x < MAN_CAGE_X0 || x > MAN_CAGE_X1)
+			break;
+	}
+}
+
+
+static void man_Manoir(int sol, int etages)
+{
+	const int	demi_x = 22, demi_z = 15;
+	int		x, z, y, e;
+	int		sommet = sol + etages * MAN_ETAGE;
+
+	// Assise et perron.
+	man_Boite(-demi_x - 3, sol - 1, -demi_z - 3,
+		demi_x + 3, sol - 1, demi_z + 3, man_pave);
+
+	for(e = 0; e < etages; e++)
+	{
+		int	y0 = sol + e * MAN_ETAGE;
+
+		man_Murs(-demi_x, y0, -demi_z, demi_x, y0 + MAN_ETAGE - 1, demi_z,
+			man_pierre);
+		man_Boite(-demi_x + 1, y0, -demi_z + 1, demi_x - 1, y0, demi_z - 1,
+			man_bois);
+
+		// Fenetres hautes et etroites, regulierement espacees. La
+		// symetrie de la facade tient a ce rythme.
+		for(x = -demi_x + 5; x <= demi_x - 5; x += 6)
+		for(y = y0 + 3; y < y0 + 7; y++)
+		{
+			blk_Set(x, y, -demi_z, BLK_AIR);
+			blk_Set(x, y, demi_z, BLK_AIR);
+		}
+		for(z = -demi_z + 5; z <= demi_z - 5; z += 6)
+		for(y = y0 + 3; y < y0 + 7; y++)
+		{
+			blk_Set(-demi_x, y, z, BLK_AIR);
+			blk_Set(demi_x, y, z, BLK_AIR);
+		}
+	}
+
+	// La grande porte, au milieu de la facade.
+	for(x = -2; x <= 2; x++)
+	for(y = sol; y < sol + 7; y++)
+		blk_Set(x, y, demi_z, BLK_AIR);
+
+	// Le portique : quatre colonnes et leur fronton.
+	for(x = -10; x <= 10; x += 5)
+	for(y = sol; y < sol + 8; y++)
+	{
+		man_Pose(x, y, demi_z + 6, man_pierre);
+		man_Pose(x + 1, y, demi_z + 6, man_pierre);
+	}
+
+	man_Boite(-11, sol + 8, demi_z, 12, sol + 9, demi_z + 7, man_pierre);
+	man_Toit(-11, demi_z, 12, demi_z + 7, sol + 10, man_tuile, 4);
+
+	// La terrasse du sommet, plate et praticable : c'est le toit qu'on
+	// vient chercher en montant.
+	man_Boite(-demi_x + 1, sommet, -demi_z + 1, demi_x - 1, sommet, demi_z - 1,
+		man_bois);
+
+	// Un parapet crenele tout autour.
+	for(y = sommet + 1; y <= sommet + 2; y++)
+	for(z = -demi_z; z <= demi_z; z++)
+	for(x = -demi_x; x <= demi_x; x++)
+	{
+		if(x != -demi_x && x != demi_x && z != -demi_z && z != demi_z)
+			continue;
+		if(y == sommet + 2 && ((x + z) & 1) != 0)
+			continue;
+
+		man_Pose(x, y, z, man_pierre);
+	}
+
+	// Les escaliers, un par etage.
+	for(e = 0; e < etages; e++)
+		man_EscalierEtage(sol + e * MAN_ETAGE, MAN_ETAGE, (e & 1) == 0,
+			man_bois);
+
+	// Les portes du sommet : deux ouvertures dans le parapet, face a
+	// l'allee et sur l'arriere, par lesquelles on debouche sur le toit.
+	for(x = -1; x <= 1; x++)
+	for(y = sommet + 1; y <= sommet + 2; y++)
+	{
+		blk_Set(x, y, demi_z, BLK_AIR);
+		blk_Set(x, y, -demi_z, BLK_AIR);
+	}
+
+	// Les deux tourelles de facade, montees a hauteur du batiment.
+	man_Tourelle(-demi_x - 1, demi_z - 1, sol, sommet - sol + 4, 5);
+	man_Tourelle(demi_x + 1, demi_z - 1, sol, sommet - sol + 4, 5);
+	man_Tourelle(-demi_x - 1, -demi_z + 1, sol, sommet - sol, 4);
+	man_Tourelle(demi_x + 1, -demi_z + 1, sol, sommet - sol, 4);
+}
+
+
+static void man_Abords(int sol)
+{
+	int	x, z, i;
+
+	// L'allee, du portail au perron.
+	for(z = 18; z < 96; z++)
+	for(x = -4; x <= 4; x++)
+	{
+		int	h = man_Relief(x, z);
+
+		man_Pose(x, sol + h, z, man_pave);
+		man_Pose(x, sol + h + 1, z, BLK_AIR);
+	}
+
+	// La grille : des barreaux reguliers, avec ses piliers.
+	for(x = -60; x <= 60; x += 3)
+	{
+		int	h = man_Relief(x, 96);
+
+		if(x >= -6 && x <= 6)
+			continue;			// le portail
+
+		for(i = 0; i < 5; i++)
+			man_Pose(x, sol + h + i, 96, man_fer);
+	}
+
+	for(i = 0; i < 9; i++)
+	{
+		man_Pose(-7, sol + man_Relief(-7, 96) + i, 96, man_pierre);
+		man_Pose(7, sol + man_Relief(7, 96) + i, 96, man_pierre);
+	}
+
+	// Le cimetiere, a gauche du manoir.
+	for(i = 0; i < 26; i++)
+	{
+		int	tx = -78 + (i % 6) * 9;
+		int	tz = 20 + (i / 6) * 11;
+
+		man_Tombe(tx, tz, sol + man_Relief(tx, tz));
+	}
+
+	// Les arbres morts, semes autour.
+	for(i = 0; i < 22; i++)
+	{
+		int	ax = (int)(man_Bruit(i, 11, 5) * 100.0f);
+		int	az = (int)(man_Bruit(i, 23, 6) * 100.0f);
+
+		// Ni sur le manoir, ni au milieu de l'allee.
+		if(abs(ax) < 30 && abs(az) < 26)
+			continue;
+		if(abs(ax) < 6 && az > 16)
+			continue;
+
+		man_ArbreMort(ax, az, sol + man_Relief(ax, az), i);
+	}
+}
+
+
+// Pose le joueur devant le manoir.
+//
+// A part, et rejouee a CHAQUE chargement : le monde, lui, n'est bati
+// qu'une fois, et le garde-fou qui evitait de le rebatir sautait aussi
+// le placement. Au retour du menu, le joueur reprenait le point de
+// depart du hub d'origine — a 95 blocs, hors du terrain — et tombait
+// dans le vide.
+// Un escalier a volees droites, en aller-retour dans une cage.
+//
+// Le colimacon precedent butait dans les planchers : une helice ne
+// degage bien sa tete nulle part, et on la parcourt mal. Des volees
+// droites se montent sans y penser, et surtout on peut vider la cage
+// AU DESSUS de chaque marche — c'est ce degagement, pas la forme des
+// marches, qui faisait defaut.
+static void man_EscalierVolees(int cx, int cz, int demi_x, int demi_z,
+	int y0, int y1, byte type)
+{
+	const int	voie = 3;	// largeur d'une volee
+	int		x = cx - demi_x;
+	int		z = cz - demi_z;
+	int		sens = 1;
+	int		y;
+
+	if(y1 <= y0 || demi_x < 2 || demi_z < 1)
+		return;
+
+	for(y = y0; y <= y1; y++)
+	{
+		int	w, k;
+
+		for(w = 0; w < voie; w++)
+		{
+			man_Pose(x, y, z + w, type);
+
+			// La tete : quatre blocs vides au dessus de la marche.
+			// C'est ici que les planchers d'etage sont perces.
+			for(k = 1; k <= 4; k++)
+				blk_Set(x, y + k, z + w, BLK_AIR);
+		}
+
+		x += sens;
+
+		// Bout de la cage : palier, demi-tour, on decale d'une voie.
+		if(x < cx - demi_x || x > cx + demi_x)
+		{
+			int	xp;
+
+			x -= sens;
+			sens = -sens;
+
+			for(w = 0; w < voie * 2; w++)
+			for(xp = -1; xp <= 1; xp++)
+			{
+				man_Pose(x + xp, y, z + w, type);
+				for(k = 1; k <= 4; k++)
+					blk_Set(x + xp, y + k, z + w, BLK_AIR);
+			}
+
+			z += voie;
+
+			// Cage pleine : on repart de son bord.
+			if(z + voie - 1 > cz + demi_z)
+				z = cz - demi_z;
+		}
+	}
+}
+
+
+// Creneaux : un bloc sur deux, tout autour d'une couronne.
+static void man_Creneaux(int cx, int cz, int rayon, int y, byte type)
+{
+	int	x, z;
+
+	for(z = -rayon; z <= rayon; z++)
+	for(x = -rayon; x <= rayon; x++)
+	{
+		int	d2 = x * x + z * z;
+
+		if(d2 > rayon * rayon || d2 < (rayon - 1) * (rayon - 1))
+			continue;
+		if(((x + z) & 1) != 0)
+			continue;
+
+		man_Pose(cx + x, y, cz + z, type);
+	}
+}
+
+
+// La tour d'un jeu bonus : creuse, un colimacon a l'interieur, une porte
+// au sud et une terrasse crenelee. La citrouille se pose sur son seuil.
+static void man_TourBonus(int cx, int cz, int sol, int hauteur, int rayon,
+	byte mur)
+{
+	int	x, z, y, e;
+
+	for(y = sol - 2; y <= sol + hauteur; y++)
+	for(z = -rayon; z <= rayon; z++)
+	for(x = -rayon; x <= rayon; x++)
+	{
+		int	d2 = x * x + z * z;
+
+		if(d2 > rayon * rayon)
+			continue;
+
+		// Seule la couronne est batie : le fut reste creux.
+		if(d2 < (rayon - 1) * (rayon - 1) && y > sol - 1)
+			continue;
+
+		man_Pose(cx + x, y, cz + z, (y < sol) ? man_pierre : mur);
+	}
+
+	// Le colimacon, du sol a la terrasse.
+	man_EscalierVolees(cx, cz, rayon - 3, rayon - 4,
+		sol, sol + hauteur - 1, man_bois);
+
+	// Fenetres, une par quart de tour.
+	for(e = 0; e < 4; e++)
+	for(y = sol + 5; y < sol + hauteur - 2; y += 6)
+	{
+		int	dx = (e == 0) ? rayon : ((e == 2) ? -rayon : 0);
+		int	dz = (e == 1) ? rayon : ((e == 3) ? -rayon : 0);
+		int	k;
+
+		for(k = 0; k < 3; k++)
+			blk_Set(cx + dx, y + k, cz + dz, BLK_AIR);
+	}
+
+	// La porte, au sud — c'est par la qu'on arrive du perron.
+	for(x = -1; x <= 1; x++)
+	for(y = sol; y < sol + 5; y++)
+	for(z = rayon - 1; z <= rayon; z++)
+		blk_Set(cx + x, y, cz + z, BLK_AIR);
+
+	// La terrasse et ses creneaux.
+	for(z = -rayon; z <= rayon; z++)
+	for(x = -rayon; x <= rayon; x++)
+	{
+		if(x * x + z * z > (rayon - 1) * (rayon - 1))
+			continue;
+		man_Pose(cx + x, sol + hauteur, cz + z, man_bois);
+	}
+	man_Creneaux(cx, cz, rayon, sol + hauteur + 1, man_pierre);
+	man_Creneaux(cx, cz, rayon, sol + hauteur + 2, man_pierre);
+
+	// La tremie par laquelle le colimacon debouche sur la terrasse.
+	for(z = -2; z <= 2; z++)
+	for(x = rayon - 4; x <= rayon - 2; x++)
+		blk_Set(cx + x, sol + hauteur, cz + z, BLK_AIR);
+}
+
+
+// Deplace une citrouille sur le seuil de sa tour.
+//
+// Les deux citrouilles viennent du fichier de map, aux coordonnees de
+// l'ancien batiment : laissees la, elles se retrouvaient murees dans le
+// terrain neuf. On les remet devant leur porte, dans l'ordre ou le jeu
+// les lit — c'est cet ordre qui decide quel jeu bonus s'ouvre.
+static int man_PoseCitrouilles(int sol, const int coin[2][2], int rayon)
+{
+	int	i, n = 0;
+
+	for(i = 0; i < gNb_Respawn && n < 2; i++)
+	{
+		vect_t	p;
+		int	cx, cz;
+
+		if(RespawnTab[i].entity_id != PUMPKIN)
+			continue;
+
+		cx = coin[n][0];
+		cz = coin[n][1] + rayon + 3;
+
+		p.X = (float)cx * blocksize.value;
+		p.Z = (float)cz * blocksize.value;
+		p.Y = (float)(sol + man_Relief(cx, cz) + 2) * blocksize.value;
+
+		RespawnTab[i].entity_pos = p;
+
+		// On les fait apparaitre tout de suite.
+		//
+		// Le chargeur les eteint tant que les maps ne sont pas finies
+		// (bspfile.cpp, « mapintro hack ») : il pose pickedup a faux, et
+		// le respawn ne ressuscite QUE les entrees marquees pickedup.
+		// Les deux citrouilles n'apparaissaient donc jamais, et avec
+		// elles les entrees des jeux bonus. Sur le manoir, les tours qui
+		// les abritent sont batiments a part entiere : leur porte doit
+		// se voir.
+		RespawnTab[i].used = true;
+		RespawnTab[i].pickedup = true;
+		RespawnTab[i].Timer = 0.0f;
+		n++;
+	}
+
+	return n;
+}
+
+
+// Etages et tours supplementaires, jusqu'aux lettres les plus hautes.
+//
+// Les lettres de HALLOWEEN sont posees par le fichier de map, parfois
+// bien au dessus du toit : sans rien sous elles, elles restaient hors
+// d'atteinte. On fait donc monter le batiment jusqu'a la plus haute, et
+// on glisse un balcon sous chacune de celles qui depassent.
+// Un balcon sous chaque lettre qui flotte au dessus du toit.
+//
+// Le batiment monte desormais jusqu'a la plus haute (man_Etages) ; il
+// reste a donner un appui a celles qui ne tombent pas sur une terrasse.
+static void man_Balcons(int sol, int etages)
+{
+	int	sommet = sol + etages * MAN_ETAGE;
+	int	i;
+
+	for(i = 0; i < gNb_Respawn; i++)
+	{
+		int	bx, by, bz, x, z;
+
+		if(RespawnTab[i].entity_id < H || RespawnTab[i].entity_id > N)
+			continue;
+
+		blk_WorldToBlock(RespawnTab[i].entity_pos, &bx, &by, &bz);
+
+		// Celles qui donnent deja sur la terrasse n'ont besoin de rien.
+		if(by <= sommet + 1 && abs(bx) < 22 && abs(bz) < 15)
+			continue;
+
+		for(z = bz - 2; z <= bz + 2; z++)
+		for(x = bx - 2; x <= bx + 2; x++)
+			man_Pose(x, by - 2, z, man_bois);
+	}
+}
+
+
+static void man_PoseJoueur(int sol)
+{
+	{
+		int	px = (int)(gStart.X / blocksize.value);
+		int	pz = (int)(gStart.Z / blocksize.value);
+		pEntity	Joueur;
+
+		// On apparait DEVANT le manoir, sur l'allee, face au perron.
+		// L'ancien point de depart du hub tombe a 95 blocs de
+		// l'origine, au dela du terrain : s'y fier faisait apparaitre
+		// le joueur dans le vide.
+		(void)px; (void)pz;
+
+		gStart.X = 0.0f;
+		gStart.Z = 58.0f * blocksize.value;
+		gStart.Y = (float)(sol + man_Relief(0, 58) + 3) * blocksize.value;
+
+		// Face au manoir, qui est a l'origine : on regarde vers les Z
+		// decroissants.
+		gAngleView_player = 180;
+
+		Joueur = o_FindEntity(PERSO);
+		if(Joueur)
+		{
+			Joueur->ent_anim.Pos = gStart;
+			Joueur->ent_anim.Pos_Vel.X = 0.0f;
+			Joueur->ent_anim.Pos_Vel.Y = 0.0f;
+			Joueur->ent_anim.Pos_Vel.Z = 0.0f;
+		}
+		gCamera.Pos = gStart;
+	}
+}
+
+
+// Batit la map centrale en blocs. Appelee une fois par chargement.
+void blk_ManoirHante()
+{
+	int	x, z, y, h;
+	int	sol;
+
+	if(manoir.value == 0.0f)
+		return;
+
+	if(MapDataFormat != MAP_POLYGONS)
+		return;
+
+	if(strcmp(man_map, mapfile.string) == 0 && man_bati)
+	{
+		// Deja bati : on se contente de reposer le joueur.
+		blockonly.value = 1.0f;
+		man_PoseJoueur((int)(-330.0f / blocksize.value));
+		return;
+	}
+
+	if(blk_Init() == false)
+		return;
+
+	strncpy(man_map, mapfile.string, sizeof(man_map) - 1);
+	man_map[sizeof(man_map) - 1] = '\0';
+	man_bati = true;
+
+	blk_ClearWorld();
+
+	// Les matieres, prises sur les textures de la map elle-meme : le
+	// manoir appartient ainsi au meme monde que le reste du jeu.
+	man_herbe = (byte)blk_TypeForTexture(im_Load((char *)"gazon.tga", -1,
+		(int)picmip.value, false));
+	man_terre = (byte)blk_TypeForTexture(im_Load((char *)"Asphalt2.tga", -1,
+		(int)picmip.value, false));
+	man_pierre = (byte)blk_TypeForTexture(im_Load((char *)"murfinal_gris_bb.tga",
+		-1, (int)picmip.value, false));
+	man_pave = (byte)blk_TypeForTexture(im_Load((char *)"pav1tofinal_gris.tga",
+		-1, (int)picmip.value, false));
+	man_bois = (byte)blk_TypeForTexture(im_Load((char *)"bois2new.tga", -1,
+		(int)picmip.value, false));
+	man_tuile = (byte)blk_TypeForTexture(im_Load((char *)"murh.tga", -1,
+		(int)picmip.value, false));
+	man_fer = (byte)blk_TypeForTexture(im_Load((char *)"rouille2.tga", -1,
+		(int)picmip.value, false));
+
+	// Le sol du hub est a peu pres a -330 unites monde.
+	sol = (int)(-330.0f / blocksize.value);
+
+	// Le terrain. Trois octaves de bruit, aplanies sous le manoir.
+	for(z = -MAN_RAYON; z <= MAN_RAYON; z++)
+	for(x = -MAN_RAYON; x <= MAN_RAYON; x++)
+	{
+		h = man_Relief(x, z);
+
+		// De la terre en profondeur, de l'herbe en surface : c'est
+		// cette bande mince qui fait lire le relief.
+		for(y = -6; y < 0; y++)
+			man_Pose(x, sol + h + y, z, man_terre);
+
+		man_Pose(x, sol + h, z, man_herbe);
+	}
+
+	man_Enceinte(sol);
+
+	{
+		int	etages = man_Etages(sol);
+
+		man_Manoir(sol, etages);
+		man_Balcons(sol, etages);
+		m_ConsPrint((char *)"manoir: %d etages", etages);
+	}
+	man_Abords(sol);
+
+	// Les deux tours des jeux bonus, de part et d'autre de l'allee, et
+	// les citrouilles qui en commandent l'entree.
+	{
+		static const int	coin[2][2] = { { -46, 30 }, { 46, 30 } };
+		int			n;
+
+		man_TourBonus(coin[0][0], coin[0][1],
+			sol + man_Relief(coin[0][0], coin[0][1]), 26, 8, man_pierre);
+		man_TourBonus(coin[1][0], coin[1][1],
+			sol + man_Relief(coin[1][0], coin[1][1]), 22, 8, man_bois);
+
+		n = man_PoseCitrouilles(sol, coin, 8);
+		m_ConsPrint((char *)"manoir: %d citrouille(s) posee(s)", n);
+	}
+
+
+
+
+
+	man_PoseJoueur(sol);
+
+	blk_ComputeLavaGlow();
+
+	// Le decor d'origine n'a plus lieu d'etre, et seule la grille doit
+	// arreter le joueur.
+	blockonly.value = 1.0f;
+
+	m_ConsPrint((char *)"manoir: terrain %d x %d, sol a %d",
+		MAN_RAYON * 2 + 1, MAN_RAYON * 2 + 1, sol);
+}
+
+
 void dev_RegisterVars()
 {
 	Cvar_RegisterVariable(&blocksize);
@@ -8381,6 +9771,8 @@ void dev_RegisterVars()
 	Cvar_RegisterVariable(&gunhandflip);
 	Cvar_RegisterVariable(&gunhandaxe);
 	Cvar_RegisterVariable(&monsterspeed);
+	Cvar_RegisterVariable(&manoir);
+	Cvar_RegisterVariable(&blk_colle);
 	Cvar_RegisterVariable(&blockonly);
 	Cvar_RegisterVariable(&mousegrab);
 	Cvar_RegisterVariable(&mouselook);
@@ -8414,10 +9806,9 @@ void blk_DrawOverlay()
 	if(ProgramState != PS_GAME)
 		return;
 
-	// Viseur et vignette n'appartiennent qu'a l'edition.
-	if(editmode.value == 0.0f && blk_menu_open == false)
-		return;
-
+	// Le viseur sert aussi en jeu : le jeu n'en avait aucun, et viser
+	// une arme sans reticule tient de la devinette. La vignette de pose
+	// et le menu, eux, restent propres a l'edition.
 	dir = blk_ViewDir();
 	on_target = blk_RayCast(gCamera.Pos, dir, blocksize.value * 8.0f,
 		&hx, &hy, &hz, &px, &py, &pz);
@@ -8427,13 +9818,17 @@ void blk_DrawOverlay()
 	if(blk_menu_open == false)
 	{
 		blk_DrawCrosshair(on_target);
-		blk_DrawPreview();
+
+		if(editmode.value != 0.0f)
+			blk_DrawPreview();
 	}
 
-	blk_DrawMenuPanels();
+	if(editmode.value != 0.0f || blk_menu_open)
+		blk_DrawMenuPanels();
 
 	gfx_EndModern();
 
 	// La police du jeu passe par le chemin fixed-function : hors garde.
-	blk_DrawMenuText();
+	if(editmode.value != 0.0f || blk_menu_open)
+		blk_DrawMenuText();
 }

@@ -190,6 +190,10 @@ extern cvar_t	gunhandsize;
 extern cvar_t	gunhandflip;
 extern cvar_t	gunhandaxe;
 extern cvar_t	monsterspeed;
+extern cvar_t	manoir;
+extern cvar_t	blk_colle;
+void	blk_ManoirHante();
+void	blk_PorteDraw();
 void	blk_PorteHantee();
 void	blk_PeuplerHub();
 

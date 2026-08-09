@@ -782,9 +782,11 @@ void Launch(pEntity CreatureEnt, int id, float Speed)
 	{
 		anim.Rot.Y = cam_RotationCycle(CreatureEnt->ent_anim.Rot.Y + 180.0f);
 
-		anim.Siz_Vel.X = 0.02f;
-		anim.Siz_Vel.Y = 0.02f;
-		anim.Siz_Vel.Z = 0.02f;
+		// Elle s'ouvre plus vite : une toile qui s'etale se voit
+		// arriver, une toile qui grandit lentement passe inapercue.
+		anim.Siz_Vel.X = 0.034f;
+		anim.Siz_Vel.Y = 0.034f;
+		anim.Siz_Vel.Z = 0.034f;
 	}
 	else
 	{

@@ -2595,6 +2595,9 @@ void game_LoadMap(int map_id)
 	// Le hub etait desert : on lache quelques creatures dans son herbe.
 	// Ici et pas dans le lecteur de map : les entites y sont lues AVANT
 	// les polygones, on n'aurait pas encore de sol ou les poser.
+	// La map centrale rebatie en blocs, si on l'a demandee.
+	blk_ManoirHante();
+
 	blk_PeuplerHub();
 
 	if(gMapIntro == false && gMapBonus == false)

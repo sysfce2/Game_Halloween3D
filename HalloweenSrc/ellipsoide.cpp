@@ -267,7 +267,11 @@ return destinationPoint; //
 	collision->foundCollision = false;
 	collision->nearestDistance = -1;
 
-	if(MapDataFormat == MAP_POLYGONS)
+	// Mode cubise : la grille remplace le decor, y compris sur une map
+	// de polygones. Ce cas n'avait ete traite que pour les BSP, ou la
+	// liste de feuilles est videe plus haut — l'ancien batiment restait
+	// donc solide sous le manoir, invisible mais infranchissable.
+	if(MapDataFormat == MAP_POLYGONS && blockonly.value == 0.0f)
 	{
 		CheckCollision(collision,PolyList,NULL,NULL);
 	}

@@ -282,6 +282,40 @@ void EnnemyDammage(pEntity PlayerEnt)
 			pTemp=gEntitiesList;
 		}
 
+		// Le tir du Deplat.
+		//
+		// Les tests ci-dessus ne connaissent que les projectiles du
+		// Morbak. Depuis que le Deplat tire a l'arme, ses munitions
+		// traversaient le joueur sans l'entamer : elles partaient bien
+		// dans sa direction, mais rien ne les faisait mordre.
+		//
+		// La gerbe du tromblon compte huit plombs ; a pleine dose
+		// chacun, un seul coup serait mortel. On divise, si bien qu'il
+		// faut prendre la gerbe de face pour souffrir vraiment.
+		if(!pTemp->Timing)
+		if(pTemp->entity_id == FLECHE || pTemp->entity_id == SPINE)
+		if(pTemp->parent_id == DEPLA)
+		if(CollideEntity(PlayerEnt,pTemp,1.5f))
+		{
+			int	mal = (int)MonsterDammage[2][(int)difficulty.value];
+
+			if(pTemp->entity_id == SPINE)
+				mal = mal / 4;
+			if(mal < 1)
+				mal = 1;
+
+			PlayerEnt->ent_anim.Pos_Vel.X += pTemp->ent_anim.Pos_Vel.X * 4.0f;
+			PlayerEnt->ent_anim.Pos_Vel.Z += pTemp->ent_anim.Pos_Vel.Z * 4.0f;
+
+			if(!gIsMultiplayer || gIsServer)
+			if(ProgramState != PS_DIE && ProgramState != PS_WIN)
+				fx_ColorScreen(100,0.5f,1,0.2f,0.2f,false);
+			PlayerHurt(PlayerEnt, mal);
+			o_RemoveEntityFromList(pTemp);
+			pTemp=gEntitiesList;
+			continue;
+		}
+
 		if(pTemp->entity_id == BOMBE)
 		if(pTemp->parent_id == MORBAK)
 		if(CollideEntity(PlayerEnt,pTemp,0.5f))

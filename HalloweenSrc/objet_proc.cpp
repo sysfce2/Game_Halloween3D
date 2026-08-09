@@ -613,7 +613,7 @@ pEntity FlecheProcess(pEntity PlayerEnt, pEntity FlecheEnt)
 		if(!FlecheEnt->Timing)
 		{
 			FlecheEnt->Timing = true;
-			FlecheEnt->Time_msec = 1100.0f;
+			FlecheEnt->Time_msec = 1700.0f;
 			FlecheEnt->Blending = true;
 		}
 		FlecheEnt->Time_msec -= gFrameTime_msec;
@@ -622,7 +622,16 @@ pEntity FlecheProcess(pEntity PlayerEnt, pEntity FlecheEnt)
 			o_RemoveEntityFromList(FlecheEnt);
 			return NULL;
 		}
-		FlecheEnt->BlendVal = FlecheEnt->Time_msec/3000.0f;
+		// Opacite de la toile.
+		//
+		// Elle valait duree/3000 : nee a 1100, elle ne depassait donc
+		// jamais 0,37 et ne faisait que decroitre — une soie a peine
+		// visible, qu'on prenait en pleine figure sans la voir venir.
+		// Elle est maintenant franche le temps qu'on la lise, puis
+		// s'efface sur la fin.
+		FlecheEnt->BlendVal = FlecheEnt->Time_msec / 800.0f;
+		if(FlecheEnt->BlendVal > 1.0f)
+			FlecheEnt->BlendVal = 1.0f;
 	}
 	else
 	{

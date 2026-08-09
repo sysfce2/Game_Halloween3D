@@ -271,7 +271,10 @@ void disp_World()
 		s_WorldColorB = WorldColorB;
 		
 		// HACK
-		if(gMapIntro && MapDataFormat == MAP_POLYGONS)
+		// Le manoir est deja sombre par ses matieres : l'assombrir
+		// encore le rendait illisible.
+		if(gMapIntro && MapDataFormat == MAP_POLYGONS
+			&& manoir.value == 0.0f)
 		{
 			WorldColorR *= 0.700f; // *= plutot que =
 			WorldColorG *= 0.700f;
@@ -299,9 +302,16 @@ void disp_World()
 		// remplace par une grille de blocs. La map hub n'est pas un
 		// BSP et n'est jamais cubisee : la sauter n'affichait plus
 		// rien du tout, juste le ciel et du noir.
-		if(blockonly.value == 0.0f || MapDataFormat != MAP_BSP
-			|| blk_IsReady() == false)
+		// Le decor d'origine s'efface des qu'une grille de blocs le
+		// remplace — la map cubisee, ou la map centrale rebatie en
+		// manoir.
+		if(blockonly.value == 0.0f || blk_IsReady() == false
+			|| (MapDataFormat != MAP_BSP && manoir.value == 0.0f))
 			bsp_DrawMap(&gCamera);
+		else
+			// Le decor d'origine est masque, mais ses portes doivent
+			// rester : c'est bsp_DrawMap qui les affichait.
+			blk_PorteDraw();
 
 		blk_Draw();		// couche de blocs, a la place du decor BSP
 		// Le champ d'herbe de la map centrale, seme sur ses propres

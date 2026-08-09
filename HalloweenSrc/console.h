@@ -68,6 +68,8 @@
 #define	GUNHANDFLIP			"gunhandflip"
 #define	GUNHANDAXE			"gunhandaxe"
 #define	MONSTERSPEED			"monsterspeed"
+#define	MANOIR				"manoir"
+#define	BLKCOLLE			"blkcolle"
 #define	STARTMAP			"startmap"
 #define	DRAWONE				"drawone"
 #define	DRAWPORTAL			"drawportal"
