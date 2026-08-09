@@ -423,14 +423,37 @@ void m_ConsPrint(char *Text, ...)
 {
 	int 	str = 0;
 	va_list	msg;
-
-	if(!ConsoleBuffer)
-		return;
+	char	*buffer;
 
 	va_start(msg, Text);
-	char *buffer;
 	vasprintf(&buffer, Text, msg);
 	va_end(msg);
+
+	if(!buffer)
+		return;
+
+	// Double du message sur la sortie d'erreur.
+	//
+	// Le jeu ecrivait deja sur stdout, mais redirige vers un fichier
+	// celui-ci est entierement tamponne : rien n'en sortait avant que le
+	// programme ne se termine, et les compteurs de chargement restaient
+	// invisibles pendant qu'on jouait. stderr ne tamponne pas.
+	//
+	// fputs et non printf : un message contenant un % etait pris pour un
+	// format et lisait des arguments qui n'existent pas.
+	fputs(buffer, stderr);
+	if(buffer[0] && buffer[strlen(buffer) - 1] != '\n')
+		fputc('\n', stderr);
+
+	// Le tampon de la console n'existe pas encore au tout debut du
+	// demarrage. Le message est alors perdu pour l'affichage — mais il
+	// vient d'etre trace ci-dessus, ce qui est justement le moment ou
+	// l'on en a le plus besoin.
+	if(!ConsoleBuffer)
+	{
+		free(buffer);
+		return;
+	}
 
 	while(ConsoleBuffer[str]!='\0')
 	{
@@ -467,18 +490,6 @@ void m_ConsPrint(char *Text, ...)
 		SendMessage(richy, EM_SCROLLCARET, 0, 0);
 		SendMessage(richy, EM_SETBKGNDCOLOR, 0, RGB(120,120,120));
 	}
-#endif
-
-#ifdef H_LINUX
-	printf("%s", buffer );
-#endif
-
-#ifdef H_MAC
-	printf(buffer);
-#endif
-
-#ifdef _DEBUG
-	printf(buffer);
 #endif
 
 	free( buffer );
@@ -520,7 +531,13 @@ hBool m_ConsoleFindText(char *cmdtext)
 
 	if(ConsoleBuffer[str] != '\0')
 	{
-		strcpy(cmdtext, &ConsoleBuffer[str]);
+		// Copie BORNEE : la destination est un tableau de pile de 255
+		// octets chez tous les appelants. Une ligne de console plus
+		// longue — ce qui arrive des qu'une suite de messages sans
+		// retour a la ligne s'empile — ecrasait la pile, et le
+		// protecteur abattait le jeu au moment ou l'on validait.
+		strncpy(cmdtext, &ConsoleBuffer[str], 254);
+		cmdtext[254] = '\0';
 		return true;
 	}
 	else
@@ -630,7 +647,8 @@ void m_ConsoleFindCommand(char *cmdtext)
 				if(cmdtext[str+A_strlen(var->name)]==' ' &&
 					cmdtext[str+A_strlen(var->name)+1]!='\0')
 				{
-					sscanf(&cmdtext[str+A_strlen(var->name)]," %s", tab); // &tab
+					// %s borne : tab ne fait que 255 octets.
+					sscanf(&cmdtext[str+A_strlen(var->name)]," %254s", tab);
 					if(tab[0] < '0' || tab[0] > '9')
 					{
 						strcpy(var->string,tab);
@@ -1795,12 +1813,35 @@ void m_cons_map()
 	path[pos+0]='.';
 	path[pos+1]='\0';
 
-	fs_RenameFileExtension(path,"map");
+	// La valeur de RETOUR porte le nom corrige : la fonction travaille
+	// sur un tampon a elle et ne touche pas a « path ». L'ignorer
+	// laissait « h1m1. », sans extension, et le chargement echouait.
+	strcpy(path, fs_RenameFileExtension(path, "map"));
+
 	strcpy(savepath,mapfile.string);
 	strcpy(mapfile.string,path);
 
 	UnloadMap();
 	LoadMap();
+
+	// Les memes suites qu'un chargement normal.
+	//
+	// game_LoadMap enchaine sur ces deux appels ; la commande console,
+	// elle, s'arretait a LoadMap. Consequence mesurable : blockonly
+	// restait a 1 apres un passage par le manoir — « morbak: blockonly 1
+	// manoir 1 » sur h1m1, un BSP sans le moindre bloc — donc collisions
+	// contre une grille vide, murs traverses et monstres tombant hors du
+	// monde. Et le hub se retrouvait desert, faute de peuplement.
+	blk_ManoirHante();
+	blk_PeuplerHub();
+
+	// On entre dans la map chargee.
+	//
+	// La commande se contentait de lire le fichier et laissait l'etat du
+	// programme ou il etait : lancee depuis le menu, elle chargeait bien
+	// la map mais rendait la main au menu, et il fallait ensuite passer
+	// par « start game » — lequel rechargeait autre chose.
+	ProgramState = PS_GAME;
 }
 
 void m_cons_SaveConfigToFile()
@@ -1833,7 +1874,7 @@ void m_cons_SaveConfigToFile()
 	}
 	while(pos<255);
 	path[pos] = 0;
-    fs_RenameFileExtension(path, "cfg");
+    strcpy(path, fs_RenameFileExtension(path, "cfg"));
 	sprintf(fullpath,"%s%s",SYSDIR,path);
 	cons_SaveConfig(fullpath);
 	m_ConsPrint("\n%s config file has been saved.",path);
@@ -1910,7 +1951,7 @@ void m_cons_LoadConfigFromFile()
 	old_map_complete = map_complete.value;
 	old_difficulty = difficulty.value;
 
-	fs_RenameFileExtension(path,"cfg");
+	strcpy(path, fs_RenameFileExtension(path, "cfg"));
 	sprintf(fullpath,"%s%s",SYSDIR,path);
 
 	if(!cons_LoadConfig((char*)fullpath))

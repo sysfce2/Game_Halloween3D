@@ -107,7 +107,7 @@ cvar_t		manoir = { MANOIR, "0", 0.0f, NULL };
 // A quelle fraction de son rayon une creature accrochee repose contre la
 // paroi. Le rayon englobe les pattes tendues ; a un rayon plein, le
 // corps flotte loin du mur.
-cvar_t		blk_colle = { BLKCOLLE, "0.55", 0.55f, NULL };
+cvar_t		blk_colle = { BLKCOLLE, "0.85", 0.85f, NULL };
 
 
 static blkchunk_t	*blk_chunks = NULL;
@@ -2791,6 +2791,7 @@ static float	blk_auto_trace = 0.0f;
 static int	blk_auto_bloque = -1;
 static int	blk_inventaire_fait = 0;
 static float	blk_inventaire_horloge = 0.0f;
+static char	blk_inventaire_map[64] = "";
 static long	blk_clip_appels = 0;
 static long	blk_solid_cellules = 0;
 static int	blk_trace_x = 1 << 30, blk_trace_y = 0, blk_trace_z = 0;
@@ -3737,9 +3738,18 @@ static float blk_DistancePose(pEntity Ent, vect_t n)
 {
 	float	r;
 
+	// A la VERTICALE, pas de rapprochement.
+	//
+	// blk_colle existe parce que le rayon horizontal englobe les pattes
+	// tendues, bien au dela du corps : la bete flottait loin du mur.
+	// Verticalement, le rayon est la demi hauteur du corps, et le
+	// raccourcir enfonce la creature dans le plafond — de 15 % de sa
+	// demi hauteur a 0,85, soit assez pour que la resolution de
+	// collision la pousse a travers et qu'elle en ressorte par dessus.
 	if((float)fabs(n.Y) > 0.5f)
-		r = Ent->Radius.Y;
-	else if((float)fabs(n.X) > 0.5f)
+		return Ent->Radius.Y;
+
+	if((float)fabs(n.X) > 0.5f)
 		r = Ent->Radius.X;
 	else
 		r = Ent->Radius.Z;
@@ -3775,6 +3785,17 @@ static hBool blk_SurfacePolygone(vect_t point, vect_t n, float portee)
 	float	limite = portee + 6.0f;
 
 	if(PolyList == NULL)
+		return false;
+
+	// Plus de sonde polygonale des que la grille remplace le decor.
+	//
+	// Cette sonde n'existe que pour le hub laisse en polygones. Sur le
+	// manoir, les polygones d'origine sont toujours en memoire mais ne
+	// sont plus ni dessines ni solides : les araignees s'accrochaient au
+	// batiment INVISIBLE d'autrefois — d'ou des pattes plaquees dans le
+	// vide, superposees a l'ancienne geometrie — et delaissaient les
+	// murs du manoir, qui eux sont des blocs.
+	if(blockonly.value != 0.0f || manoir.value != 0.0f)
 		return false;
 
 	for(f = PolyList; f; f = f->Next)
@@ -3911,6 +3932,46 @@ void blk_MorbakSurface(pEntity Ent)
 	s = blocksize.value;
 	Joueur = o_FindEntity(PERSO);
 	n = Ent->mst_normale;
+
+	// Filet : une araignee passee sous le monde revient chez elle.
+	//
+	// Grimper suppose de lacher le sol, et une prise manquee la fait
+	// tomber sans fin — le releve en donnait cinq a Y = -4096, le fond du
+	// monde, dix secondes apres le chargement. Les causes de la chute ont
+	// ete corrigees une a une, mais aucune correction ne rendra la
+	// collision infaillible : une bete perdue doit pouvoir revenir, plutot
+	// que de disparaitre de la partie.
+	if(Ent->ent_anim.Pos.Y < -3000.0f)
+	{
+		int	i, trouve = 0;
+
+		for(i = 0; i < gNb_Respawn; i++)
+		{
+			if(RespawnTab[i].entity_id != Ent->entity_id)
+				continue;
+			if(RespawnTab[i].list_id != Ent->ent_anim.id_list)
+				continue;
+
+			Ent->ent_anim.Pos = RespawnTab[i].entity_pos;
+			trouve = 1;
+			break;
+		}
+
+		// Sans fiche de reapparition — les araignees lachees dans le
+		// hub n'en ont pas — on la remet au dessus du joueur.
+		if(!trouve && Joueur)
+		{
+			Ent->ent_anim.Pos = Joueur->ent_anim.Pos;
+			Ent->ent_anim.Pos.Y += s * 6.0f;
+		}
+
+		Ent->ent_anim.Pos_Vel.X = 0.0f;
+		Ent->ent_anim.Pos_Vel.Y = 0.0f;
+		Ent->ent_anim.Pos_Vel.Z = 0.0f;
+		Ent->mst_etat = 0;
+
+		return;
+	}
 
 	// Trace bornee : sait-on seulement si cette fonction est appelee,
 	// et ce que l'araignee a autour d'elle ?
@@ -4901,7 +4962,7 @@ static void blk_HerbeSurBlocs()
 
 	free(tampon);
 
-	m_ConsPrint((char *)"herbe: %d colonnes, %d brins sur les blocs",
+	m_ConsPrint((char *)"herbe: %d colonnes, %d brins sur les blocs\n",
 		colonnes, n / BLK_HERBE_VERTS);
 }
 
@@ -5057,7 +5118,7 @@ static void blk_HerbeConstruit()
 
 	free(tampon);
 
-	m_ConsPrint((char *)"herbe: %d faces, aire %d, %d brins, %d sommets",
+	m_ConsPrint((char *)"herbe: %d faces, aire %d, %d brins, %d sommets\n",
 		faces, (int)aire, n / BLK_HERBE_VERTS, n);
 }
 
@@ -5673,7 +5734,7 @@ static void blk_PorteVersManoir()
 		blk_porte_gond[g].Y += ty;
 		blk_porte_gond[g].Z += tz;
 
-		m_ConsPrint((char *)"porte %d: %d x %d blocs, posee en %d %d",
+		m_ConsPrint((char *)"porte %d: %d x %d blocs, posee en %d %d\n",
 			g, (int)((x1 - x0) / s + 0.5f), (int)((y1 - y0) / s + 0.5f),
 			cible[g][0], cible[g][1]);
 	}
@@ -5888,7 +5949,7 @@ static void blk_PeuplerManoir()
 		poses++;
 	}
 
-	m_ConsPrint((char *)"manoir: %d creatures lachees sur le terrain", poses);
+	m_ConsPrint((char *)"manoir: %d creatures lachees sur le terrain\n", poses);
 }
 
 
@@ -5998,7 +6059,7 @@ void blk_PeuplerHub()
 	}
 
 	if(poses)
-		m_ConsPrint((char *)"herbe: %d creatures lachees dans le pre", poses);
+		m_ConsPrint((char *)"herbe: %d creatures lachees dans le pre\n", poses);
 
 	blk_PeupleMurs();
 }
@@ -6469,6 +6530,20 @@ void blk_ProcessInput()
 		// plus tard. Les objets a ramasser ne naissent pas au
 		// chargement mais apres un delai de reapparition — un seul
 		// releve, pris trop tot, les compte a zero a tort.
+		// Le recensement se refait a CHAQUE map.
+		//
+		// Il ne s'armait que deux fois en tout, si bien qu'apres un
+		// « map h1m1 » aucun chiffre ne sortait — et la question posee
+		// (« ou sont les morbaks de h1m1 ») restait sans reponse.
+		if(strcmp(blk_inventaire_map, mapfile.string) != 0)
+		{
+			strncpy(blk_inventaire_map, mapfile.string,
+				sizeof(blk_inventaire_map) - 1);
+			blk_inventaire_map[sizeof(blk_inventaire_map) - 1] = '\0';
+			blk_inventaire_fait = 0;
+			blk_inventaire_horloge = 0.0f;
+		}
+
 		blk_inventaire_horloge += gFrameTime_msec;
 
 		if((blk_inventaire_fait == 0 && gEntitiesList)
@@ -6518,6 +6593,30 @@ void blk_ProcessInput()
 			fprintf(stderr, "entites: lettres H A L O W E N = %d %d %d %d %d %d %d\n",
 				compte[H], compte[A], compte[L], compte[O],
 				compte[W], compte[E], compte[N]);
+
+			// Ou sont reellement les morbaks, et sous quel regime de
+			// collision. Le recensement dit qu'ils existent ; s'ils ne
+			// se voient pas, c'est qu'ils sont ailleurs — au fond du
+			// vide, par exemple, quand blockonly reste arme sur une map
+			// sans le moindre bloc. Le releve est fait deux fois, au
+			// chargement puis dix secondes plus tard : c'est l'ecart
+			// entre les deux qui dit s'ils tombent.
+			fprintf(stderr, "morbak: blockonly %.0f manoir %.0f :",
+				blockonly.value, manoir.value);
+			{
+				int	vus = 0;
+
+				for(Cur = gEntitiesList; Cur && vus < 6; Cur = Cur->Next)
+					if(Cur->entity_id == MORBAK)
+					{
+						fprintf(stderr, " (%.0f,%.0f,%.0f)",
+							Cur->ent_anim.Pos.X,
+							Cur->ent_anim.Pos.Y,
+							Cur->ent_anim.Pos.Z);
+						vus++;
+					}
+			}
+			fprintf(stderr, "\n");
 		}
 
 		// Compteur de charge : combien de collisions de blocs par
@@ -9147,38 +9246,13 @@ static void man_Enceinte(int sol)
 #define MAN_CAGE_Z1	(-2)
 
 
-// Combien d'etages pour rejoindre les lettres.
+// Quatre etages.
 //
-// Les lettres de HALLOWEEN sont posees par le fichier de map, parfois
-// bien au dessus du toit d'origine. Plutot que de bricoler un etage de
-// rattrapage, on batit d'emblee le nombre de niveaux qu'il faut.
-static int man_Etages(int sol)
-{
-	int	i, haut = sol;
-	int	e;
-
-	for(i = 0; i < gNb_Respawn; i++)
-	{
-		int	bx, by, bz;
-
-		if(RespawnTab[i].entity_id < H || RespawnTab[i].entity_id > N)
-			continue;
-
-		blk_WorldToBlock(RespawnTab[i].entity_pos, &bx, &by, &bz);
-
-		if(by > haut)
-			haut = by;
-	}
-
-	e = (haut - sol + MAN_ETAGE - 1) / MAN_ETAGE;
-
-	if(e < 3)
-		e = 3;
-	if(e > 6)
-		e = 6;
-
-	return e;
-}
+// La hauteur se deduisait de la lettre la plus haute du fichier de map.
+// Maintenant que les lettres sont DISPOSEES sur le batiment, l'ordre est
+// inverse : c'est la geometrie qui commande, et une hauteur fixe evite
+// la dependance circulaire.
+#define MAN_ETAGES	4
 
 
 // Une volee droite, d'un plancher au suivant.
@@ -9263,9 +9337,11 @@ static void man_Manoir(int sol, int etages)
 		}
 	}
 
-	// La grande porte, au milieu de la facade.
+	// La grande porte, au milieu de la facade. Cinq blocs sur neuf :
+	// c'est la taille mesuree des portes du fichier de map, qu'on vient
+	// loger ici — taillee sur sept, l'embrasure en enterrait le haut.
 	for(x = -2; x <= 2; x++)
-	for(y = sol; y < sol + 7; y++)
+	for(y = sol; y < sol + 9; y++)
 		blk_Set(x, y, demi_z, BLK_AIR);
 
 	// Le portique : quatre colonnes et leur fronton.
@@ -9504,10 +9580,12 @@ static void man_TourBonus(int cx, int cz, int sol, int hauteur, int rayon,
 			blk_Set(cx + dx, y + k, cz + dz, BLK_AIR);
 	}
 
-	// La porte, au sud — c'est par la qu'on arrive du perron.
-	for(x = -1; x <= 1; x++)
-	for(y = sol; y < sol + 5; y++)
-	for(z = rayon - 1; z <= rayon; z++)
+	// La porte, au sud — c'est par la qu'on arrive du perron. Meme
+	// gabarit que celle du manoir, 5 x 9, pour accueillir la porte du
+	// fichier de map.
+	for(x = -2; x <= 2; x++)
+	for(y = sol; y < sol + 9; y++)
+	for(z = rayon - 2; z <= rayon; z++)
 		blk_Set(cx + x, y, cz + z, BLK_AIR);
 
 	// La terrasse et ses creneaux.
@@ -9537,6 +9615,7 @@ static void man_TourBonus(int cx, int cz, int sol, int hauteur, int rayon,
 static int man_PoseCitrouilles(int sol, const int coin[2][2], int rayon)
 {
 	int	i, n = 0;
+	int	vus_L = 0, vus_E = 0;
 
 	for(i = 0; i < gNb_Respawn && n < 2; i++)
 	{
@@ -9580,32 +9659,83 @@ static int man_PoseCitrouilles(int sol, const int coin[2][2], int rayon)
 // bien au dessus du toit : sans rien sous elles, elles restaient hors
 // d'atteinte. On fait donc monter le batiment jusqu'a la plus haute, et
 // on glisse un balcon sous chacune de celles qui depassent.
-// Un balcon sous chaque lettre qui flotte au dessus du toit.
+// Dispose les neuf lettres, de la plus simple a la plus retorse.
 //
-// Le batiment monte desormais jusqu'a la plus haute (man_Etages) ; il
-// reste a donner un appui a celles qui ne tombent pas sur une terrasse.
-static void man_Balcons(int sol, int etages)
+// Elles viennent du fichier de map, aux coordonnees de l'ancien
+// batiment. Plutot que de batir sous chacune, on les repartit sur le
+// manoir en une progression : l'allee, le perron, puis un etage apres
+// l'autre, les deux tours, et pour finir une plateforme detachee qu'il
+// faut atteindre d'un saut depuis le toit.
+//
+// Comme les citrouilles, une lettre ne vit que par sa fiche de
+// reapparition : deplacer entity_pos suffit.
+static void man_PoseLettres(int sol)
 {
-	int	sommet = sol + etages * MAN_ETAGE;
-	int	i;
+	float	s = blocksize.value;
+	int	t1 = sol + man_Relief(-46, 30);
+	int	t2 = sol + man_Relief(46, 30);
 
+	// x, y, z en blocs. L'ordre EST la difficulte.
+	const int	place[9][3] =
+	{
+		// Les deux premieres sont DEHORS : leur hauteur suit le
+		// relief. Le terrain n'est aplani qu'au centre, et « sol + 2 »
+		// les enterrait des qu'on s'en eloignait.
+		{   0, sol + man_Relief(0, 40) + 2,  40 },	// 1. l'allee
+		{  -8, sol + man_Relief(-8, 19) + 2, 19 },	// 2. le perron
+		{  16, sol + 2, -10 },		// 3. le hall
+		{ -16, sol + 11,   6 },		// 4. premier etage
+		{  16, sol + 20,  -6 },		// 5. deuxieme
+		{ -16, sol + 29,   6 },		// 6. troisieme
+		{ -46, t1 + 27,  30 },		// 7. terrasse de la tour ouest
+		{  46, t2 + 23,  30 },		// 8. terrasse de la tour est
+		{   0, sol + MAN_ETAGES * MAN_ETAGE + 4, 27 }	// 9. le saut
+	};
+	int	i, n = 0;
+	int	vus_L = 0, vus_E = 0;
+
+	// La plateforme du saut : detachee de la facade, quatre blocs au
+	// dessus de la terrasse. On ne l'atteint qu'en s'elancant du parapet.
+	{
+		int	x, z;
+
+		for(z = 26; z <= 28; z++)
+		for(x = -1; x <= 1; x++)
+			man_Pose(x, sol + MAN_ETAGES * MAN_ETAGE + 3, z, man_bois);
+	}
+
+	// Chaque lettre a SON emplacement, et non le rang ou on la
+	// rencontre : le jeu ne les delivre qu'au fil des maps terminees, si
+	// bien qu'un placement sequentiel aurait deplace H le jour ou A
+	// apparait. L'ordre de deblocage epouse ici l'ordre de difficulte.
 	for(i = 0; i < gNb_Respawn; i++)
 	{
-		int	bx, by, bz, x, z;
+		int	id = RespawnTab[i].entity_id;
+		int	k;
 
-		if(RespawnTab[i].entity_id < H || RespawnTab[i].entity_id > N)
+		if(id < H || id > N)
 			continue;
 
-		blk_WorldToBlock(RespawnTab[i].entity_pos, &bx, &by, &bz);
+		if(id == L)
+			k = (vus_L++ == 0) ? 2 : 3;
+		else if(id == E)
+			k = (vus_E++ == 0) ? 6 : 7;
+		else if(id == H)	k = 0;
+		else if(id == A)	k = 1;
+		else if(id == O)	k = 4;
+		else if(id == W)	k = 5;
+		else			k = 8;
 
-		// Celles qui donnent deja sur la terrasse n'ont besoin de rien.
-		if(by <= sommet + 1 && abs(bx) < 22 && abs(bz) < 15)
-			continue;
-
-		for(z = bz - 2; z <= bz + 2; z++)
-		for(x = bx - 2; x <= bx + 2; x++)
-			man_Pose(x, by - 2, z, man_bois);
+		RespawnTab[i].entity_pos.X = (float)place[k][0] * s;
+		RespawnTab[i].entity_pos.Y = (float)place[k][1] * s;
+		RespawnTab[i].entity_pos.Z = (float)place[k][2] * s;
+		RespawnTab[i].used = true;
+		RespawnTab[i].pickedup = true;
+		RespawnTab[i].Timer = 0.0f;
+		n++;
 	}
+
+	m_ConsPrint((char *)"manoir: %d lettres disposees\n", n);
 }
 
 
@@ -9646,14 +9776,42 @@ static void man_PoseJoueur(int sol)
 // Batit la map centrale en blocs. Appelee une fois par chargement.
 void blk_ManoirHante()
 {
-	int	x, z, y, h;
-	int	sol;
+	static hBool	force = false;
+	int		x, z, y, h;
+	int		sol;
 
-	if(manoir.value == 0.0f)
-		return;
+	// Le manoir force blockonly a 1 : sa grille remplace le decor, et
+	// c'est elle qui doit arreter le joueur. Mais ce reglage survivait au
+	// changement de map. Sur h1m1, un BSP sans le moindre bloc, les
+	// collisions etaient donc demandees a une grille VIDE : on traversait
+	// les murs, et les monstres tombaient hors du monde — d'ou des
+	// morbaks pourtant bien charges (le compteur en annonce cinq) que
+	// l'on ne croisait jamais.
+	//
+	// On ne remet a zero que ce que l'on a soi-meme impose : le joueur
+	// reste libre d'activer blockonly sur une map cubisee.
+	if(manoir.value == 0.0f || MapDataFormat != MAP_POLYGONS)
+	{
+		// On ne desarme que pour une map SANS grille.
+		//
+		// Un BSP est cubise automatiquement et reclame blockonly a 1 :
+		// le desarmer y rendait le decor d'origine, non cubise, par
+		// dessus lequel les blocs se superposaient — et les araignees
+		// n'avaient plus de grille ou grimper. Seule une map de
+		// polygones qui n'est pas le manoir doit retrouver 0.
+		if(force && MapDataFormat != MAP_BSP)
+		{
+			blockonly.value = 0.0f;
+			force = false;
+		}
 
-	if(MapDataFormat != MAP_POLYGONS)
+		if(MapDataFormat == MAP_BSP)
+			force = false;
+
 		return;
+	}
+
+	force = true;
 
 	if(strcmp(man_map, mapfile.string) == 0 && man_bati)
 	{
@@ -9708,13 +9866,7 @@ void blk_ManoirHante()
 
 	man_Enceinte(sol);
 
-	{
-		int	etages = man_Etages(sol);
-
-		man_Manoir(sol, etages);
-		man_Balcons(sol, etages);
-		m_ConsPrint((char *)"manoir: %d etages", etages);
-	}
+	man_Manoir(sol, MAN_ETAGES);
 	man_Abords(sol);
 
 	// Les deux tours des jeux bonus, de part et d'autre de l'allee, et
@@ -9728,8 +9880,10 @@ void blk_ManoirHante()
 		man_TourBonus(coin[1][0], coin[1][1],
 			sol + man_Relief(coin[1][0], coin[1][1]), 22, 8, man_bois);
 
+		man_PoseLettres(sol);
+
 		n = man_PoseCitrouilles(sol, coin, 8);
-		m_ConsPrint((char *)"manoir: %d citrouille(s) posee(s)", n);
+		m_ConsPrint((char *)"manoir: %d citrouille(s) posee(s)\n", n);
 	}
 
 
@@ -9744,7 +9898,15 @@ void blk_ManoirHante()
 	// arreter le joueur.
 	blockonly.value = 1.0f;
 
-	m_ConsPrint((char *)"manoir: terrain %d x %d, sol a %d",
+	// L'herbe doit etre resemee : elle l'a deja ete, sur un monde vide.
+	//
+	// Des frames sont dessinees PENDANT le chargement, et le semis, qui
+	// ne se fait qu'une fois, partait donc avant que la grille existe —
+	// zero colonne, zero brin. Le manoir n'avait d'herbe qu'au second
+	// chargement, quand le monde du premier trainait encore.
+	blk_herbe_tente = 0;
+
+	m_ConsPrint((char *)"manoir: terrain %d x %d, sol a %d\n",
 		MAN_RAYON * 2 + 1, MAN_RAYON * 2 + 1, sol);
 }
 

@@ -829,8 +829,13 @@ int ReadKey()
 				Key = (int)KeyName[1];
 				Key = IN_CasseTouche(Key);
 			}
-			else if(!strcmp(KeyName, "space"))
+			else if(!strcasecmp(KeyName, "space")
+				|| !strcmp(KeyName, " "))
 			{
+				// SDL nomme la barre « Space », avec une majuscule.
+				// Compare a « space », elle ne correspondait a rien et
+				// la console refusait tout espace — le meme piege que
+				// pour les noms de commandes.
 				Key = ' ';
 			}
 			else

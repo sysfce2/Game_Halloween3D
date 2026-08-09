@@ -116,22 +116,31 @@ char *fs_RenameFileExtension(char *name, char *extension)
 
 #else
 
-	long	l ;
-	int		hPtr = 0;
 	static	char	renamed[260];
-	
-	strcpy ( renamed, name ) ;
-	 
+	char		*point;
+
 	if(!name || !extension)
-			return name;
-	
-	l = strlen( renamed ) ;
-	
-	renamed[l-3] = extension[0];
-	renamed[l-2] = extension[1];
-	renamed[l-1] = extension[2];
-	
-	m_ConsPrint("%s\n", renamed);
+		return name;
+
+	// On remplace ce qui suit le dernier point, et on ajoute ce point
+	// s'il manque.
+	//
+	// L'ancienne version ecrasait les TROIS DERNIERS caracteres du nom,
+	// quel qu'il soit. « h1m1. » devenait donc « h1map » — un nom de
+	// fichier qui n'existe pas — et la console de chargement de map
+	// affichait ce mot sans qu'on comprenne d'ou il sortait.
+	strncpy(renamed, name, sizeof(renamed) - 8);
+	renamed[sizeof(renamed) - 8] = '\0';
+
+	point = strrchr(renamed, '.');
+
+	if(point == NULL)
+	{
+		point = renamed + strlen(renamed);
+		*point = '.';
+	}
+
+	strcpy(point + 1, extension);
 
 	return (char*)renamed;
 #endif
