@@ -7731,6 +7731,7 @@ void blk_ProcessInput()
 	// ce qui est arrive, on annonce ou l'on en est, on oublie les
 	// silencieux. Sans effet hors partie en reseau.
 	net_udp_Process();
+	net_AvatarsProcess();
 
 	// Lave sous les pieds : elle brule. En mode cubise la lave est un
 	// bloc, elle ne passe donc plus par la collision de faces BSP qui

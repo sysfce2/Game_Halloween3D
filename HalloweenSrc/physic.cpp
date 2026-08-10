@@ -1,5 +1,6 @@
 
 #include "alloween.cpp"
+#include "net_udp.h"
 
 
 hBool phy_BoundPos(vect_t *Pos)
@@ -917,6 +918,13 @@ void Launch(pEntity CreatureEnt, int id, float Speed)
 	}
 
 	CreatureEnt->fxTime_msec = 0;
+
+	// En reseau, le tir du joueur local doit partir aussi chez les
+	// autres. On n'envoie pas le projectile : on incremente un compteur
+	// que l'etat transporte, et chacun rejoue ce qui lui manque.
+	if(CreatureEnt->entity_id == PERSO || CreatureEnt->entity_id == MORBAK)
+		if(net_EstAvatarDistant(CreatureEnt) == false)
+			net_udp_DeclareTir(gPlayerHasGun);
 
 	CreatureEnt->ReloadTime=ReloadValue;
 	o_ClearAnimFields(&anim);

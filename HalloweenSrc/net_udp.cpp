@@ -119,6 +119,9 @@ typedef struct
 	int	anim;
 	int	vie;
 	int	vivant;
+	int	arme;
+	int	tirs;
+	int	score;
 
 } net_avatar_t;
 
@@ -160,6 +163,8 @@ static float		net_dernier_envoi = 0.0f;
 static net_place_t	net_places[NET_MAX_JOUEURS];
 static struct sockaddr_in net_adr_hote;
 static net_joueur_t	net_vue[NET_MAX_JOUEURS];
+static int		net_arme_locale = 0;
+static int		net_tirs_locaux = 0;
 
 
 static void net_Log(const char *fmt, ...)
@@ -429,7 +434,15 @@ static void net_Recoit()
 			else if(e->type == NET_ETAT_UN
 				&& n >= (int)sizeof(net_etat_un_t))
 			{
+			{
+				// Le score est tenu par l'hote : on garde le sien
+				// plutot que celui que l'invite annonce, sans quoi
+				// il lui suffirait de se declarer vainqueur.
+				int	garde = net_places[slot].a.score;
+
 				net_places[slot].a = ((net_etat_un_t *)tampon)->a;
+				net_places[slot].a.score = garde;
+			}
 			}
 		}
 		else
@@ -497,6 +510,34 @@ static void net_RelieAvatar(net_avatar_t *a)
 	a->rz = Ent->ent_anim.Rot.Z;
 	a->vie = (int)Ent->Monster_Life;
 	a->vivant = 1;
+	a->arme = net_arme_locale;
+	a->tirs = net_tirs_locaux;
+
+	if(net_mon_slot >= 0)
+		a->score = net_places[net_mon_slot].a.score;
+}
+
+
+// Le jeu previent a chaque tir. Le compteur ne redescend jamais : c'est
+// sa PROGRESSION qui porte l'information, pas sa valeur.
+void net_udp_DeclareTir(int arme)
+{
+	if(net_ouvert == false)
+		return;
+
+	net_arme_locale = arme;
+	net_tirs_locaux++;
+}
+
+
+void net_udp_Marque(int slot, int points)
+{
+	if(net_hote == false)
+		return;
+	if(slot < 0 || slot >= NET_MAX_JOUEURS)
+		return;
+
+	net_places[slot].a.score += points;
 }
 
 
@@ -509,8 +550,13 @@ static void net_Emet()
 
 	if(net_hote)
 	{
-		net_RelieAvatar(&net_places[0].a);
-		net_places[0].a.entity_id = PERSO;
+		{
+			int	garde = net_places[0].a.score;
+
+			net_RelieAvatar(&net_places[0].a);
+			net_places[0].a.entity_id = PERSO;
+			net_places[0].a.score = garde;
+		}
 		net_HoteDiffuse();
 	}
 	else if(net_mon_slot < 0)
@@ -723,6 +769,9 @@ const net_joueur_t *net_udp_Joueur(int slot)
 	v->anim = net_places[slot].a.anim;
 	v->vie = net_places[slot].a.vie;
 	v->vivant = net_places[slot].a.vivant;
+	v->arme = net_places[slot].a.arme;
+	v->tirs = net_places[slot].a.tirs;
+	v->score = net_places[slot].a.score;
 
 	return v;
 }

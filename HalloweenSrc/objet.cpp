@@ -1,5 +1,6 @@
 
 #include "alloween.cpp"
+#include "net_udp.h"
 
 #ifdef H_MAC
 #include "KMiscTools.h"
@@ -130,6 +131,13 @@ void o_UpdateEntities()
 		nb_entity++;
 		pTemp = pEntityList;
 		pEntityList=pEntityList->Next;
+
+		// Un avatar distant porte l'apparence d'un monstre mais n'en
+		// est pas un : c'est le reseau qui le deplace. Le laisser
+		// passer par l'IA le ferait courir apres le joueur local
+		// entre deux paquets, puis sauter en arriere au suivant.
+		if(net_EstAvatarDistant(pTemp))
+			continue;
 
 		pTemp = UpdateMonster(PlayerEnt,pTemp);
 		pTemp = FlecheProcess(PlayerEnt,pTemp);

@@ -43,6 +43,9 @@ typedef struct
 	int	anim;
 	int	vie;
 	int	vivant;
+	int	arme;			// arme en main, pour choisir le projectile
+	int	tirs;			// compteur de tirs, jamais remis a zero
+	int	score;
 
 } net_joueur_t;
 
@@ -65,6 +68,24 @@ const net_joueur_t *net_udp_Joueur(int slot);
 // Slot occupe par la machine locale, -1 tant que la poignee de main
 // n'est pas faite.
 int	net_udp_MonSlot();
+
+// Le jeu declare ici ce que fait le joueur local : arme en main, et un
+// coup de plus a chaque tir. Le compteur circule dans l'etat ; a
+// l'arrivee, la difference avec le dernier compteur vu dit combien de
+// tirs rejouer. C'est ce qui permet de transmettre un evenement sur un
+// transport qui perd des paquets, sans canal fiable a ecrire.
+void	net_udp_DeclareTir(int arme);
+
+// Score, tenu par l'hote.
+void	net_udp_Marque(int slot, int points);
+
+// Cote jeu : entretient une entite par joueur distant, et rejoue leurs
+// tirs. A appeler apres net_udp_Process().
+void	net_AvatarsProcess();
+
+// Vrai si cette entite est le reflet d'un joueur distant. L'IA des
+// monstres doit la laisser tranquille : c'est le reseau qui la pilote.
+hBool	net_EstAvatarDistant(pEntity Ent);
 
 
 #endif // NET_UDP_INCLUDED
