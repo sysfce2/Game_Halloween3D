@@ -1525,6 +1525,13 @@ float	msk_spectre_attaque = 0.0f;
 // Effacement du spectre, entre 0 (visible) et 1 (seuls les yeux).
 float	msk_spectre_voile = 0.0f;
 
+// Effacement IMPOSE, ou -1 pour laisser le cycle decider.
+//
+// La galerie n'a pas de jour ni de nuit : le calcul automatique y voyait
+// un plein jour permanent et rendait le fantome invisible, ce qui est
+// exactement ce qu'on ne veut pas d'un visualiseur.
+float	msk_spectre_voile_force = -1.0f;
+
 static void msk_SpectreEtat(hBool actif)
 {
 	if(actif)
@@ -1599,6 +1606,14 @@ void msk_draw(Model *model, pEntity Ent, float timing, float R, float G, float B
 			float	graine = (float)maID * 2.399f;
 			float	c = (float)sin((double)(t * 0.55f + graine * 2.7f));
 
+			if(msk_spectre_voile_force >= 0.0f)
+			{
+				msk_spectre_voile = msk_spectre_voile_force;
+				msk_SpectreEtat(true);
+				R = G = B = 1.0f;
+				goto spectre_pret;
+			}
+
 			msk_spectre_voile = (c - 0.52f) / 0.30f;
 
 			if(msk_spectre_voile < 0.0f)
@@ -1622,6 +1637,9 @@ void msk_draw(Model *model, pEntity Ent, float timing, float R, float G, float B
 
 		msk_SpectreEtat(true);
 		R = G = B = 1.0f;
+
+spectre_pret:
+		;
 	}
 
 

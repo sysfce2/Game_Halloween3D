@@ -1339,7 +1339,9 @@ void IN_Process(hMOUSEINPUT Mouse, pEntity PlayerEnt)
 
 						// Le lance roquettes, arme a part entiere.
 						case 5:
-						LaunchPlayer(ROQUETTE,1.4f);
+						// Moins vive : a 1,4 elle traversait la piece
+						// avant qu'on ait vu partir la trainee.
+						LaunchPlayer(ROQUETTE,0.75f);
 						break;
 
 						case 4:
@@ -1662,6 +1664,40 @@ void m_ReadInputs(hMOUSEINPUT *Mouse)
 
 no_input_move:;
 	}
+}
+
+// Arme voisine REELLEMENT possedee, dans un sens ou dans l'autre.
+//
+// Le cycle des gachettes hautes passait d'un numero au suivant sans
+// regarder l'inventaire. Il tombait donc sur une arme qu'on ne porte
+// pas, PlayerSwapWeapon refusait en silence, et la gachette paraissait
+// morte — d'autant plus qu'en debut de partie on n'en a qu'une ou deux
+// sur les cinq. On enjambe ce qu'on n'a pas ramasse.
+static int IN_ArmeVoisine(int sens)
+{
+	int	arme;
+	int	i;
+	hBool	tout;
+
+	arme = gPlayerHasGun;
+	tout = (developer.value != 0.0f || terminator.value != 0.0f);
+
+	for(i = 0; i < 5; i++)
+	{
+		arme += sens;
+
+		if(arme > 5)	arme = 1;
+		if(arme < 1)	arme = 5;
+
+		if(tout)			return arme;
+		if(arme == 1)			return arme;	// la massue, toujours la
+		if(arme == 2 && game_weapon1)	return arme;
+		if(arme == 3 && game_weapon2)	return arme;
+		if(arme == 4 && game_weapon3)	return arme;
+		if(arme == 5 && game_weapon4)	return arme;
+	}
+
+	return gPlayerHasGun;
 }
 
 void IN_PlayerInputMove(hMOUSEINPUT *Mouse, pEntity PlayerEnt)
@@ -2095,22 +2131,20 @@ no_bobroll:
 		}
 //	}
 
-	// Controller LB/RB for weapon cycling
+	// Gachettes hautes de la manette : on change d'arme.
 #ifdef H_LINUX
 	if(player_view.value && IN_IsControllerConnected())
 	{
 		static hBool lbWasPressed = false;
 		static hBool rbWasPressed = false;
 
-		// RB - Next weapon
+		// RB — arme suivante
 		if(gControllerButtons[SDL_CONTROLLER_BUTTON_RIGHTSHOULDER])
 		{
 			if(!rbWasPressed)
 			{
 				rbWasPressed = true;
-				int nextWeapon = gPlayerHasGun + 1;
-				if(nextWeapon > 5) nextWeapon = 1;
-				PlayerSwapWeapon(nextWeapon);
+				PlayerSwapWeapon(IN_ArmeVoisine(1));
 			}
 		}
 		else
@@ -2118,15 +2152,13 @@ no_bobroll:
 			rbWasPressed = false;
 		}
 
-		// LB - Previous weapon
+		// LB — arme precedente
 		if(gControllerButtons[SDL_CONTROLLER_BUTTON_LEFTSHOULDER])
 		{
 			if(!lbWasPressed)
 			{
 				lbWasPressed = true;
-				int prevWeapon = gPlayerHasGun - 1;
-				if(prevWeapon < 1) prevWeapon = 5;
-				PlayerSwapWeapon(prevWeapon);
+				PlayerSwapWeapon(IN_ArmeVoisine(-1));
 			}
 		}
 		else

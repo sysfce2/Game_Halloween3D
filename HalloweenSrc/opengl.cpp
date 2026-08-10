@@ -372,6 +372,19 @@ void gl_RenderFace_ENV(Face_t *pFace, int angleY)
 	rend.is_depthmask = true;
 	rend.is_draw2D = false;
 
+	// Les lettres de HALLOWEEN sont rendues en spectre.
+	//
+	// L'etat GL pose autour de l'appel ne sert a rien : gl_RenderPoly
+	// reapplique le Render_t a chaque polygone et ecrase tout. La
+	// transparence doit donc etre demandee ICI, dans la structure.
+	if(gLettreSpectre)
+	{
+		rend.is_blend = true;
+		rend.blend_src_mode = GL_SRC_ALPHA;
+		rend.blend_dst_mode = GL_ONE;
+		rend.is_depthmask = false;
+	}
+
 	for(i=0 ; i<pFace->NumberOfVertices ; i++)
 	{
 		vn.X = pFace->Vertice[i].NX;
@@ -817,6 +830,19 @@ void gl_RenderEntity(pEntity Entity, pEntity PlayerEnt, float R, float G, float 
 		}
 	}
 	
+	// Les lettres de HALLOWEEN portent leur propre shader : braise et or
+	// le jour, spectral la nuit, avec un halo de bord qui les detache du
+	// decor. Le programme est lie AUTOUR de la boucle — la reflexion
+	// d'environnement continue a etre soumise, son resultat est
+	// simplement remplace par le fragment.
+	hBool	lettre_shader = false;
+
+	if(Entity->entity_id >= H && Entity->entity_id <= N)
+	{
+		lettre_shader = blk_LettreBind(true);
+		gLettreSpectre = lettre_shader;
+	}
+
 	for(pCurr=FaceList ; pCurr ; pCurr = pCurr->Next)
 	{
 		if( Entity->entity_id >= H && Entity->entity_id <= N)
@@ -919,6 +945,13 @@ void gl_RenderEntity(pEntity Entity, pEntity PlayerEnt, float R, float G, float 
 	//	if(m_Distance(Entity->ent_anim.Pos, gCamera.Pos) > 1500)
 	//		break;
 	}
+
+	if(lettre_shader)
+	{
+		blk_LettreBind(false);
+		gLettreSpectre = false;
+	}
+
 	gForceNoDepthTest = false;
 }
 

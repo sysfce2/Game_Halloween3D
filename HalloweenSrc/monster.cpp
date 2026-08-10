@@ -1431,7 +1431,17 @@ pEntity UpdateMonster(pEntity PlayerEnt, pEntity MonsterEnt)
 			while(dlacet > 180.0f)  dlacet -= 360.0f;
 			while(dlacet < -180.0f) dlacet += 360.0f;
 
+			// A plat quand il nous fait face.
+			//
+			// Le roulis suit la vitesse de lacet : pres du joueur, le
+			// spectre pivote sans cesse pour rester face a lui, donc
+			// l'inclinaison ne retombait jamais et il restait penche
+			// a une quarantaine de degres. On l'annule des qu'il est
+			// en approche lente.
 			cible_z = -dlacet * 5.5f;
+
+			if(dist_joueur < portee * 0.75f)
+				cible_z = 0.0f;
 
 			if(cible_z > 52.0f)  cible_z = 52.0f;
 			if(cible_z < -52.0f) cible_z = -52.0f;

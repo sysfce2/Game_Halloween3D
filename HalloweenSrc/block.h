@@ -124,6 +124,12 @@ void	blk_Edit(int x, int y, int z, byte type);
 void	blk_JournalReplay();
 void	blk_JournalReset();
 
+// Reparation du decor : les cavites creusees pendant la partie se
+// rebouchent au bout d'un moment. Reset a chaque chargement de map, les
+// coordonnees notees n'ayant aucun sens dans une autre grille.
+void	blk_ReparationProcess();
+void	blk_ReparationReset();
+
 // Conversion unites monde -> coordonnees de blocs.
 void	blk_WorldToBlock(vect_t pos, int *out_x, int *out_y, int *out_z);
 
@@ -210,6 +216,7 @@ void	blk_DrawLavis();
 void	blk_FoudreFrappe();
 void	blk_PorteDraw();
 hBool	blk_SpectreBind(hBool actif);
+hBool	blk_LettreBind(hBool actif);
 void	blk_PorteHantee();
 void	blk_PeuplerHub();
 

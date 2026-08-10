@@ -448,6 +448,18 @@ void PickupItems(pEntity PlayerEnt)
 			PlayerSwapWeapon(5);
 			break;
 
+			// La massue. Elle ne debloque rien — c'est l'arme de base,
+			// toujours disponible — mais elle se ramasse comme les
+			// autres, et se met en main aussitot.
+			case SABRE:
+			game_catchedinit(18);
+			o_RemoveEntityFromList(RespawnEnt);
+			RespawnTab[i].pickedup = true;
+			RespawnTab[i].Timer = RespawnTime;
+			ds_PlaySound(0);
+			PlayerSwapWeapon(1);
+			break;
+
 			case AMO4:
 			game_catchedinit(17);
 			o_RemoveEntityFromList(RespawnEnt);
@@ -740,10 +752,15 @@ void ply_Movedir(int entid, int dir)
 	if(!PlayerEnt)
 		return;
 
-	if(PlayerEnt->JumpPossible)
-		AccFactor = groundacc.value;
-	else
-		AccFactor = airacc.value;
+	// La poussee de l'image, dans la meme loi que les creatures.
+	//
+	// Elle ajoutait auparavant groundacc TEL QUEL a chaque image, sans
+	// jamais regarder le temps ecoule : le joueur demarrait et s'arretait
+	// donc d'autant plus lentement que la scene etait lourde. Dans le
+	// manoir, a 40 images par seconde, il lui fallait une fois et demie
+	// plus de temps pour lancer son allure et pour la couper que sur une
+	// map legere — c'est exactement la sensation de glissade.
+	AccFactor = phy_Poussee(PlayerEnt);
 
 	AngleY = (int)PlayerEnt->ent_anim.Rot.Y;
 
@@ -912,8 +929,16 @@ void PlayerSwapWeapon(int weapon)
 	if(gCameraShowTime)
 		return;
 
-	// hack
-	if(gMapIntro && weapon == 1)
+	// La massue est desormais AUTORISEE sur la map centrale.
+	//
+	// Cette ligne y ramenait l'arme 1 a « rien en main » : la map
+	// d'accueil d'origine etait une vitrine sans combat. Elle ne l'est
+	// plus — on y croise des creatures, on y casse des blocs, on y
+	// ramasse le lance roquettes — et c'est elle qui faisait que la
+	// massue ne s'affichait jamais, qu'on la prenne au depart ou qu'on
+	// la ramasse au sol : le switch qui suit n'a pas de cas 0, aucune
+	// entite n'etait donc creee.
+	if(gMapIntro && weapon == 1 && manoir.value == 0.0f)
 		weapon = 0;
 
 	if(!gIsMultiplayer || gIsServer)

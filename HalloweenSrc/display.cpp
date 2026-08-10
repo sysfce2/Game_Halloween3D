@@ -56,6 +56,7 @@ int		txid_VIDEOCONFIG2=0;
 int		txid_SOUNDCONFIG2=0;
 int		txid_CLOCK=0;
 int		txid_BOMBE=0;
+int		txid_ROQUETTE=0;
 int		txid_BULLET=0;
 int		txid_BUTTON=0;
 int		txid_BUTTON_P=0;
@@ -131,6 +132,10 @@ float	gTotalTime_msec;
 float	gFPSshowed;
 Fnt_t	NormalFont, NiceFont;
 hBool	gForceNoDepthTest = false;
+
+// Vrai le temps de dessiner une lettre de HALLOWEEN : gl_RenderFace_ENV
+// bascule alors en rendu spectral, translucide et additif.
+hBool	gLettreSpectre = false;
 float	gFadingTime;
 int		gFadingDir;
 

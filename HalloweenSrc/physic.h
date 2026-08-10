@@ -9,18 +9,21 @@
 #define	TROMBLON_RELOADTIME		800.0f
 
 
-vect_t	phy_Friction(hBool JumpPossible, vect_t speedvel);
+vect_t	phy_Friction(pEntity Ent, vect_t speedvel);
 hBool	phy_BoundPos(vect_t *Pos);
 float	phy_GetEntityMaxSpeed(int entid, hBool JumpPossible);
 void	phy_BoundVelocity(vect_t *Vel, float MaxVel);
 vect_t	phy_AdjustVelocity(int entity_id, hBool JumpPossible, vect_t speedvel);
 pEntity	phy_AdjustGravity(pEntity Ent);
-vect_t	phy_MoveVelocity(int entity_id, hBool JumpPossible, vect_t SpeedVel);
+vect_t	phy_MoveVelocity(pEntity Ent, vect_t SpeedVel);
 hBool	phy_IsVelocity(int entid);
 void	phy_ResetVelocity(int entid);
 void	phy_UpdateVelocity(pEntity CreatureEnt);
 pEntity	phy_UpdateMoves(pEntity CreatureEnt);
-void	phy_SlowMove(vect_t *Vel, float factor);
+float	phy_Pas();
+hBool	phy_AuSol(pEntity Ent);
+float	phy_Poussee(pEntity Ent);
+void	phy_SlowMove(vect_t *Vel, float factor, float pointe);
 void	phy_SlowMove_2(vect_t *Vel, float factor);
 
 pEntity Gravity(pEntity CreatureEnt, float factor);

@@ -172,6 +172,9 @@ void game_Load2D_game_icons()
 	txid_HEART=game_Load2D("heart.tga");
 	txid_CLOCK=game_Load2D("clock.tga");
 	txid_BOMBE=game_Load2D("bombe.tga");
+	// Icone propre au lance roquettes : le HUD affichait celle de la
+	// bombe, donc rien ne distinguait les deux munitions.
+	txid_ROQUETTE=game_Load2D("roquette.tga");
 	txid_FIOLE1_ICONE=game_Load2D("fiole1_icone.tga");
 	txid_FIOLE2_ICONE=game_Load2D("fiole2_icone.tga");
 	txid_FIOLE3_ICONE=game_Load2D("fiole3_icone.tga");
@@ -350,7 +353,10 @@ void game_LoadEntities()
 	// L'arme et ses munitions reprennent les modeles du lance
 	// bombes : c'est la meme silhouette, seul le tir differe.
 	o_LoadEntityToStruct("gun2.ent",GUN4);
-	o_LoadEntityToStruct("amo2.ent",AMO4);
+	// Sa propre caisse : meme forme que celle des bombes, mais
+	// marquee d'une ogive sur bande rouge. Partager la texture
+	// rendait les deux munitions indiscernables au sol.
+	o_LoadEntityToStruct("amo4.ent",AMO4);
 	o_LoadEntityToStruct("monstre.ent",DEPLA);
 	o_LoadEntityToStruct("monstre.ent",MORBAK);
 	o_LoadEntityToStruct("skydome.ent",SKYDOME);
@@ -1020,7 +1026,8 @@ void game_catchedinit(int text_id)
 							"You klegged subzerat",
 							"You klegged zemummy",
 							"You picked up the rocket launcher",
-							"You picked up rockets"
+							"You picked up rockets",
+							"You picked up the club"
 						};
 
 	gCatchedTime = CATCHED_TIME;
@@ -1427,7 +1434,12 @@ hBool GameProcess()
 		{
 			game_LoadMap(-1);
 			Story_SetText(0);
-			game_InitCameraShow_letter();
+			// Plus de survol de la lettre en arrivant : on prend la main
+			// tout de suite, a sa place de depart. La ronde de camera
+			// avait un sens quand elle presentait une map qu'on ne
+			// connaissait pas encore ; sur le manoir, qu'on traverse a
+			// chaque partie, elle ne fait que retarder le jeu.
+			game_StopCameraShow();
 			gFadingDir = -1;
 			gFadingTime = 0;
 			glClearColor(0,0,0,0);
@@ -1442,7 +1454,7 @@ hBool GameProcess()
 			DispLogo(txid_LOGO2-1);
 			game_LoadMap(-1);
 			Story_SetText(0);
-			game_InitCameraShow_letter();
+			game_StopCameraShow();
 		}
 		glClearColor(0,0,0,0);
 		break;
@@ -1872,6 +1884,17 @@ void DrawGameStatutBar()
 		game_DrawTarget();
 		disp_DrawSprite(txid_BULLET,5,hauteur,48,48,false);
 		disp_DrawNumber_leus(game_bullet,2,32,hauteur,c_l,c_h,Ri,Gi,Bi,true);
+		break;
+
+		// Le lance roquettes. Il reprend l'icone du lance bombes,
+		// faute d'en avoir une a lui, mais son compteur est bien
+		// distinct : sans cette entree, l'arme n'affichait AUCUNE
+		// munition et paraissait vide.
+		case 5:
+		game_DrawTarget();
+		disp_DrawSprite(txid_ROQUETTE,5,hauteur,48,48,false);
+		disp_DrawNumber_leus(game_roquettes,2,32,hauteur,c_l,c_h,
+			Ri,Gi,Bi,true);
 		break;
 	}
 

@@ -243,6 +243,7 @@ void	msk_unloadModelData(Model *MilkshapeModel);
 extern hBool	msk_spectre;
 extern float	msk_spectre_attaque;
 extern float	msk_spectre_voile;
+extern float	msk_spectre_voile_force;
 
 void	msk_draw(Model *model, pEntity Ent, float timing, float R, float G, float B);
 void	msk_ChangeAnim(pEntity MonsterEnt, Model *model, int newAnim);

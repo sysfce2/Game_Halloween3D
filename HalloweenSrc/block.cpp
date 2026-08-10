@@ -1344,6 +1344,9 @@ hBool blk_Init()
 	blk_chunk_count = 0;
 	blk_ready = true;
 
+	// Les degats en attente portaient sur la grille precedente.
+	blk_ReparationReset();
+
 	m_ConsPrint((char *)"block: monde de blocs pret (bloc = %d unites)", (int)blocksize.value);
 
 	return true;
@@ -4682,8 +4685,10 @@ static const char *blk_spectre_vs =
 	"#version 120\n"
 	"varying vec3 v_oeil;\n"
 	"varying vec3 v_obj;\n"
+	"varying vec2 v_uv;\n"
 	"void main()\n"
 	"{\n"
+	"	v_uv = gl_MultiTexCoord0.xy;\n"
 	"	vec4 e = gl_ModelViewMatrix * gl_Vertex;\n"
 	"	v_oeil = e.xyz;\n"
 	"	v_obj = gl_Vertex.xyz;\n"
@@ -4698,6 +4703,7 @@ static const char *blk_spectre_fs =
 	"uniform float u_voile;\n"
 	"varying vec3 v_oeil;\n"
 	"varying vec3 v_obj;\n"
+	"varying vec2 v_uv;\n"
 	"void main()\n"
 	"{\n"
 	"	vec3 n = normalize(cross(dFdx(v_oeil), dFdy(v_oeil)));\n"
@@ -4717,70 +4723,174 @@ static const char *blk_spectre_fs =
 	"	vec3 vert = vec3(0.10, 1.00, 0.28);\n"
 	"	vec3 clair = vec3(0.62, 1.00, 0.78);\n"
 	"	vec3 col = mix(vert, clair, bord);\n"
-	"	// Les yeux, sans geometrie.\n"
-	"	//\n"
-	"	// Le shader connait la position en espace modele : deux\n"
-	"	// orbites y sont donc definies par leur centre, et le meme\n"
-	"	// calcul vaut pour le maillage affine, qui partage ces\n"
-	"	// coordonnees. Une orbite sombre creusee dans l'ectoplasme,\n"
-	"	// avec une pupille vive au fond — c'est le contraste qui\n"
-	"	// donne le regard, pas la forme.\n"
-	"	//\n"
-	"	// L'avant du modele est vers les Z POSITIFS.\n"
-	"	//\n"
-	"	// J'avais suppose l'inverse, en me fiant a la convention des\n"
-	"	// creatures d'origine ; les yeux se retrouvaient donc dans le\n"
-	"	// dos. Le fantome est ne dans Blender, avec sa propre\n"
-	"	// orientation : il ne devait rien a cette convention.\n"
-	"	float orbite = 0.0;\n"
-	"	float pupille = 0.0;\n"
-	"	if(v_obj.z > 1.0)\n"
-	"	{\n"
-	"		vec3 g = vec3(-3.4, u_oeil, 6.2);\n"
-	"		vec3 d = vec3( 3.4, u_oeil, 6.2);\n"
-	"		float m = min(length(v_obj - g), length(v_obj - d));\n"
-	"		orbite = 1.0 - smoothstep(1.5, 3.2, m);\n"
-	"		pupille = 1.0 - smoothstep(0.0, 1.3, m);\n"
-	"	}\n"
-	"	// L'orbite mange la matiere, la pupille brule.\n"
-	"	col = mix(col, vec3(0.02, 0.10, 0.04),\n"
-	"		  orbite * 0.92 * (1.0 - u_voile));\n"
-	"	col += vec3(0.55, 1.00, 0.62) * pupille * 2.6;\n"
-	"	// L'attaque : le spectre s'embrase.\n"
-	"	//\n"
-	"	// Trois choses a la fois, et c'est leur simultaneite qui fait\n"
-	"	// l'effet : des anneaux d'energie remontent le corps, la\n"
-	"	// matiere passe du vert au blanc incandescent, et le regard\n"
-	"	// devient une braise. Un simple eclaircissement aurait juste\n"
-	"	// donne un fantome plus clair.\n"
-	"	if(u_att > 0.001)\n"
-	"	{\n"
-	"		float anneau = sin(v_obj.y * 0.55 - u_time * 16.0);\n"
-	"		anneau = pow(max(anneau, 0.0), 6.0);\n"
-	"		float souffle = u_att * u_att;\n"
-	"		corps += anneau * souffle * 0.85;\n"
-	"		bord *= 1.0 + souffle * 2.2;\n"
-	"		col = mix(col, vec3(0.85, 1.00, 0.90),\n"
-	"			  souffle * (0.35 + 0.65 * anneau));\n"
-	"		// La braise du regard, qui vire a l'orange.\n"
-	"		col += vec3(1.00, 0.45, 0.12) * pupille * souffle * 3.0;\n"
-	"	}\n"
-	"	// L'effacement : le corps s'en va, le regard reste.\n"
+	"	// Le visage, sans geometrie : yeux et bouche.\n"\
+	"	//\n"\
+	"	// Le shader connait la position en espace modele, donc on y\n"\
+	"	// dessine directement. Le rendu est CARTOON : des paliers\n"\
+	"	// francs plutot qu'un degrade, un cerne noir autour de chaque\n"\
+	"	// forme, et un point de lumiere fixe dans l'oeil. C'est le\n"\
+	"	// cerne qui fait le dessin anime — sans lui, une tache claire\n"\
+	"	// sur une tache sombre ne se lit pas.\n"\
+	"	//\n"\
+	"	// Pas de test sur le SENS de la face : le fantome est dessine\n"\
+	"	// sans elimination des faces arriere et sans ecriture de\n"\
+	"	// profondeur, donc son visage se voit aussi de dos, au travers\n"\
+	"	// — ce qu'on veut quand il est efface et qu'il ne reste que le\n"\
+	"	// regard.\n"\
+	"	float orbite = 0.0;\n"\
+	"	float pupille = 0.0;\n"\
+	"	float cerne = 0.0;\n"\
+	"	float lisere = 0.0;\n"\
+	"	if(v_obj.z > 0.0)\n"\
+	"	{\n"\
+	"		// UNE seule face, a l'avant.\n"\
+	"		//\n"\
+	"		// Je prenais la valeur absolue de z pour la rendre visible\n"\
+	"		// de dos : cela la dessinait aussi DERRIERE, donc quatre\n"\
+	"		// yeux. Inutile — le fantome est rendu sans elimination\n"\
+	"		// des faces arriere et sans ecriture de profondeur, donc\n"\
+	"		// le visage de devant se voit deja au travers.\n"\
+	"		vec3 g = vec3(-3.6, u_oeil, 0.0);\n"\
+	"		vec3 d = vec3( 3.6, u_oeil, 0.0);\n"\
+	"		vec2 q2 = v_obj.xy;\n"\
+	"		float m = min(length(q2 - g.xy), length(q2 - d.xy));\n"\
+	"		// Paliers francs : blanc de l'oeil, cerne, puis rien.\n"\
+	"		orbite = 1.0 - step(2.6, m);\n"\
+	"		cerne = orbite * step(2.0, m);\n"\
+	"		pupille = 1.0 - step(1.1, m);\n"\
+	"		// Le reflet, decale en haut a gauche : c'est ce point\n"\
+	"		// unique qui rend le regard vivant plutot que fixe.\n"\
+	"		float eclat = 1.0 - step(0.5,\n"\
+	"			min(length(q2 - g.xy - vec2(-0.6, 0.6)),\n"\
+	"			    length(q2 - d.xy - vec2(-0.6, 0.6))));\n"\
+	"		// La bouche : un large ovale sous les yeux. Elle ne\n"\
+	"		// dependait que de z et n'apparaissait presque jamais ;\n"\
+	"		// elle se place maintenant en x et y, comme les yeux.\n"\
+	"		// La bouche s'ouvre et se referme.\n"\
+	"		//\n"\
+	"		// Seule la demi hauteur respire ; la largeur reste fixe.\n"\
+	"		// Faire varier les deux donnerait un ballon qui gonfle,\n"\
+	"		// pas une machoire. Et le bas descend plus que le haut ne\n"\
+	"		// monte : c'est la machoire qui s'abaisse.\n"\
+	"		float ouv = 0.5 + 0.5 * sin(u_time * 2.2);\n"\
+	"		ouv = ouv * ouv;\n"\
+	"		float hb = 2.2 + 4.4 * ouv;\n"\
+	"		float cy = u_oeil - 6.6 - 2.0 * ouv;\n"\
+	"		vec2 b = (q2 - vec2(0.0, cy)) / vec2(6.8, hb);\n"\
+	"		float mb = length(b);\n"\
+	"		float bouche = 1.0 - step(1.0, mb);\n"\
+	"		// Un contour EPAIS, comme autour des yeux, plus un\n"\
+	"		// lisere clair juste au dehors. Le trait sombre seul se\n"\
+	"		// confondait avec l'ombre du corps ; c'est le contraste\n"\
+	"		// sombre-puis-clair qui detache la bouche.\n"\
+	"		float cerne_b = bouche * step(0.68, mb);\n"\
+	"		float halo_b = (1.0 - step(1.16, mb)) * step(1.0, mb);\n"\
+	"		// La langue n'est plus dessinee ici : elle est modelee\n"\
+	"		// en 3D, avec son propre os et sa propre animation. Un\n"\
+	"		// ovale peint restait plat et ne pouvait pas sortir de\n"\
+	"		// la bouche.\n"	"		orbite = max(orbite, bouche);\n"\
+	"		cerne = max(cerne, cerne_b);\n"\
+	"		lisere = max(lisere, halo_b);\n"\
+	"		pupille = max(pupille * 0.35, eclat);\n"\
+	"	}\n"	"	// La langue, en ROSE.\n"\
+	"	//\n"\
+	"	// Elle est modelee en 3D et bouge avec son os : on ne peut\n"\
+	"	// donc pas la reperer a une position fixe. Mais elle est la\n"\
+	"	// seule matiere qui depasse en avant du corps, au niveau de\n"\
+	"	// la bouche — ce critere suffit, et il suit l'animation.\n"\
+	"	// Deux zones marquees a l'UV par le maillage.\n"\
+	"	//\n"\
+	"	// Les reperer par leur position attrapait aussi la surface du\n"\
+	"	// visage ; un UV, lui, appartient au sommet et ne bouge pas\n"\
+	"	// avec les os.\n"\
+	"	//   0.985 : l'interieur de la bouche, VRAIMENT creuse dans le\n"\
+	"	//           maillage — il se voit donc de profil.\n"\
+	"	//   0.935 : le feston du bas de la jupe.\n"\
+	"	float cavite = step(0.97, v_uv.x);\n"\
+	"	float ourlet = step(0.92, v_uv.x) * (1.0 - step(0.97, v_uv.x));\n"\
+	"	// L'interieur de l'oeil et de la bouche : un vide sombre, le\n"\
+	"	// cerne plus noir encore, et l'eclat en plein blanc.\n"\
+	"	col = mix(col, vec3(0.04, 0.16, 0.07), orbite * 0.95);\n"\
+	"	col = mix(col, vec3(0.00, 0.02, 0.01), cerne);\n"\
+	"	// Le lisere clair, pose PAR DESSUS le cerne : c'est lui qui\n"\
+	"	// decoupe la bouche sur le corps.\n"\
+	"	col = mix(col, vec3(0.75, 1.00, 0.82), lisere * 0.9);\n"\
+	"	col += vec3(0.85, 1.00, 0.90) * pupille * 3.2;\n"\
+	"	// Le rose, pose EN DERNIER : il doit couvrir le vert du corps\n"\
+	"	// comme le noir de la bouche.\n"\
+	"	// Le fond de la bouche : sombre, et son pourtour souligne.\n"\
+	"	col = mix(col, vec3(0.05, 0.02, 0.03), cavite * 0.92);\n"\
+	"	// L'ourlet du bas : un contour clair qui detache la jupe du\n"\
+	"	// decor. Sans lui, les festons se perdent sur un fond sombre.\n"\
+	"	col = mix(col, vec3(0.62, 1.00, 0.72), ourlet * 0.85);\n"
+	"	// L'attaque : des halos se propagent sur le corps.\n"\
+	"	//\n"\
+	"	// L'embrasement precedent ne faisait qu'eclaircir la creature\n"\
+	"	// — on le confondait avec un changement de lumiere. Ici des\n"\
+	"	// ANNEAUX partent du visage et se propagent vers le bas et\n"\
+	"	// vers les bords, comme une onde de choc a la surface. Un\n"\
+	"	// motif qui SE DEPLACE se lit toujours mieux qu'une variation\n"\
+	"	// d'intensite.\n"\
+	"	//\n"\
+	"	// Ils naissent au visage, la ou part le coup, et leur teinte\n"\
+	"	// vire du vert au blanc puis a l'orange : trois couleurs sur\n"\
+	"	// une seule onde, ce qui donne l'impression de chaleur.\n"\
+	"	if(u_att > 0.001)\n"\
+	"	{\n"\
+	"		float souffle = u_att * u_att;\n"\
+	"		// Distance au visage, en espace modele.\n"\
+	"		float dv = length(v_obj - vec3(0.0, u_oeil, 4.0));\n"\
+	"		// Trois anneaux qui s'ecartent, de plus en plus fins.\n"\
+	"		float onde = 0.0;\n"\
+	"		int i;\n"\
+	"		for(i = 0; i < 3; i++)\n"\
+	"		{\n"\
+	"			float ph = float(i) * 0.33;\n"\
+	"			float r = fract(u_att * 1.6 + ph) * 34.0;\n"\
+	"			float e = 2.6 - float(i) * 0.5;\n"\
+	"			onde += (1.0 - smoothstep(0.0, e, abs(dv - r)))\n"\
+	"				* (1.0 - fract(u_att * 1.6 + ph));\n"\
+	"		}\n"\
+	"		onde = clamp(onde, 0.0, 1.0) * souffle;\n"\
+	"		// La couleur suit l'age de l'onde : blanche au coeur,\n"\
+	"		// orange sur sa retombee.\n"\
+	"		vec3 chaud = mix(vec3(1.00, 1.00, 0.92),\n"\
+	"				 vec3(1.00, 0.42, 0.08), 1.0 - souffle);\n"\
+	"		corps += onde * 1.5;\n"\
+	"		bord *= 1.0 + souffle * 1.4;\n"\
+	"		col = mix(col, chaud, onde);\n"\
+	"		// Le regard s'embrase aussi, sinon la tete reste terne au\n"\
+	"		// milieu de l'onde.\n"\
+	"		col += vec3(1.00, 0.55, 0.14) * pupille * souffle * 2.4;\n"\
+	"	}\n"	"	// L'effacement : le corps s'en va, le regard reste.\n"
 	"	//\n"
 	"	// C'est de ne PAS tout faire disparaitre qui rend la chose\n"
 	"	// inquietante — deux yeux suspendus dans le vide en disent\n"
 	"	// plus qu'une absence.\n"
-	"	// Un facteur qui tend vers zero ne suffit pas : le liseré de\n"
+	"	// Un facteur qui tend vers zero ne suffit pas : le lisere de\n"
 	"	// Fresnel est vif, et il en restait un contour fantomatique\n"
 	"	// bien lisible. On coupe donc NET des que l'effacement est\n"
 	"	// engage, et la pupille redouble pour rester seule au monde.\n"
 	"	float reste = 1.0 - smoothstep(0.0, 0.55, u_voile);\n"
-	"	corps *= reste;\n"
-	"	bord *= reste;\n"
-	"	pupille *= 1.0 + u_voile * 1.9;\n"
+	"	// La langue reste visible quand le corps s'efface : c'est une\n"\
+	"	// matiere, pas un reflet.\n"\
+	"	// La bouche creusee et l'ourlet restent visibles quand le\n"\
+	"	// corps s'efface : ce sont des formes, pas des reflets.\n"\
+	"	corps = max(corps * reste, ourlet * 0.7);\n"\
+	"	bord *= reste;\n"\
+	"	// Efface, il ne reste QUE le visage — et il brille plus fort.\n"\
+	"	pupille *= 1.0 + u_voile * 2.4;\n"\
+	"	orbite *= 1.0 + u_voile * 1.2;\n"\
+	"	cerne *= 1.0 - u_voile * 0.85;\n"\
+	"	lisere *= 1.0 + u_voile * 1.6;\n"\
+
 	"	// Melange additif : l'alpha ne fait que doser l'apport.\n"
-	"	float a = clamp(corps + bord + pupille * 0.9, 0.0, 1.0);\n"
-	"	gl_FragColor = vec4(col * (corps + bord * 1.35 + pupille * 1.8),\n"
+	"	float a = clamp(corps + bord + pupille * 0.9\n"\
+	"		+ orbite * u_voile * 0.55 + lisere * 0.8\n"\
+	"		, 0.0, 1.0);\n"
+	"	gl_FragColor = vec4(col * (corps + bord * 1.35 + pupille * 1.8\n"\
+	"			+ orbite * u_voile * 0.5 + lisere * 1.4\n"\
+	"			),\n"
 	"			    a);\n"
 	"}\n";
 
@@ -4829,6 +4939,101 @@ hBool blk_SpectreBind(hBool actif)
 
 	GFX_Uniform1f(GFX_GetUniformLocation(blk_spectre_prog, "u_voile"),
 		msk_spectre_voile);
+
+	return true;
+}
+
+
+// Les lettres de HALLOWEEN, en GLSL.
+//
+// Elles etaient rendues par la reflexion d'environnement fixed function :
+// un chrome gris, le meme sous tous les ciels, qui ne les distinguait pas
+// d'un objet quelconque. Ce sont pourtant les neuf objectifs du jeu — il
+// faut les reperer de loin et avoir envie d'aller les chercher.
+//
+// Meme principe que le spectre du fantome : le programme est lie autour
+// du dessin, la soumission des sommets ne change pas, et la normale est
+// reconstruite dans le fragment par les derivees de la position en espace
+// oeil.
+static const char *blk_lettre_vs =
+	"#version 120\n"
+	"varying vec3 v_oeil;\n"
+	"varying vec3 v_obj;\n"
+	"void main()\n"
+	"{\n"
+	"	vec4 e = gl_ModelViewMatrix * gl_Vertex;\n"
+	"	v_oeil = e.xyz;\n"
+	"	v_obj = gl_Vertex.xyz;\n"
+	"	gl_Position = gl_ProjectionMatrix * e;\n"
+	"}\n";
+
+static const char *blk_lettre_fs =
+	"#version 120\n"
+	"uniform float u_time;\n"
+	"uniform float u_nuit;\n"
+	"varying vec3 v_oeil;\n"
+	"varying vec3 v_obj;\n"
+	"void main()\n"
+	"{\n"
+	"	vec3 n = normalize(cross(dFdx(v_oeil), dFdy(v_oeil)));\n"
+	"	vec3 v = normalize(-v_oeil);\n"
+	"	// Fresnel : presque rien de face, vif sur les aretes. C'est lui\n"
+	"	// qui donne le volume — la lettre n'a aucun eclairage — ET\n"
+	"	// l'opacite, si bien qu'on voit a travers sans la perdre.\n"
+	"	float f = pow(1.0 - abs(dot(n, v)), 2.4);\n"
+	"	// Deux ondes remontent la lettre a des vitesses differentes :\n"
+	"	// une seule se lirait comme une bande qui defile.\n"
+	"	float o1 = 0.5 + 0.5 * sin(v_obj.y * 0.34 - u_time * 2.3);\n"
+	"	float o2 = 0.5 + 0.5 * sin(v_obj.y * 0.11 + u_time * 0.8);\n"
+	"	float coule = o1 * 0.45 + o2 * 0.55;\n"
+	"	// Filaments, pour que la matiere ne soit pas lisse.\n"
+	"	float fil = 0.5 + 0.5 * sin(v_obj.x * 0.9 + v_obj.z * 0.7\n"
+	"			+ u_time * 1.1);\n"
+	"	fil = pow(fil, 3.0);\n"
+	"	vec3 vif = vec3(0.16, 1.00, 0.42);\n"
+	"	vec3 pale = vec3(0.62, 1.00, 0.78);\n"
+	"	vec3 col = vif * (0.30 + 0.55 * coule);\n"
+	"	col += pale * fil * 0.35;\n"
+	"	col += pale * f * 1.7;\n"
+	"	// Battement lent, comme une respiration.\n"
+	"	col *= 0.86 + 0.14 * sin(u_time * 2.0);\n"
+	"	// La nuit, on pousse un peu : ce sont les objectifs du jeu, ils\n"
+	"	// doivent rester reperables quand le manoir s'eteint.\n"
+	"	col *= 1.0 + 0.45 * u_nuit;\n"
+	"	float a = 0.20 + 0.62 * f + 0.16 * coule;\n"
+	"	gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));\n"
+	"}\n";
+
+static GLuint	blk_lettre_prog = 0;
+static int	blk_lettre_tente = 0;
+
+
+hBool blk_LettreBind(hBool actif)
+{
+	if(gfx_caps.ready == false)
+		return false;
+
+	if(actif == false)
+	{
+		if(blk_lettre_prog)
+			GFX_UseProgram(0);
+		return true;
+	}
+
+	if(blk_lettre_tente == 0)
+	{
+		blk_lettre_tente = 1;
+		blk_lettre_prog = gfx_BuildProgram(blk_lettre_vs, blk_lettre_fs);
+	}
+
+	if(blk_lettre_prog == 0)
+		return false;
+
+	GFX_UseProgram(blk_lettre_prog);
+	GFX_Uniform1f(GFX_GetUniformLocation(blk_lettre_prog, "u_time"),
+		(float)disp_GetClock() * 0.001f);
+	GFX_Uniform1f(GFX_GetUniformLocation(blk_lettre_prog, "u_nuit"),
+		blk_nuit);
 
 	return true;
 }
@@ -7507,6 +7712,10 @@ void blk_ProcessInput()
 	// tourner meme sans blocs poses.
 	blk_CheckFall();
 
+	// Le decor se recoud : les cavites creusees pendant la partie se
+	// rebouchent au bout d'une vingtaine de secondes.
+	blk_ReparationProcess();
+
 	// Lave sous les pieds : elle brule. En mode cubise la lave est un
 	// bloc, elle ne passe donc plus par la collision de faces BSP qui
 	// infligeait les degats a l'origine.
@@ -8158,18 +8367,200 @@ static hBool blk_JournalOpen()
 }
 
 
-void blk_Edit(int x, int y, int z, byte type)
+// Ecrit l'etat courant d'une cellule dans le journal.
+static void blk_Journalise(int x, int y, int z)
 {
-	blk_Set(x, y, z, type);
-
 	if(blk_JournalOpen() == false)
 		return;
 
 	// Ecriture immediate : un journal append-only n'a d'interet que
 	// s'il survit a une fermeture brutale.
-	fprintf(blk_journal, "%d %d %d %d %d\n", x, y, z, (int)type,
+	fprintf(blk_journal, "%d %d %d %d %d\n", x, y, z, (int)blk_Get(x, y, z),
 		(int)blk_GetShape(x, y, z));
 	fflush(blk_journal);
+}
+
+
+/************************************************************************
+ *	Reparation du decor						*
+ *									*
+ *	Les explosions et les coups de massue creusent la grille pour de	*
+ *	bon. Au bout de quelques minutes la map centrale finissait en	*
+ *	gruyere, et rien ne la remettait d'aplomb sinon un rechargement.	*
+ *	Chaque bloc detruit EN JEU est donc note avec sa matiere et sa	*
+ *	forme, puis remis en place au bout d'un moment.			*
+ *									*
+ *	Rien n'est note en mode edition : la, casser un bloc est une	*
+ *	decision, pas un degat, et le voir repousser serait insupportable.	*
+ ************************************************************************/
+
+#define BLK_MAX_REPARE		8192
+#define BLK_DELAI_REPARE	22000.0f
+
+typedef struct
+{
+	int	x, y, z;
+	byte	type;
+	byte	shape;
+	float	delai;
+	hBool	used;
+
+} blkrepare_t;
+
+static blkrepare_t	blk_repare[BLK_MAX_REPARE];
+static int		blk_repare_curseur = 0;
+static int		blk_repare_nb = 0;
+
+
+// Note un bloc sur le point d'etre detruit. A appeler AVANT de l'effacer,
+// puisqu'on releve la matiere qu'il portait.
+static void blk_NoteDegat(int x, int y, int z)
+{
+	byte	ancien;
+	blkrepare_t	*e;
+
+	ancien = blk_Get(x, y, z);
+
+	// Rien a reparer, et surtout : une cellule deja vide est soit du vide
+	// d'origine, soit un degat DEJA note — on ne peut pas le noter deux
+	// fois, ce qui evite d'avoir a chercher les doublons.
+	if(ancien == BLK_AIR)
+		return;
+
+	e = &blk_repare[blk_repare_curseur];
+
+	// Table pleine : la plus ancienne entree est rebouchee tout de suite
+	// pour laisser la place. On perd l'etalement, pas le decor.
+	if(e->used)
+	{
+		if(blk_Get(e->x, e->y, e->z) == BLK_AIR)
+		{
+			blk_SetShaped(e->x, e->y, e->z, e->type, e->shape);
+			blk_Journalise(e->x, e->y, e->z);
+		}
+		blk_repare_nb--;
+	}
+
+	e->x = x;
+	e->y = y;
+	e->z = z;
+	e->type = ancien;
+	e->shape = blk_GetShape(x, y, z);
+	e->used = true;
+
+	// Un peu d'etalement, tire de la position : un cratere entier qui se
+	// referme d'un coup fait un a-coup visuel et un a-coup de maillage.
+	// Etale, le decor se recoud.
+	e->delai = BLK_DELAI_REPARE + blk_Hasard(x, z, 4391 + y) * 6000.0f;
+
+	blk_repare_nb++;
+	blk_repare_curseur = (blk_repare_curseur + 1) % BLK_MAX_REPARE;
+}
+
+
+// Une cellule est-elle occupee par quelqu'un ? On ne rebouche pas sous
+// les pieds du joueur ni dans une creature : ce serait l'emmurer.
+static hBool blk_CelluleOccupee(int x, int y, int z)
+{
+	float	s = blocksize.value;
+	pEntity	Ent;
+	float	bx, by, bz;
+
+	if(s <= 0.0f)
+		return false;
+
+	bx = ((float)x + 0.5f) * s;
+	by = ((float)y + 0.5f) * s;
+	bz = ((float)z + 0.5f) * s;
+
+	for(Ent = gEntitiesList; Ent; Ent = Ent->Next)
+	{
+		if(Ent->entity_id != PERSO && Ent->entity_id != DEPLA
+			&& Ent->entity_id != MORBAK && Ent->entity_id != ZEBAT
+			&& Ent->entity_id != SUBZERAT && Ent->entity_id != ZEMUMMY)
+			continue;
+
+		if((float)fabs(Ent->ent_anim.Pos.X - bx) > Ent->Radius.X + s * 0.5f)
+			continue;
+		if((float)fabs(Ent->ent_anim.Pos.Z - bz) > Ent->Radius.Z + s * 0.5f)
+			continue;
+		if((float)fabs(Ent->ent_anim.Pos.Y - by) > Ent->Radius.Y + s * 0.5f)
+			continue;
+
+		return true;
+	}
+
+	return false;
+}
+
+
+void blk_ReparationProcess()
+{
+	int	i;
+
+	if(blk_repare_nb == 0 || blk_ready == false)
+		return;
+
+	if(ProgramState != PS_GAME)
+		return;
+
+	for(i = 0; i < BLK_MAX_REPARE; i++)
+	{
+		blkrepare_t	*e = &blk_repare[i];
+
+		if(e->used == false)
+			continue;
+
+		e->delai -= gFrameTime_msec;
+
+		if(e->delai > 0.0f)
+			continue;
+
+		// La place a ete reprise entre temps — par une construction du
+		// joueur, ou par un cratere plus recent qui l'a deja notee.
+		if(blk_Get(e->x, e->y, e->z) != BLK_AIR)
+		{
+			e->used = false;
+			blk_repare_nb--;
+			continue;
+		}
+
+		// Quelqu'un est dedans : on repasse plus tard.
+		if(blk_CelluleOccupee(e->x, e->y, e->z))
+		{
+			e->delai = 1500.0f;
+			continue;
+		}
+
+		blk_SetShaped(e->x, e->y, e->z, e->type, e->shape);
+		blk_Journalise(e->x, e->y, e->z);
+
+		e->used = false;
+		blk_repare_nb--;
+	}
+}
+
+
+// Oublie tous les degats en attente. A appeler au chargement d'une map :
+// les coordonnees notees n'ont aucun sens dans une autre grille.
+void blk_ReparationReset()
+{
+	memset(blk_repare, 0, sizeof(blk_repare));
+	blk_repare_curseur = 0;
+	blk_repare_nb = 0;
+}
+
+
+void blk_Edit(int x, int y, int z, byte type)
+{
+	// Un bloc casse pendant une partie repousse ; un bloc casse dans
+	// l'editeur reste casse.
+	if(type == BLK_AIR && editmode.value == 0.0f)
+		blk_NoteDegat(x, y, z);
+
+	blk_Set(x, y, z, type);
+
+	blk_Journalise(x, y, z);
 }
 
 
@@ -9892,6 +10283,10 @@ static void blk_VueTraceur()
 
 // Le fantome se dessine en spectre : c'est la creature, pas le modele,
 // qui decide du rendu.
+// Le fantome de la galerie est-il efface ? Touche V.
+static hBool	blk_vue_voile = false;
+
+
 static hBool blk_VueEstSpectre()
 {
 	return (hBool)(strcmp(blk_vue_noms[blk_vue_creature], "fantome") == 0);
@@ -9916,6 +10311,15 @@ static void blk_VueDessineModele(Model *m, float x, float taille, hBool arme)
 	glScalef(taille, taille, taille);
 
 	Model_advanceAnimation(&blk_vue_ent, m);
+	// Dans la galerie, l'effacement est commande a la main : le calcul
+	// automatique s'appuie sur le cycle jour nuit, qui n'existe pas
+	// ici — il y voyait un plein jour permanent et rendait le spectre
+	// invisible.
+	if(blk_VueEstSpectre())
+		msk_spectre_voile_force = blk_vue_voile ? 1.0f : 0.0f;
+	else
+		msk_spectre_voile_force = -1.0f;
+
 	msk_spectre = blk_VueEstSpectre();
 	msk_draw(m, &blk_vue_ent, 1000.0f, 1.0f, 1.0f, 1.0f);
 	msk_spectre = false;
@@ -9968,6 +10372,13 @@ static void blk_VueEntrees()
 		blk_vue_anim = (blk_vue_anim + 3) % 4;
 	if(blk_VueAppui(SDL_SCANCODE_SPACE, 5))
 		blk_vue_tourne = !blk_vue_tourne;
+
+	// V : le fantome s'efface ou reapparait.
+	//
+	// En jeu, cet effacement suit un cycle ; ici il se commande, sinon
+	// on ne pourrait juger ni l'un ni l'autre des deux etats.
+	if(blk_VueAppui(SDL_SCANCODE_V, 9))
+		blk_vue_voile = blk_vue_voile ? false : true;
 
 	// H : bascule la variante affinee, pour juger ce que la subdivision
 	// apporte — et ce qu'elle coute.
@@ -10134,6 +10545,10 @@ void blk_VueCreatures()
 	g_DispString(13, (char *)"espace: rotation        echap: sortir");
 	g_DispString(13, (char *)"A: arme -> %s        T: tirer",
 		blk_vue_arme == GUN3 ? "tromblon" : "arbalete");
+	if(blk_VueEstSpectre())
+		g_DispString(13, (char *)"V: spectre -> %s",
+			blk_vue_voile ? "efface" : "visible");
+
 	g_DispString(13, (char *)"H: maillage -> %s",
 		blk_vue_hd_actif
 			? (blk_vue_hd_ok[i] ? "affine" : "affine ABSENT")
@@ -10241,15 +10656,25 @@ void blk_VueArmes()
 
 	sauve = gCamera;
 
+	// Meme reglage que la galerie des creatures.
+	//
+	// J'avais place la camera en Z NEGATIF et appele gl_ProjectView :
+	// on regardait du mauvais cote, sans texture active, et rien ne
+	// s'affichait. Celle des creatures fonctionne — on la copie plutot
+	// que de la reinventer.
 	gCamera.Pos.X = 0.0f;
-	gCamera.Pos.Y = 0.0f;
-	gCamera.Pos.Z = -90.0f;
+	gCamera.Pos.Y = 8.0f;
+	gCamera.Pos.Z = 62.0f;
 	gCamera.Rot.X = 0.0f;
 	gCamera.Rot.Y = 0.0f;
 	gCamera.Rot.Z = 0.0f;
 
-	gl_ProjectView(true, 0, 0);
 	gl_CameraView();
+
+	glEnable(GL_DEPTH_TEST);
+	glDepthMask(GL_TRUE);
+	glEnable(GL_TEXTURE_2D);
+	glDisable(GL_CULL_FACE);
 
 	// La direction tourne dans le plan horizontal : l'arme pivote donc
 	// autour de son axe vertical, comme sur un presentoir.
@@ -10259,17 +10684,16 @@ void blk_VueArmes()
 
 	id = blk_arme_id[blk_arme_vue];
 
-	glEnable(GL_DEPTH_TEST);
-	gl_ModeleOriente(id, pos, dir, blk_arme_zoom);
+	gl_ModeleOriente(id, pos, dir, blk_arme_zoom * 1.6f);
 
 	gCamera = sauve;
 
 	// Le nom et les commandes, en clair : une galerie muette oblige a
 	// relire le code pour savoir quoi presser.
-	g_DispCenterString(16, 4, "ARME %d/%d : %s",
+	g_DispString(16, (char *)"ARME %d/%d : %s",
 		blk_arme_vue + 1, BLK_ARME_NB, blk_arme_nom[blk_arme_vue]);
-	g_DispCenterString(16, 24, "gauche/droite : changer   espace : rotation");
-	g_DispCenterString(16, 25, "haut/bas : zoom   echap : quitter");
+	g_DispString(13, (char *)"fleches G/D: arme    espace: rotation");
+	g_DispString(13, (char *)"fleches H/B: zoom    echap: sortir");
 }
 
 
@@ -11045,11 +11469,13 @@ static void man_PoseRoquettes(int sol)
 	// manoir. Le premier recompense l'exploration des tours, le second
 	// la montee des etages — il serait rageant de gravir tout le
 	// batiment pour n'y rien trouver.
-	static const int	pose[8][3] =
+	static const int	pose[10][3] =
 	{
 		{  46,  30, 0 },	// l'arme, terrasse de la tour est
 		{ -14,   4, 2 },	// l'arme, dernier etage du manoir
 		{   5,  40, 3 },	// l'arme, sur l'allee a cote du H
+		{   9,  40, 1 },	// et ses munitions, juste a cote
+		{  12,  43, 1 },
 		{ -46,  30, 1 },	// puis les munitions, dispersees
 		{  58, -34, 1 },
 		{ -62,  12, 1 },
@@ -11059,7 +11485,7 @@ static void man_PoseRoquettes(int sol)
 	float	s = blocksize.value;
 	int	k, n = 0;
 
-	for(k = 0; k < 8 && gNb_Respawn < MAX_RESPAWN_OBJ; k++)
+	for(k = 0; k < 10 && gNb_Respawn < MAX_RESPAWN_OBJ; k++)
 	{
 		int	bx = pose[k][0];
 		int	bz = pose[k][1];
@@ -11096,6 +11522,41 @@ static void man_PoseRoquettes(int sol)
 
 	m_ConsPrint((char *)"manoir: %d lance roquettes + %d munitions\n",
 		3, n - 3);
+}
+
+
+// Pose la massue sur l'allee, en vue du point de depart.
+//
+// C'est la premiere arme du jeu et la seule qui ne demande aucun
+// deblocage. Elle etait mise en main d'office a l'arrivee : on se
+// retrouvait arme sans avoir rien vu, et le premier ramassage du jeu ne
+// s'apprenait nulle part. Posee a six blocs devant, face au manoir, elle
+// est dans l'axe du regard des l'apparition.
+static void man_PoseMassue(int sol)
+{
+	float	s = blocksize.value;
+	int	bx = 0;
+	int	bz = 50;
+	int	i = gNb_Respawn;
+
+	if(gNb_Respawn >= MAX_RESPAWN_OBJ)
+		return;
+
+	RespawnTab[i].entity_id = SABRE;
+	RespawnTab[i].used = true;
+	RespawnTab[i].pickedup = true;
+	RespawnTab[i].Timer = 0.0f;
+	RespawnTab[i].RotY = 0;
+	RespawnTab[i].entity_pos.X = (float)bx * s;
+	RespawnTab[i].entity_pos.Y = (float)(sol + man_Relief(bx, bz) + 2) * s;
+	RespawnTab[i].entity_pos.Z = (float)bz * s;
+	RespawnTab[i].list_id = RespawnTab[i].entity_pos.X
+		+ 8.0f * RespawnTab[i].entity_pos.Y
+		+ 70.0f * RespawnTab[i].entity_pos.Z;
+
+	gNb_Respawn++;
+
+	m_ConsPrint((char *)"manoir: massue posee en (%d,%d)\n", bx, bz);
 }
 
 
@@ -11262,16 +11723,11 @@ static void man_PoseJoueur(int sol)
 		}
 		gCamera.Pos = gStart;
 
-		// La massue en main des l'arrivee.
-		//
-		// Le jeu demarre sans arme (gPlayerHasGun = -1) : sur la map
-		// centrale, ou l'on peut deja croiser des creatures et casser
-		// des blocs, se retrouver les mains vides n'a pas de sens. La
-		// massue est l'arme 1 et ne demande aucun deblocage, elle est
-		// donc la seule qu'on puisse donner sans fausser la
-		// progression.
-		if(Joueur && gPlayerHasGun < 1)
-			PlayerSwapWeapon(1);
+		// La massue n'est plus donnee d'office : elle est POSEE sur
+		// l'allee, quelques pas devant le depart (voir man_PoseMassue).
+		// La glisser en main sans rien montrer laissait le joueur armer
+		// une arme qu'il n'avait jamais vue ; la ramasser lui apprend
+		// au passage a quoi ressemble un ramassage.
 	}
 }
 
@@ -11461,6 +11917,7 @@ void blk_ManoirHante()
 			man_PoseLettres(sol2);
 			man_PoseObjets(sol2);
 			man_PoseRoquettes(sol2);
+			man_PoseMassue(sol2);
 			man_PoseCitrouilles(sol2, coin, 8);
 			man_PoseJoueur(sol2);
 		}
@@ -11530,6 +11987,7 @@ void blk_ManoirHante()
 		man_PoseLettres(sol);
 		man_PoseObjets(sol);
 		man_PoseRoquettes(sol);
+		man_PoseMassue(sol);
 
 		n = man_PoseCitrouilles(sol, coin, 8);
 		m_ConsPrint((char *)"manoir: %d citrouille(s) posee(s)\n", n);

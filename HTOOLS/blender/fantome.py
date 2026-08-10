@@ -81,19 +81,33 @@ def corps():
     # qu'une sphere : on maitrise le profil anneau par anneau.
     #
     # (hauteur, rayon)
+    # La base s'evase franchement : un fantome de jeu se reconnait a sa
+    # jupe large et festonnee, pas a sa tete. Les derniers anneaux
+    # gagnent donc en rayon au lieu de se resserrer.
+    # Le crane est ARRONDI, pas conique.
+    #
+    # Le premier anneau tombait a 1,5 de rayon et la calotte se fermait
+    # d'un coup : le sommet piquait. On suit maintenant une calotte
+    # spherique — des anneaux serres en hauteur et larges en rayon —
+    # pour que la courbure se poursuive jusqu'au sommet.
     profil = [
-        (30.0, 1.5),
-        (28.0, 5.0),
-        (24.0, 7.5),
+        (31.0, 3.2),
+        (30.2, 4.6),
+        (29.0, 5.8),
+        (27.2, 6.9),
+        (24.8, 7.8),
+        (22.0, 8.3),
         (19.0, 8.5),
-        (14.0, 8.0),
-        (9.0, 7.5),
-        (4.0, 8.0),
-        (-1.0, 9.0),
-        (-6.0, 9.5),
-        (-11.0, 8.5),
+        (14.0, 8.5),
+        (9.0, 9.5),
+        (4.0, 11.0),
+        (-1.0, 12.5),
+        (-5.0, 13.5),
+        (-9.0, 14.0),
+        (-12.0, 13.5),
     ]
-    cotes = 10
+    # Plus de cotes : les festons demandent de la matiere pour se lire.
+    cotes = 18
     anneaux = []
 
     for k, (y, r) in enumerate(profil):
@@ -101,13 +115,51 @@ def corps():
         for i in range(cotes):
             a = 2.0 * math.pi * i / cotes
             # Le bas ondule : c'est cette dentelure qui fait le drap.
-            if y < 2.0:
-                r2 = r * (1.0 + 0.12 * math.sin(a * 3.0))
-                y2 = y + 2.5 * math.sin(a * 3.0) * (2.0 - y) / 12.0
+            # Les festons du bas.
+            #
+            # Six lobes, dont l'amplitude croit vers le bas : le dernier
+            # anneau ondule fort, ceux du dessus a peine. C'est ce
+            # degrade qui donne une jupe et non un accordeon.
+            #
+            # Le rayon ET la hauteur ondulent ensemble, en opposition :
+            # la ou la jupe descend le plus bas, elle avance aussi le
+            # plus loin. Faire varier la seule hauteur donnerait des
+            # dents plates.
+            if y < 6.0:
+                t = (6.0 - y) / 18.0
+                onde = math.sin(a * 6.0)
+                r2 = r * (1.0 + 0.10 * onde * t)
+                y2 = y + 5.5 * onde * t
             else:
                 r2, y2 = r, y
             anneau.append(bm.verts.new((r2 * math.cos(a), y2, r2 * math.sin(a))))
         anneaux.append(anneau)
+
+    # La bouche, CREUSEE dans le maillage.
+    #
+    # On rentre les sommets qui tombent dans une ellipse a l'avant du
+    # visage, d'autant plus fort qu'ils en sont proches du centre. Le
+    # resultat est une vraie cavite : elle se voit de profil, elle prend
+    # l'ombre, et le bord garde son epaisseur.
+    #
+    # Peindre une bouche sur une surface bombee ne trompait personne des
+    # qu'on tournait autour de la creature.
+    creux = set()
+
+    for anneau in anneaux:
+        for v in anneau:
+            x, y, z = v.co
+            if z <= 0.0:
+                continue
+            e = math.hypot(x / 6.4, (y - 12.5) / 4.6)
+            if e >= 1.0:
+                continue
+            # Profil en cuvette : plat au fond, releve sur le pourtour.
+            k2 = math.cos(e * math.pi * 0.5) ** 0.7
+            v.co = (x * (1.0 - 0.28 * k2),
+                    y + 0.9 * k2,
+                    z - 7.5 * k2)
+            creux.add(v)
 
     for k in range(len(anneaux) - 1):
         a, b = anneaux[k], anneaux[k + 1]
@@ -116,6 +168,8 @@ def corps():
             bm.faces.new((a[i], a[j], b[j], b[i]))
 
     # Calotte : le sommet du crane.
+    # La calotte se ferme juste au dessus du dernier anneau : de loin,
+    # elle n'est plus qu'un arrondi.
     haut = bm.verts.new((0.0, 32.0, 0.0))
     for i in range(cotes):
         j = (i + 1) % cotes
@@ -124,28 +178,16 @@ def corps():
     # Le bas reste OUVERT : un fantome n'a pas de fond, et une ouverture
     # coute moins cher qu'une face qu'on ne verra jamais.
 
-    # Les deux bras, en moignons coniques.
-    for cote in (1.0, -1.0):
-        base, bout = [], []
-        for i in range(6):
-            a = 2.0 * math.pi * i / 6
-            base.append(bm.verts.new((cote * 7.0, 16.0 + 2.2 * math.cos(a),
-                                      2.2 * math.sin(a))))
-            bout.append(bm.verts.new((cote * 16.0, 12.0 + 1.1 * math.cos(a),
-                                      1.1 * math.sin(a))))
-        for i in range(6):
-            j = (i + 1) % 6
-            if cote > 0.0:
-                bm.faces.new((base[i], base[j], bout[j], bout[i]))
-            else:
-                bm.faces.new((base[j], base[i], bout[i], bout[j]))
-        pointe = bm.verts.new((cote * 18.0, 12.0, 0.0))
-        for i in range(6):
-            j = (i + 1) % 6
-            if cote > 0.0:
-                bm.faces.new((bout[i], bout[j], pointe))
-            else:
-                bm.faces.new((bout[j], bout[i], pointe))
+    # Plus de bras.
+    #
+    # Un fantome de jeu n'en a pas : la silhouette tient a la tete et a
+    # la jupe, et deux moignons coniques ne faisaient que la brouiller.
+    # Les os armL et armR restent en place — les quatre animations s'y
+    # referent — mais plus aucun sommet ne leur est attache.
+
+    # Plus de langue : elle encombrait la bouche et son ancrage
+    # demandait un os de plus pour peu de chose.
+    i_langue = len(bm.verts)
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
 
@@ -157,16 +199,25 @@ def corps():
     bmesh.ops.triangulate(bm, faces=bm.faces[:])
 
     me = bpy.data.meshes.new(NOM)
+    # Indices des sommets a marquer : la cavite, et le feston du bas.
+    #
+    # Releves AVANT bm.free() : apres, les objets bmesh sont detruits et
+    # lire v.index leve une exception.
+    bm.verts.index_update()
+
+    i_creux = sorted(v.index for v in creux)
+    i_bord = sorted(v.index for v in anneaux[-1])
+
     bm.to_mesh(me)
     bm.free()
 
     ob = bpy.data.objects.new(NOM, me)
     bpy.context.scene.collection.objects.link(ob)
 
-    return ob
+    return ob, i_creux, i_bord
 
 
-def deplie(ob):
+def deplie(ob, i_creux, i_bord):
     """UV cylindrique : la texture est une fumee, sans motif a respecter.
 
     Un depliage propre serait du luxe ici ; ce qui compte est qu'aucune
@@ -177,8 +228,23 @@ def deplie(ob):
 
     for poly in me.polygons:
         for li in poly.loop_indices:
-            co = me.vertices[me.loops[li].vertex_index].co
+            vi = me.loops[li].vertex_index
+            co = me.vertices[vi].co
+
+            # Marqueurs : deux bandes d'UV que rien d'autre n'occupe.
+            #
+            # C'est le seul moyen de dire au shader CE QU'IL REGARDE :
+            # le reperer par la position attrapait aussi le visage, et
+            # un UV ne bouge pas avec les os.
+            if vi in i_creux:
+                uv.data[li].uv = (0.985, 0.5)
+                continue
+            if vi in i_bord:
+                uv.data[li].uv = (0.935, 0.5)
+                continue
+
             u = (math.atan2(co.z, co.x) / (2.0 * math.pi)) + 0.5
+            u = min(u, 0.95)
             v = (co.y + 14.0) / (HAUT + 4.0)
             uv.data[li].uv = (u, min(max(v, 0.0), 1.0))
 
@@ -235,9 +301,7 @@ def poids(ob, arm):
         co = v.co
         i = v.index
 
-        if abs(co.x) > 6.5 and 9.0 < co.y < 20.0:
-            g["brasL" if co.x > 0.0 else "brasR"].add([i], 1.0, "REPLACE")
-        elif co.y >= 21.0:
+        if co.y >= 21.0:
             g["tete"].add([i], 1.0, "REPLACE")
         elif co.y >= 8.0:
             g["buste"].add([i], 1.0, "REPLACE")
@@ -310,7 +374,9 @@ def animations():
            "brasL": 1.05, "brasR": 1.05, "voile": 0.55}
 
     def o(nom, p, k=1.0):
+        """L'onde, retardee du lag propre a chaque os."""
         return math.sin(p - lag[nom]) * k
+
 
     # --- think : il respire sur place, les bras derivent --------------
     a = anim("think", 96)
@@ -329,6 +395,13 @@ def animations():
                                 d(16.0 - 13.0 * o("brasR", p + 0.9))))
         cle(a, "voile", f, rot=(d(9.0 * o("voile", p)), 0.0,
                                 d(6.0 * o("voile", p * 0.5))))
+        # Elle tire la langue par a coups, pas en continu : une sortie
+        # franche sur la fin du cycle, le reste du temps rentree.
+        u = f / 96.0
+        if u < 0.55:
+            sortie = 0.0
+        else:
+            sortie = math.sin((u - 0.55) / 0.45 * math.pi)
     sorties.append(a)
 
     # --- run : il file, la trainee ondule derriere lui ----------------
@@ -398,6 +471,7 @@ def animations():
                                 d(18.0 + 62.0 * ouvre)))
         # Le voile fouette EN RETARD sur le corps : il suit le geste.
         cle(a, "voile", f, rot=(d(38.0 * e), 0.0, d(-9.0 * ouvre)))
+        # A l'attaque elle jaillit avec le corps : c'est le moment ou
     sorties.append(a)
 
     # --- die : il s'affaisse, en ondulant jusqu'au bout ---------------
@@ -429,8 +503,8 @@ def animations():
 def construit():
     vide()
 
-    ob = corps()
-    deplie(ob)
+    ob, i_creux, i_bord = corps()
+    deplie(ob, set(i_creux), set(i_bord))
     matiere(ob)
 
     arm = squelette()

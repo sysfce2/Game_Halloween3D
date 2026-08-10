@@ -186,6 +186,7 @@ void o_UpdateEntities()
 			pTemp->entity_id == ZEBAT		||	//
 			pTemp->entity_id == SUBZERAT	||	//
 			pTemp->entity_id == ZEMUMMY		||	//
+			pTemp->entity_id == ROQUETTE	||	// elle trace sa course
 			pTemp->entity_id == BOMBE)
 			continue;
 
@@ -1743,6 +1744,17 @@ void o_RespawnProcess()
 			o_AddEntityToList(AMO4,-1,anim,false);
 			break;
 
+			// La massue posee au sol. Le meme modele que celle qu'on
+			// tient en main, mais libre : elle tourne sur elle-meme
+			// comme les autres armes a ramasser.
+			case SABRE:
+			o_ClearAnimFields(&anim);
+			anim.id_list = RespawnTab[i].list_id;
+			anim.Pos = RespawnTab[i].entity_pos;
+			anim.Rot_Vel.Y = 0.15f;
+			o_AddEntityToList(SABRE,-1,anim,false);
+			break;
+
 			case AMO1:
 			o_ClearAnimFields(&anim);
 			anim.id_list = RespawnTab[i].list_id;
@@ -2018,6 +2030,20 @@ void o_GetLightningIntensity(int obj_id, vect_t ObjPos, float *R, float *G, floa
 		*R = 1;
 		*G = 1;
 		*B = 1;
+		return;
+	}
+
+	// Le lance roquettes partage le modele du lance bombes : sans une
+	// teinte a lui, rien ne les distingue au sol ni en main. On le
+	// passe au rouge sombre — la couleur d'une crosse laquee.
+	// La caisse a desormais sa propre texture : la teinter en plus
+	// l'assombrirait pour rien. Seule l'arme, qui partage encore le
+	// modele du lance bombes, garde sa couleur.
+	if(obj_id == GUN4)
+	{
+		*R = 1.0f;
+		*G = 0.28f;
+		*B = 0.22f;
 		return;
 	}
 
