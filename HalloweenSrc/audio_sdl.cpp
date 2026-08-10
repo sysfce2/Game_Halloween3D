@@ -4,15 +4,13 @@
 #include <math.h>
 
 #ifdef __APPLE__
-#import <AVFoundation/AVFoundation.h>
+#include "musicplayer.h"
+#include "KMiscTools.h"
 #endif
 
 #include <SDL.h>
 
-// Music player globals (using AVAudioPlayer on macOS)
-#ifdef __APPLE__
-static AVAudioPlayer* gMusicPlayer = nil;
-#endif
+// Music volume
 static int gMusicVolume = 100;
 
 // SDL2 Audio for SFX
@@ -118,7 +116,7 @@ static int LoadSoundForSDL(const char* filename, int soundIndex) {
     return 1;
 }
 
-hBool lb_Init()
+hBool au_Init()
 {
     // Initialize SDL2 Audio for SFX
     if (SDL_WasInit(SDL_INIT_AUDIO) == 0) {
@@ -159,9 +157,9 @@ hBool lb_Init()
     return true;
 }
 
-void lb_UnInit()
+void au_UnInit()
 {
-    lb_StopMusic();
+    au_StopMusic();
 
     // Cleanup SDL audio
     if (gSdlAudioDevice) {
@@ -173,16 +171,9 @@ void lb_UnInit()
         SDL_DestroyMutex(gAudioMutex);
         gAudioMutex = NULL;
     }
-
-#ifdef __APPLE__
-    if (gMusicPlayer) {
-        [gMusicPlayer stop];
-        gMusicPlayer = nil;
-    }
-#endif
 }
 
-hBool lb_LoadSound(char* path, int nChannel, hBool sound3D)
+hBool au_LoadSound(char* path, int nChannel, hBool sound3D)
 {
     if(gNb_Sounds >= MAX_SAMPLE) {
         m_ConsPrint("max sound reached: %s\n", path);
@@ -208,7 +199,7 @@ hBool lb_LoadSound(char* path, int nChannel, hBool sound3D)
     return true;
 }
 
-void lb_FreeSound(int SoundID)
+void au_FreeSound(int SoundID)
 {
     if (SoundID < 0 || SoundID >= gNb_Sounds)
         return;
@@ -223,7 +214,7 @@ void lb_FreeSound(int SoundID)
 // Track which channel to steal next (round-robin)
 static int gNextStealChannel = 0;
 
-void lb_PlaySound(int SoundID, int volume)
+void au_PlaySound(int SoundID, int volume)
 {
     if (volume <= 0)
         return;
@@ -258,7 +249,7 @@ void lb_PlaySound(int SoundID, int volume)
     SDL_UnlockMutex(gAudioMutex);
 }
 
-vect_t lb_Set3Dpos(vect_t pos)
+vect_t au_Set3Dpos(vect_t pos)
 {
     pos.X -= gCamera.Pos.X;
     pos.Y -= gCamera.Pos.Y;
@@ -270,7 +261,7 @@ vect_t lb_Set3Dpos(vect_t pos)
 #define SOUND3D_REF_DISTANCE 20.0f     // Distance at which volume is 100%
 #define SOUND3D_MAX_DISTANCE 150.0f    // Beyond this, sound is not played
 
-void lb_PlaySound3D(int SoundID, vect_t pos, int volume)
+void au_PlaySound3D(int SoundID, vect_t pos, int volume)
 {
     // Calculate distance from camera to sound source
     float dx = pos.X - gCamera.Pos.X;
@@ -298,10 +289,10 @@ void lb_PlaySound3D(int SoundID, vect_t pos, int volume)
         return;
     }
 
-    lb_PlaySound(SoundID, attenuatedVolume);
+    au_PlaySound(SoundID, attenuatedVolume);
 }
 
-void lb_StopAllSounds()
+void au_StopAllSounds()
 {
     if (!gAudioMutex) return;
 
@@ -312,107 +303,59 @@ void lb_StopAllSounds()
     SDL_UnlockMutex(gAudioMutex);
 }
 
-void lb_SetSoundVolume(int volume)
+void au_SetSoundVolume(int volume)
 {
-    // Sound volume is applied per-sound in lb_PlaySound
+    // Sound volume is applied per-sound in au_PlaySound
 }
 
 // ========== MUSIC (AVAudioPlayer on macOS) ==========
 
-void lb_StopMusic()
+void au_StopMusic()
 {
 #ifdef __APPLE__
-    if (gMusicPlayer) {
-        [gMusicPlayer stop];
-        gMusicPlayer = nil;
-    }
+    mp_StopMusic();
 #endif
 }
 
-hBool lb_LoadMusicStream(char* path)
+hBool au_LoadMusicStream(char* path)
 {
 #ifdef __APPLE__
-    // Stop any previous music
-    lb_StopMusic();
+    // Resolve path using makeFilePath (handles both bundle and standalone)
+    char* fullPath = KMiscTools::makeFilePath(path);
+    printf("[Music] Resolving path: %s -> %s\n", path, fullPath);
 
-    NSString* pathStr = [NSString stringWithUTF8String:path];
-    NSURL* url = [NSURL fileURLWithPath:pathStr];
-
-    NSError* error = nil;
-    gMusicPlayer = [[AVAudioPlayer alloc] initWithContentsOfURL:url error:&error];
-
-    if (error) {
-        NSLog(@"Error loading music: %@", error);
-        m_ConsPrint("Failed to load music: %s - %s\n", path, [[error localizedDescription] UTF8String]);
-        gMusicPlayer = nil;
-        return false;
+    if (mp_LoadMusic(fullPath)) {
+        printf("ds_LoadStreamWAVE %s\n", fullPath);
+        return true;
     }
-
-    if (!gMusicPlayer) {
-        m_ConsPrint("Failed to create AVAudioPlayer for: %s\n", path);
-        return false;
-    }
-
-    // Prepare the player
-    [gMusicPlayer prepareToPlay];
-    // En boucle, indefiniment.
-    //
-    // La musique s'arretait a la fin du morceau et rien ne la relancait :
-    // on jouait ensuite dans le silence. -1 boucle sans fin.
-    gMusicPlayer.numberOfLoops = -1;
-
-    printf("ds_LoadStreamWAVE %s\n", path);
-    return true;
+    m_ConsPrint("Failed to load music: %s\n", fullPath);
+    return false;
 #else
     return false;
 #endif
 }
 
-void lb_PlayMusic(int volume)
+void au_PlayMusic(int volume)
 {
-    // La boucle est reposee ICI aussi.
-    //
-    // Elle etait reglee a la creation du lecteur, mais play peut etre
-    // rappele sur un lecteur existant — et rien ne garantit alors que le
-    // reglage ait survecu a un stop. C'est peu couteux et cela ferme le
-    // cas.
-    if (gMusicPlayer)
-        gMusicPlayer.numberOfLoops = -1;
-
 #ifdef __APPLE__
-    if (!gMusicPlayer) {
-        printf("[DEBUG] lb_PlayMusic: No music player!\n");
-        return;
-    }
-
     gMusicVolume = volume;
-    gMusicPlayer.volume = volume / 100.0f;
-
-    BOOL success = [gMusicPlayer play];
-    if (!success) {
-        printf("[DEBUG] lb_PlayMusic: play() returned NO\n");
-    }
-
-    printf("Playing music (volume: %d, playing: %s)\n", volume, gMusicPlayer.isPlaying ? "YES" : "NO");
+    mp_PlayMusic(volume / 100.0f);
+    printf("Playing music\n");
 #endif
 }
 
-void lb_SetMusicVolume(int volume)
+void au_SetMusicVolume(int volume)
 {
     gMusicVolume = volume;
 #ifdef __APPLE__
-    if (gMusicPlayer) {
-        gMusicPlayer.volume = volume / 100.0f;
-    }
+    mp_SetVolume(volume / 100.0f);
 #endif
 }
 
-hBool lb_IsMusicPlaying()
+hBool au_IsMusicPlaying()
 {
 #ifdef __APPLE__
-    if (!gMusicPlayer)
-        return false;
-    return gMusicPlayer.isPlaying;
+    return mp_IsPlaying() ? true : false;
 #else
     return false;
 #endif
@@ -420,39 +363,39 @@ hBool lb_IsMusicPlaying()
 
 // ========== Additional functions required by dsound.cpp ==========
 
-hBool lb_PlayMP3(char* name, int volume)
+hBool au_PlayMP3(char* name, int volume)
 {
-    if (!lb_LoadMusicStream(name))
+    if (!au_LoadMusicStream(name))
         return false;
 
-    lb_PlayMusic(volume);
+    au_PlayMusic(volume);
     return true;
 }
 
-void lb_UpdateMP3()
+void au_UpdateMP3()
 {
     // AVAudioPlayer handles playback automatically
     // Nothing to update
 }
 
-void lb_SetChannelVol(int volume)
+void au_SetChannelVol(int volume)
 {
-    lb_SetMusicVolume(volume);
+    au_SetMusicVolume(volume);
 }
 
-void lb_UpdateSound3D(int volume)
+void au_UpdateSound3D(int volume)
 {
     // Update 3D sound positions - for SDL2 we just play as 2D
     // No positional audio implementation needed for basic playback
 }
 
-void lb_StopSound3D()
+void au_StopSound3D()
 {
     // Stop all 3D sound channels
-    lb_StopAllSounds();
+    au_StopAllSounds();
 }
 
-void lb_StopChannel3D(int idsound, int idchan)
+void au_StopChannel3D(int idsound, int idchan)
 {
     // Stop a specific 3D channel - not implemented for SDL2
     // SDL2 doesn't track individual channels this way

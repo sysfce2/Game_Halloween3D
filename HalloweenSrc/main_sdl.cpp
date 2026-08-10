@@ -1,5 +1,5 @@
 
-//#include "halloween_linux.h"
+//#include "main_sdl.h"
 #include "alloween.h"
 
 #ifdef H_MAC

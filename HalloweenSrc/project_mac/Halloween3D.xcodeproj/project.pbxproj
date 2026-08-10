@@ -8,9 +8,9 @@
 
 /* Begin PBXBuildFile section */
 		846FE0452756F98F00F596B5 /* libturbojpeg.a in Frameworks */ = {isa = PBXBuildFile; fileRef = F97D1780275A54CE00FCC0D1 /* libturbojpeg.a */; };
-		84AD3880274D6A8800A32A25 /* halloween_linux.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 84AD387E274D6A8800A32A25 /* halloween_linux.cpp */; };
+		84AD3880274D6A8800A32A25 /* main_sdl.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 84AD387E274D6A8800A32A25 /* main_sdl.cpp */; };
 		84AD3885274D6AF900A32A25 /* dsound.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 84AD3881274D6AF800A32A25 /* dsound.cpp */; };
-		84AD3886274D6AF900A32A25 /* libbass.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 84AD3883274D6AF800A32A25 /* libbass.cpp */; };
+		84AD3886274D6AF900A32A25 /* audio_sdl.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 84AD3883274D6AF800A32A25 /* audio_sdl.cpp */; };
 		84AD3889274D6B8E00A32A25 /* net_temp_linux.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 84AD3887274D6B8E00A32A25 /* net_temp_linux.cpp */; };
 		AABB001122334455667788AA /* musicplayer.mm in Sources */ = {isa = PBXBuildFile; fileRef = AABB001122334455667788AB /* musicplayer.mm */; };
 		AABB001122334455667788AC /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AABB001122334455667788AD /* AVFoundation.framework */; };
@@ -214,11 +214,11 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		84AD387E274D6A8800A32A25 /* halloween_linux.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = halloween_linux.cpp; path = ../../halloween_linux.cpp; sourceTree = "<group>"; };
-		84AD387F274D6A8800A32A25 /* halloween_linux.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = halloween_linux.h; path = ../../halloween_linux.h; sourceTree = "<group>"; };
+		84AD387E274D6A8800A32A25 /* main_sdl.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = main_sdl.cpp; path = ../../main_sdl.cpp; sourceTree = "<group>"; };
+		84AD387F274D6A8800A32A25 /* main_sdl.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = main_sdl.h; path = ../../main_sdl.h; sourceTree = "<group>"; };
 		84AD3881274D6AF800A32A25 /* dsound.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = dsound.cpp; path = ../../dsound.cpp; sourceTree = "<group>"; };
 		84AD3882274D6AF800A32A25 /* dsound.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = dsound.h; path = ../../dsound.h; sourceTree = "<group>"; };
-		84AD3883274D6AF800A32A25 /* libbass.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = libbass.cpp; path = ../../libbass.cpp; sourceTree = "<group>"; };
+		84AD3883274D6AF800A32A25 /* audio_sdl.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = audio_sdl.cpp; path = ../../audio_sdl.cpp; sourceTree = "<group>"; };
 		84AD3887274D6B8E00A32A25 /* net_temp_linux.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = net_temp_linux.cpp; path = ../../net_temp_linux.cpp; sourceTree = "<group>"; };
 		84AD3888274D6B8E00A32A25 /* net_temp_linux.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = net_temp_linux.h; path = ../../net_temp_linux.h; sourceTree = "<group>"; };
 		AABB001122334455667788AB /* musicplayer.mm */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; name = musicplayer.mm; path = ../../musicplayer.mm; sourceTree = "<group>"; };
@@ -560,11 +560,11 @@
 			children = (
 				F98EDB9B1F518CC3009A518F /* main.cpp */,
 				F98EDCFE1F51B7B6009A518F /* constantes.h */,
-				84AD387E274D6A8800A32A25 /* halloween_linux.cpp */,
-				84AD387F274D6A8800A32A25 /* halloween_linux.h */,
+				84AD387E274D6A8800A32A25 /* main_sdl.cpp */,
+				84AD387F274D6A8800A32A25 /* main_sdl.h */,
 				84AD3881274D6AF800A32A25 /* dsound.cpp */,
 				84AD3882274D6AF800A32A25 /* dsound.h */,
-				84AD3883274D6AF800A32A25 /* libbass.cpp */,
+				84AD3883274D6AF800A32A25 /* audio_sdl.cpp */,
 				AABB001122334455667788AB /* musicplayer.mm */,
 				84AD3887274D6B8E00A32A25 /* net_temp_linux.cpp */,
 				84AD3888274D6B8E00A32A25 /* net_temp_linux.h */,
@@ -898,9 +898,9 @@
 				F92D9E221F52554E00A37BB2 /* imageUtil.h in Sources */,
 				F92D9E231F52554E00A37BB2 /* matrixUtil.h in Sources */,
 				84AD3885274D6AF900A32A25 /* dsound.cpp in Sources */,
-				84AD3886274D6AF900A32A25 /* libbass.cpp in Sources */,
+				84AD3886274D6AF900A32A25 /* audio_sdl.cpp in Sources */,
 				AABB001122334455667788AA /* musicplayer.mm in Sources */,
-				84AD3880274D6A8800A32A25 /* halloween_linux.cpp in Sources */,
+				84AD3880274D6A8800A32A25 /* main_sdl.cpp in Sources */,
 				F92D9E241F52554E00A37BB2 /* modelUtil.h in Sources */,
 				F92D9E251F52554E00A37BB2 /* sourceUtil.h in Sources */,
 				F92D9E261F52554E00A37BB2 /* vectorUtil.h in Sources */,

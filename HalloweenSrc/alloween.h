@@ -2,16 +2,39 @@
 #define ALLOWEEN__
 
 
-//#define H_MAC
+/************************************************************************
+ *	Choix du chemin de plateforme					*
+ *									*
+ *	Trois chemins coexistent dans ces sources :			*
+ *									*
+ *	  H_LINUX   le chemin SDL2 + OpenGL. Malgre son nom, c'est	*
+ *		    lui qui fait tourner macOS ET Linux, et c'est lui	*
+ *		    que vise Windows. Le nom est un vestige du portage	*
+ *		    Pyra ; le lire comme « Linux » a fait croire qu'il	*
+ *		    fallait H_WINDOWS pour compiler sous Windows, ce	*
+ *		    qui ramene a l'ancien moteur.			*
+ *	  H_MAC     l'ancien portage Carbon / KPTK. Plus compile.	*
+ *	  H_WINDOWS l'ancien portage Win32 / DirectInput.		*
+ *									*
+ *	Le choix appartient au PROJET, pas a ce fichier : il etait	*
+ *	code en dur ici, si bien qu'un projet qui demandait autre	*
+ *	chose ne l'obtenait pas. A defaut, on prend le chemin SDL.	*
+ ************************************************************************/
+
+#if !defined(H_LINUX) && !defined(H_MAC) && !defined(H_WINDOWS)
 #define H_LINUX
-//#define H_WINDOWS
+#endif
 
 //#define NEW_COLLISION_DETECT
 
 
 
 typedef int		hBool;
-#ifndef H_WINDOWS
+
+// true et false sont des mots cles en C++ : les redefinir fache MSVC,
+// meme quand Windows compile par le chemin SDL et non par H_WINDOWS.
+// On teste donc aussi _WIN32, que le compilateur fournit toujours.
+#if !defined(H_WINDOWS) && !defined(_WIN32)
 #define true	1
 #define false	0
 #endif
@@ -128,12 +151,12 @@ static int		ScreenY[] = { 720, 900, 1080, 1440, 2160 };
 #endif
 
 #ifdef H_LINUX
-#include "halloween_linux.h"
+#include "main_sdl.h"
 #include "input.h"
 #endif
 
 #ifdef H_MAC
-#include "halloween_linux.h"
+#include "main_sdl.h"
 #include "input.h"
 #endif
 
@@ -149,7 +172,7 @@ static int		ScreenY[] = { 720, 900, 1080, 1440, 2160 };
 
 
 #ifdef H_WINDOWS
-#include "libbass.h"
+#include "audio_sdl.h"
 #include "dsound.h"
 #include "imageloader_win.h"
 //#include "net_client.h"
@@ -160,15 +183,16 @@ static int		ScreenY[] = { 720, 900, 1080, 1440, 2160 };
 
 
 #ifdef H_LINUX
-//#include "libsound_linux.h"
-#include "libbass.h"
+
+#include "audio_sdl.h"
 #include "dsound.h"
 #include "net_temp_linux.h"
 #endif
 
 
 #ifdef H_MAC
-#include "libsound_linux.h"
+#include "audio_sdl.h"
+#include "dsound.h"
 #include "net_temp_linux.h"
 #endif
 

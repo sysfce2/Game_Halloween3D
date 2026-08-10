@@ -41,12 +41,11 @@ add_executable(halloween
         game.cpp
         gameover.cpp
         gfx.cpp
-        halloween_linux.cpp
+        main_sdl.cpp
         image.cpp
         input.cpp
         interface.cpp
         jpeg.cpp
-#        libsound_linux.cpp
         liste.cpp
         maths.cpp
         menu.cpp
@@ -68,7 +67,7 @@ add_executable(halloween
         tga.cpp
         timer.cpp
         dsound.cpp
-        libbass.cpp
+        audio_sdl.cpp
 #       net_server.cpp  net_dcomp.cpp   net_client.cpp  net_common.cpp
 )
 

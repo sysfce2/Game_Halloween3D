@@ -156,7 +156,7 @@ void UnloadMap()
 		return;
 	m_ConsPrint("UnLoading Map\n");
 	o_ClearEntityList();
-	lb_StopSound3D();
+	au_StopSound3D();
 	gl_StopFog();
 
 	if(MapDataFormat == MAP_POLYGONS)

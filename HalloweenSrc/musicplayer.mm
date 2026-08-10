@@ -50,9 +50,9 @@ void mp_PlayMusic(float volume) {
     // le rembobiner soi meme quand la notification tombe.
     //
     // Pose ICI, dans musicplayer.mm : c'est ce fichier qui joue
-    // reellement la musique. libbass.mm contient un lecteur du meme nom,
-    // non compile, ou mes deux corrections precedentes sont parties sans
-    // le moindre effet.
+    // reellement la musique. Un second lecteur du meme nom trainait dans
+    // libbass.mm, non compile, ou deux corrections sont parties sans le
+    // moindre effet. Le fichier a fini par etre supprime.
     gMusicPlayer.actionAtItemEnd = AVPlayerActionAtItemEndNone;
 
     {

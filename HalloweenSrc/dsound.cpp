@@ -151,7 +151,7 @@ void ds_UnloadSounds()
 
 	for(i=0 ; i<gNb_Sounds ; i++)
 	{
-		lb_FreeSound(i);
+		au_FreeSound(i);
 	}
 	gNb_Sounds = 0;
 }
@@ -170,7 +170,7 @@ hBool ds_LoadWAVE(char *FolderPath, char *lpzFileName, int nChannel,  hBool soun
 
 	sprintf(path,"%s%s",FolderPath,lpzFileName);
 
-	if(!lb_LoadSound(path,nChannel,sound3D))
+	if(!au_LoadSound(path,nChannel,sound3D))
 	{
 		m_ConsPrint("load wave error: %s\n",path);
 		return false;
@@ -242,7 +242,7 @@ hBool ds_LoadStreamWAVE( char *lpzFileName)
 	sprintf(path,"%s%s%s",SYSDIR,MUSDIR,tmp);
 	m_ConsPrint("ds_LoadStreamWAVE %s\n",path);
 
-	return lb_PlayMP3(path,(int)musicvol.value);
+	return au_PlayMP3(path,(int)musicvol.value);
 }
 
 void ds_AdjustSoundVolumes()
@@ -255,7 +255,7 @@ void ds_AdjustMusicVolumes()
 	if(gIsServer && net_dedicated.value)
 		return;
 
-	lb_SetChannelVol((int)musicvol.value);
+	au_SetChannelVol((int)musicvol.value);
 }
 
 hBool ds_PlaySound(int SoundID)
@@ -278,11 +278,11 @@ hBool ds_PlaySound(int SoundID)
 		if(v < 0)
 			v = 0;
 
-		lb_PlaySound(SoundID, v);
+		au_PlaySound(SoundID, v);
 		return true;
 	}
 
-	lb_PlaySound(SoundID,(int)soundvol.value);
+	au_PlaySound(SoundID,(int)soundvol.value);
 	return true;
 }
 
@@ -302,7 +302,7 @@ hBool ds_PlaySound3D(int SoundID, vect_t pos, vect_t vel)
 			if(soundsys.value == 0)
 				return true;
 
-			lb_PlaySound3D(SoundID, pos,
+			au_PlaySound3D(SoundID, pos,
 				(int)(soundvol.value * monstreson.value));
 			return true;
 		}
@@ -314,7 +314,7 @@ hBool ds_PlaySound3D(int SoundID, vect_t pos, vect_t vel)
 	if(soundsys.value == 0)
 		return true;
 
-	lb_PlaySound3D(SoundID, pos, (int)soundvol.value);
+	au_PlaySound3D(SoundID, pos, (int)soundvol.value);
 	return true;
 }
 
@@ -323,8 +323,8 @@ hBool ds_PlayBuffer( void )
 	if(gIsServer && net_dedicated.value)
 		return true;
 
-	lb_UpdateSound3D((int)soundvol.value);
-	lb_UpdateMP3();
+	au_UpdateSound3D((int)soundvol.value);
+	au_UpdateMP3();
 	return true;
 }
 
@@ -334,7 +334,7 @@ hBool ds_Init()
 	if(gIsServer && net_dedicated.value)
 		return true;
                 
-	if(!lb_Init())
+	if(!au_Init())
 	{
 		m_ConsPrint("sound system ini FAILED\n");
 		return false;
@@ -351,7 +351,7 @@ hBool ds_Init(HWND hWnd, HINSTANCE hInstance)
 	if(gIsServer && net_dedicated.value)
 		return true;
 
-	if(!lb_Init(hWnd))
+	if(!au_Init(hWnd))
 	{
 		m_ConsPrint("sound system ini FAILED\n");
 		return false;
@@ -369,9 +369,9 @@ void ds_Cleanup( void )
 	if(gIsServer && net_dedicated.value)
 		return;
 
-	lb_StopMusic();
+	au_StopMusic();
 	ds_UnloadSounds();
-	lb_UnInit();
+	au_UnInit();
 	return;
 }
 
