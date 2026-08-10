@@ -25,6 +25,15 @@
 #define H_LINUX
 #endif
 
+// Comparaison de chaines insensible a la casse. Le nom POSIX est
+// strcasecmp, celui de MSVC est _stricmp : ni l'un ni l'autre n'est
+// portable, et le besoin est le meme.
+#ifdef _WIN32
+#define h_stricmp	_stricmp
+#else
+#define h_stricmp	strcasecmp
+#endif
+
 //#define NEW_COLLISION_DETECT
 
 

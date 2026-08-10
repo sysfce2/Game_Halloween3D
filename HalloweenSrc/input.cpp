@@ -873,7 +873,7 @@ int ReadKey()
 				Key = (int)KeyName[1];
 				Key = IN_CasseTouche(Key);
 			}
-			else if(!strcasecmp(KeyName, "space")
+			else if(!h_stricmp(KeyName, "space")
 				|| !strcmp(KeyName, " "))
 			{
 				// SDL nomme la barre « Space », avec une majuscule.

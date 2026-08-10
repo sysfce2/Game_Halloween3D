@@ -2,8 +2,13 @@
 #include "alloween.h"
 
 
-#ifdef H_WINDOWS
+// En-tetes systeme : ils dependent de l'OS, pas du chemin de rendu.
+#ifdef _WIN32
 #include <io.h>
+#include <direct.h>
+#else
+#include <sys/stat.h>
+#include <sys/types.h>
 #endif
 
 #ifdef H_MAC
@@ -65,16 +70,23 @@ void fs_launchURL(char *url)
 #endif
 }
 
+// Creation d'un repertoire.
+//
+// Le test portait sur H_WINDOWS, qui n'est plus defini sous Windows
+// depuis que la plateforme compile par le chemin SDL : on y serait donc
+// tombe dans la branche vide, et le repertoire n'aurait jamais ete cree.
+// La branche non Windows etait de toute facon commentee, ce qui rendait
+// la fonction inoperante partout ailleurs.
 void fs_makedir(char *dirname)
 {
     if(dirname == NULL)
         return;
-    
-    #ifdef H_WINDOWS
-        _mkdir(dirname);
-    #else
-        //mkdir(dirname);
-    #endif
+
+#ifdef _WIN32
+    _mkdir(dirname);
+#else
+    mkdir(dirname, 0755);
+#endif
 }
 
 char *fs_RenameFileExtension(char *name, char *extension)

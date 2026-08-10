@@ -7,7 +7,13 @@
 #include "alloween.cpp"
 #include "musicplayer.h"
 
-#ifndef H_WINDOWS
+// En-tetes systeme. Le test porte sur _WIN32, fourni par le
+// compilateur, et non sur H_WINDOWS : depuis que Windows compile par
+// le chemin SDL, H_WINDOWS n'y est plus defini alors que l'on est
+// bel et bien sous Windows.
+#ifdef _WIN32
+#include <direct.h>
+#else
 #include <sys/stat.h>
 #endif
 
@@ -3182,7 +3188,7 @@ void blk_CartographieEx(hBool verbeux)
 	}
 
 	snprintf(chemin, sizeof(chemin), "%s/.halloween/nav-map%d.txt",
-		getenv("HOME") ? getenv("HOME") : ".", (int)startmap.value);
+		blk_DossierUtilisateur(), (int)startmap.value);
 
 	f = verbeux ? fopen(chemin, "w") : NULL;
 
@@ -8051,7 +8057,7 @@ void blk_ProcessInput()
 					char	tc[512];
 
 					snprintf(tc, sizeof(tc), "%s/.halloween/joue-map%d.txt",
-						getenv("HOME") ? getenv("HOME") : ".",
+						blk_DossierUtilisateur(),
 						(int)startmap.value);
 					blk_trace_f = fopen(tc, "a");
 				}
@@ -8079,7 +8085,7 @@ void blk_ProcessInput()
 					char	jc[512];
 
 					snprintf(jc, sizeof(jc), "%s/.halloween/route-map%d.txt",
-						getenv("HOME") ? getenv("HOME") : ".",
+						blk_DossierUtilisateur(),
 						(int)startmap.value);
 					blk_auto_journal = fopen(jc, "w");
 				}
@@ -8278,16 +8284,41 @@ static char	blk_journal_map[256] = { 0 };
 // signee avec com.apple.security.app-sandbox, et un programme sandboxe
 // n'a pas le droit d'ecrire chez lui. Sous sandbox, HOME pointe deja sur
 // le conteneur de l'application, donc ce chemin y atterrit tout seul.
+// Repertoire de donnees de l'utilisateur.
+//
+// HOME n'existe pas sous Windows : les quatre endroits qui s'en servaient
+// y retombaient sur ".", c'est-a-dire le repertoire d'installation, que
+// Steam peut rendre inaccessible en ecriture. On prend donc APPDATA sous
+// Windows, HOME ailleurs.
+const char *blk_DossierUtilisateur()
+{
+	const char	*d;
+
+#ifdef _WIN32
+	d = getenv("APPDATA");
+	if(!d || !*d)
+		d = getenv("USERPROFILE");
+#else
+	d = getenv("HOME");
+#endif
+
+	if(!d || !*d)
+		d = ".";
+
+	return d;
+}
+
+
 static void blk_JournalDir(char *out, int size)
 {
-	const char	*home = getenv("HOME");
+	const char	*home = blk_DossierUtilisateur();
 
-	if(home && *home)
+	if(home && *home && strcmp(home, ".") != 0)
 		snprintf(out, size, "%s/.halloween", home);
 	else
 		snprintf(out, size, "%s%s", SYSDIR, SVGDIR);
 
-#ifdef H_WINDOWS
+#ifdef _WIN32
 	_mkdir(out);
 #else
 	mkdir(out, 0755);

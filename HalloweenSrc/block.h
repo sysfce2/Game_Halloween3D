@@ -130,6 +130,10 @@ void	blk_JournalReset();
 void	blk_ReparationProcess();
 void	blk_ReparationReset();
 
+// Repertoire de donnees de l'utilisateur : APPDATA sous Windows, HOME
+// ailleurs. C'est la que vont les journaux d'edition et les releves.
+const char *blk_DossierUtilisateur();
+
 // Conversion unites monde -> coordonnees de blocs.
 void	blk_WorldToBlock(vect_t pos, int *out_x, int *out_y, int *out_z);
 
