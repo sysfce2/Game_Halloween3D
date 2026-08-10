@@ -341,6 +341,10 @@ void disp_World()
 				blk_CelEnd();
 		}
 		o_RenderEntitiesList();
+		// Le cerclage APRES les creatures : il doit se lire par dessus
+		// elles, pas etre recouvert par la premiere qui passe.
+		if(en_jeu)
+			blk_DrawCible();
 		o_RendCautchFlask();
 		o_RendCautchletters();
 

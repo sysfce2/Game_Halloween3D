@@ -1,5 +1,6 @@
 
 #include "alloween.h"
+#include "net_udp.h"
 
 
 
@@ -42,16 +43,20 @@ void    net_LagometerProcess()
 {
 }
 
+// Le socket est ouvert par sv_Create ou cl_Create ; net_Init ne sert
+// plus qu'a marquer l'entree en partie.
 void    net_Init()
 {
 }
 
 void    net_UnInit()
 {
+	net_udp_Ferme();
 }
 		
 void    net_StopMultiplayer()
 {
+	net_udp_Ferme();
 }
 
 void    net_SendVectorState(pEntity Ent, int vstate)
@@ -68,21 +73,23 @@ void    net_DispPodium()
 
 hBool 	cl_Create()
 {
-    return true;
+	return net_udp_ClientOuvre();
 }
 
 void	cl_Destroy()
 {
-
+	net_udp_Ferme();
 }
 
 
 void sv_Create()
 {
+	net_udp_ServeurOuvre();
 }
 
 void sv_Destroy()
 {
+	net_udp_Ferme();
 }
 
 

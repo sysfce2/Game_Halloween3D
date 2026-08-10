@@ -1,0 +1,70 @@
+/********************************************************
+ *	Halloween - couche reseau UDP			*
+ *							*
+ *	Remplace net_temp_linux.cpp, qui n'etait qu'un	*
+ *	talon vide autour de l'ancienne bibliotheque	*
+ *	NetSprocket d'Apple, abandonnee depuis		*
+ *	longtemps et jamais portee.			*
+ ********************************************************/
+
+#ifndef NET_UDP_INCLUDED
+#define NET_UDP_INCLUDED
+
+#include "alloween.h"
+
+
+// Un hote, plus trois invites. Voir le commentaire de net_udp.cpp pour
+// la raison de ce nombre : ce n'est pas une limite technique.
+#define NET_MAX_JOUEURS		4
+
+// Le protocole tient dans un seul datagramme, toujours. Aucun
+// reassemblage, aucune fragmentation a gerer.
+#define NET_PROTOCOLE		1
+#define NET_NOM_MAX		24
+
+// Sans nouvelles pendant ce delai, on considere le joueur parti. Assez
+// long pour survivre a un pic de latence, assez court pour ne pas garder
+// un fantome dans la partie.
+#define NET_SILENCE_MAX		5000.0f
+
+// Cadence d'emission. Le jeu tourne a 40-60 images par seconde ; envoyer
+// a chaque image saturerait le lien sans rien apporter, l'interpolation
+// cote reception faisant le reste.
+#define NET_PERIODE_MS		50.0f
+
+
+// Etat d'un joueur tel qu'il circule sur le reseau.
+typedef struct
+{
+	int	slot;			// -1 = libre
+	int	entity_id;		// PERSO pour l'hote, MORBAK pour un invite
+	float	x, y, z;
+	float	rx, ry, rz;
+	int	anim;
+	int	vie;
+	int	vivant;
+
+} net_joueur_t;
+
+
+hBool	net_udp_ServeurOuvre();
+hBool	net_udp_ClientOuvre();
+void	net_udp_Ferme();
+
+// A appeler UNE fois par image, avant de deplacer quoi que ce soit :
+// lit ce qui est arrive, emet ce qu'il faut, expire les silencieux.
+void	net_udp_Process();
+
+hBool	net_udp_Actif();
+int	net_udp_NbJoueurs();
+
+// Etat des autres joueurs, pour que le jeu les affiche. Renvoie NULL
+// pour un slot libre ou pour le slot local.
+const net_joueur_t *net_udp_Joueur(int slot);
+
+// Slot occupe par la machine locale, -1 tant que la poignee de main
+// n'est pas faite.
+int	net_udp_MonSlot();
+
+
+#endif // NET_UDP_INCLUDED

@@ -30,6 +30,8 @@
 
 #define	VERSION				"version"
 #define	MAP					"map"
+#define	SVSTART				"host"
+#define	CLJOIN				"join"
 #define	DRAWFPS				"drawfps"
 #define	PVEL				"pvel"
 #define	CVEL				"cvel"
@@ -77,6 +79,7 @@
 #define	MASSUECOUPS			"massuecoups"
 #define	BRUME				"brume"
 #define	ROQUETTEVAR			"roquette"
+#define	VISEURCIBLEVAR			"viseurcible"
 #define	ORAGESON			"orageson"
 #define	MONSTRESON			"monstreson"
 #define	STARTMAP			"startmap"
@@ -224,6 +227,8 @@ void	m_cons_DrawBound();
 void	m_cons_PlayerView();
 void	m_cons_DrawCell();
 void	m_cons_map();
+void	m_cons_host();
+void	m_cons_join();
 void	m_cons_Noclip();
 void	m_cons_JumpStep();
 void	m_cons_groundacc();

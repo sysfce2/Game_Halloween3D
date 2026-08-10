@@ -54,7 +54,8 @@ add_executable(halloween
         monster.cpp
         mskmodel.cpp
         musicplayer_sdl.cpp
-        net_temp_linux.cpp
+        net_api.cpp
+        net_udp.cpp
         objet.cpp
         objet_proc.cpp
         opengl.cpp

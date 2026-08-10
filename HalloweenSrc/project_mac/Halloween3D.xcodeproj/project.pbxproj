@@ -11,7 +11,8 @@
 		84AD3880274D6A8800A32A25 /* main_sdl.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 84AD387E274D6A8800A32A25 /* main_sdl.cpp */; };
 		84AD3885274D6AF900A32A25 /* dsound.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 84AD3881274D6AF800A32A25 /* dsound.cpp */; };
 		84AD3886274D6AF900A32A25 /* audio_sdl.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 84AD3883274D6AF800A32A25 /* audio_sdl.cpp */; };
-		84AD3889274D6B8E00A32A25 /* net_temp_linux.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 84AD3887274D6B8E00A32A25 /* net_temp_linux.cpp */; };
+		84AD3889274D6B8E00A32A25 /* net_api.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 84AD3887274D6B8E00A32A25 /* net_api.cpp */; };
+		FEED0001274D6B8E00A32A25 /* net_udp.cpp in Sources */ = {isa = PBXBuildFile; fileRef = FEED0002274D6B8E00A32A25 /* net_udp.cpp */; };
 		AABB001122334455667788AA /* musicplayer.mm in Sources */ = {isa = PBXBuildFile; fileRef = AABB001122334455667788AB /* musicplayer.mm */; };
 		AABB001122334455667788AC /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AABB001122334455667788AD /* AVFoundation.framework */; };
 		AABBCC001122334455667789 /* SDL2.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AABBCC001122334455667788 /* SDL2.framework */; };
@@ -219,7 +220,8 @@
 		84AD3881274D6AF800A32A25 /* dsound.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = dsound.cpp; path = ../../dsound.cpp; sourceTree = "<group>"; };
 		84AD3882274D6AF800A32A25 /* dsound.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = dsound.h; path = ../../dsound.h; sourceTree = "<group>"; };
 		84AD3883274D6AF800A32A25 /* audio_sdl.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = audio_sdl.cpp; path = ../../audio_sdl.cpp; sourceTree = "<group>"; };
-		84AD3887274D6B8E00A32A25 /* net_temp_linux.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = net_temp_linux.cpp; path = ../../net_temp_linux.cpp; sourceTree = "<group>"; };
+		84AD3887274D6B8E00A32A25 /* net_api.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = net_api.cpp; path = ../../net_api.cpp; sourceTree = "<group>"; };
+		FEED0002274D6B8E00A32A25 /* net_udp.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = net_udp.cpp; path = ../../net_udp.cpp; sourceTree = "<group>"; };
 		84AD3888274D6B8E00A32A25 /* net_temp_linux.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = net_temp_linux.h; path = ../../net_temp_linux.h; sourceTree = "<group>"; };
 		AABB001122334455667788AB /* musicplayer.mm */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; name = musicplayer.mm; path = ../../musicplayer.mm; sourceTree = "<group>"; };
 		AABB001122334455667788AD /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = System/Library/Frameworks/AVFoundation.framework; sourceTree = SDKROOT; };
@@ -566,7 +568,8 @@
 				84AD3882274D6AF800A32A25 /* dsound.h */,
 				84AD3883274D6AF800A32A25 /* audio_sdl.cpp */,
 				AABB001122334455667788AB /* musicplayer.mm */,
-				84AD3887274D6B8E00A32A25 /* net_temp_linux.cpp */,
+				84AD3887274D6B8E00A32A25 /* net_api.cpp */,
+				FEED0002274D6B8E00A32A25 /* net_udp.cpp */,
 				84AD3888274D6B8E00A32A25 /* net_temp_linux.h */,
 				F98EDBE61F518DBA009A518F /* alloween.cpp */,
 				F98EDBE71F518DBA009A518F /* alloween.h */,
@@ -1031,7 +1034,8 @@
 				F92D9DC21F52542800A37BB2 /* tga.h in Sources */,
 				F92D9DC31F52542800A37BB2 /* timer.cpp in Sources */,
 				F92D9DC41F52542800A37BB2 /* timer.h in Sources */,
-				84AD3889274D6B8E00A32A25 /* net_temp_linux.cpp in Sources */,
+				84AD3889274D6B8E00A32A25 /* net_api.cpp in Sources */,
+				FEED0001274D6B8E00A32A25 /* net_udp.cpp in Sources */,
 				F92D9D661F524B9400A37BB2 /* matrixUtil.c in Sources */,
 				F92D9D671F524B9400A37BB2 /* modelUtil.c in Sources */,
 				F92D9D691F524B9400A37BB2 /* vectorUtil.c in Sources */,

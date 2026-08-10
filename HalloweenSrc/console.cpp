@@ -1,5 +1,6 @@
 
 #include "alloween.cpp"
+#include "net_udp.h"
 
 
 #ifdef H_WINDOWS
@@ -964,6 +965,8 @@ void m_RegisterConsoleCmd()
 {
 	Cmd_AddCommand(VERSION,m_cons_Version);
 	Cmd_AddCommand(MAP,m_cons_map);
+	Cmd_AddCommand(SVSTART,m_cons_host);
+	Cmd_AddCommand(CLJOIN,m_cons_join);
 	Cmd_AddCommand(DRAWFACE,m_cons_DrawFace);
 	Cmd_AddCommand(DRAWTRIS,m_cons_DrawTris);
 	Cmd_AddCommand(DRAWGUN,m_cons_DrawGun);
@@ -1815,6 +1818,46 @@ void m_cons_DrawCell()
 
 	draw_cell.value=(float)!draw_cell.value;	
 }
+
+// Ouvrir une partie, et en rejoindre une.
+//
+// Deux commandes plutot que le detour par les menus : c'est ainsi qu'on
+// peut lancer deux instances sur la meme machine et voir si elles se
+// parlent, ce qui est le seul essai possible avant d'avoir deux
+// machines sous la main.
+//
+//   host          ouvre la partie sur le port de net_port
+//   join <hote>   rejoint, « join localhost » pour un essai local
+void m_cons_host()
+{
+	gIsMultiplayer = true;
+	gIsServer = true;
+
+	if(net_udp_ServeurOuvre() == false)
+	{
+		gIsMultiplayer = false;
+		gIsServer = false;
+	}
+}
+
+
+void m_cons_join()
+{
+	if(CmdLineArg != NULL)
+	{
+		strncpy(net_ip.string, CmdLineArg, sizeof(net_ip.string) - 1);
+		net_ip.string[sizeof(net_ip.string) - 1] = 0;
+	}
+
+	gIsMultiplayer = true;
+	gIsServer = false;
+
+	if(net_udp_ClientOuvre() == false)
+	{
+		gIsMultiplayer = false;
+	}
+}
+
 
 void m_cons_map()
 {

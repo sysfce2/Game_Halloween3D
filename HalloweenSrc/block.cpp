@@ -6,6 +6,7 @@
 
 #include "alloween.cpp"
 #include "musicplayer.h"
+#include "net_udp.h"
 
 // En-tetes systeme. Le test porte sur _WIN32, fourni par le
 // compilateur, et non sur H_WINDOWS : depuis que Windows compile par
@@ -133,6 +134,10 @@ cvar_t		brume = { BRUME, "1", 1.0f, NULL };
 
 // Le lance bombes tire des roquettes.
 cvar_t		roquette = { ROQUETTEVAR, "1", 1.0f, NULL };
+
+// Cerclage de la creature visee. Le viseur seul ne dit pas si l'on
+// tient quelque chose.
+cvar_t		viseurcible = { VISEURCIBLEVAR, "1", 1.0f, NULL };
 
 // Avancee du cycle, relue par le reste du moteur pour accorder
 // l'eclairage du decor a celui du ciel.
@@ -7722,6 +7727,11 @@ void blk_ProcessInput()
 	// rebouchent au bout d'une vingtaine de secondes.
 	blk_ReparationProcess();
 
+	// Le reseau, une fois par image et avant tout deplacement : on lit
+	// ce qui est arrive, on annonce ou l'on en est, on oublie les
+	// silencieux. Sans effet hors partie en reseau.
+	net_udp_Process();
+
 	// Lave sous les pieds : elle brule. En mode cubise la lave est un
 	// bloc, elle ne passe donc plus par la collision de faces BSP qui
 	// infligeait les degats a l'origine.
@@ -11837,6 +11847,197 @@ void blk_MassueCoup()
 }
 
 
+/************************************************************************
+ *	Cerclage de la creature visee					*
+ *									*
+ *	Le viseur est un point fixe au centre de l'ecran : il ne dit	*
+ *	pas si l'on tient quelque chose. Sur une creature sombre, de	*
+ *	nuit, dans l'herbe, on tire sans savoir si l'on pointe dessus.	*
+ *	Quatre equerres autour d'elle repondent a la question sans	*
+ *	rien masquer de la creature, la ou un aplat la cacherait.	*
+ ************************************************************************/
+
+// La creature visee, ou NULL. On garde la plus PROCHE parmi celles que
+// le rayon traverse : viser une silhouette lointaine a travers une
+// bestiole toute proche n'aurait aucun sens.
+static pEntity blk_CibleVisee()
+{
+	pEntity	Ent, meilleure = NULL;
+	vect_t	dir;
+	float	meilleur_t = 0.0f;
+
+	if(ProgramState != PS_GAME)
+		return NULL;
+
+	dir = blk_ViewDir();
+
+	for(Ent = gEntitiesList; Ent; Ent = Ent->Next)
+	{
+		vect_t	v, perp;
+		float	t, d, rayon;
+
+		if(Ent->entity_id != DEPLA && Ent->entity_id != MORBAK
+			&& Ent->entity_id != ZEBAT && Ent->entity_id != SUBZERAT
+			&& Ent->entity_id != ZEMUMMY && Ent->entity_id != FANTOME)
+			continue;
+
+		if(Ent->Monster_Life <= 0.0f)
+			continue;
+
+		v.X = Ent->ent_anim.Pos.X - gCamera.Pos.X;
+		v.Y = Ent->ent_anim.Pos.Y - gCamera.Pos.Y;
+		v.Z = Ent->ent_anim.Pos.Z - gCamera.Pos.Z;
+
+		// Distance le long de l'axe de visee. Negative : c'est derriere.
+		t = v.X * dir.X + v.Y * dir.Y + v.Z * dir.Z;
+
+		if(t <= 1.0f || t > 1400.0f)
+			continue;
+
+		perp.X = v.X - dir.X * t;
+		perp.Y = v.Y - dir.Y * t;
+		perp.Z = v.Z - dir.Z * t;
+
+		d = (float)sqrt(perp.X * perp.X + perp.Y * perp.Y
+				+ perp.Z * perp.Z);
+
+		rayon = Ent->Radius.X;
+		if(Ent->Radius.Z > rayon) rayon = Ent->Radius.Z;
+
+		// Un peu de marge, et un plancher angulaire : au loin la
+		// silhouette ne fait plus que quelques pixels, et exiger le
+		// centre exact rendrait le reperage inutilisable.
+		if(d > rayon * 1.15f + t * 0.02f)
+			continue;
+
+		// A travers un mur, cela reviendrait a donner un radar.
+		if(blockonly.value != 0.0f && blk_ready)
+		if(blk_LineOfSight(gCamera.Pos, Ent->ent_anim.Pos) == false)
+			continue;
+
+		if(meilleure == NULL || t < meilleur_t)
+		{
+			meilleure = Ent;
+			meilleur_t = t;
+		}
+	}
+
+	return meilleure;
+}
+
+
+// Quatre equerres face a la camera.
+//
+// Construites en 3D plutot qu'en 2D : le cadre suit ainsi la creature
+// sans un seul calcul de projection, et sa taille apparente decroit
+// toute seule avec la distance, comme celle de sa cible.
+void blk_DrawCible()
+{
+	pEntity	Ent;
+	vect_t	dir, droite, haut;
+	float	r, b, t;
+	int	i;
+
+	if(viseurcible.value == 0.0f)
+		return;
+
+	Ent = blk_CibleVisee();
+
+	if(!Ent)
+		return;
+
+	dir = blk_ViewDir();
+
+	// Repere de la camera. Le vecteur droite est horizontal par
+	// construction : le cadre ne roule donc pas quand on leve les yeux.
+	droite.X =  dir.Z;
+	droite.Y =  0.0f;
+	droite.Z = -dir.X;
+
+	{
+		float	n = (float)sqrt(droite.X * droite.X
+					+ droite.Z * droite.Z);
+
+		if(n < 0.0001f)
+		{
+			droite.X = 1.0f;
+			droite.Z = 0.0f;
+		}
+		else
+		{
+			droite.X /= n;
+			droite.Z /= n;
+		}
+	}
+
+	haut.X = droite.Y * dir.Z - droite.Z * dir.Y;
+	haut.Y = droite.Z * dir.X - droite.X * dir.Z;
+	haut.Z = droite.X * dir.Y - droite.Y * dir.X;
+
+	// Demi cote du cadre : l'envergure de la creature, un peu au large
+	// pour que les equerres ne mordent pas sur elle.
+	r = Ent->Radius.X;
+	if(Ent->Radius.Y > r) r = Ent->Radius.Y;
+	if(Ent->Radius.Z > r) r = Ent->Radius.Z;
+	r *= 1.35f;
+
+	// Longueur des equerres, en fraction du cote.
+	b = r * 0.42f;
+
+	// Battement lent : un cadre fixe se confond avec le decor, un cadre
+	// qui respire se lit comme un etat du jeu.
+	t = (float)disp_GetClock() * 0.001f;
+
+	glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_LINE_BIT
+		| GL_DEPTH_BUFFER_BIT);
+
+	glDisable(GL_TEXTURE_2D);
+	glDisable(GL_LIGHTING);
+	// Sans test de profondeur : le cadre reste lisible quand la creature
+	// passe derriere un buisson ou l'angle d'un mur, ce qui est
+	// justement le moment ou l'on a besoin de lui.
+	glDisable(GL_DEPTH_TEST);
+	glDepthMask(GL_FALSE);
+	glEnable(GL_BLEND);
+	glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+	glLineWidth(2.0f);
+
+	glColor4f(1.0f, 0.62f, 0.18f,
+		0.72f + 0.28f * (float)sin(t * 4.0f));
+
+	glBegin(GL_LINES);
+
+	for(i = 0; i < 4; i++)
+	{
+		// Signe du coin : (-,+), (+,+), (+,-), (-,-)
+		float	sx = (i == 1 || i == 2) ? 1.0f : -1.0f;
+		float	sy = (i == 0 || i == 1) ? 1.0f : -1.0f;
+		vect_t	c;
+
+		c.X = Ent->ent_anim.Pos.X + droite.X * r * sx + haut.X * r * sy;
+		c.Y = Ent->ent_anim.Pos.Y + droite.Y * r * sx + haut.Y * r * sy;
+		c.Z = Ent->ent_anim.Pos.Z + droite.Z * r * sx + haut.Z * r * sy;
+
+		// Branche horizontale, vers l'interieur.
+		glVertex3f(c.X, c.Y, c.Z);
+		glVertex3f(c.X - droite.X * b * sx,
+			c.Y - droite.Y * b * sx,
+			c.Z - droite.Z * b * sx);
+
+		// Branche verticale.
+		glVertex3f(c.X, c.Y, c.Z);
+		glVertex3f(c.X - haut.X * b * sy,
+			c.Y - haut.Y * b * sy,
+			c.Z - haut.Z * b * sy);
+	}
+
+	glEnd();
+
+	glDepthMask(GL_TRUE);
+	glPopAttrib();
+}
+
+
 void blk_Cratere(vect_t centre, float rayon)
 {
 	int	cx, cy, cz;
@@ -12086,6 +12287,7 @@ void dev_RegisterVars()
 	Cvar_RegisterVariable(&massuecoups);
 	Cvar_RegisterVariable(&brume);
 	Cvar_RegisterVariable(&roquette);
+	Cvar_RegisterVariable(&viseurcible);
 	Cvar_RegisterVariable(&blockonly);
 	Cvar_RegisterVariable(&mousegrab);
 	Cvar_RegisterVariable(&mouselook);

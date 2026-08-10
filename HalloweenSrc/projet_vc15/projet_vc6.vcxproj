@@ -47,15 +47,15 @@
     <OutDir>./</OutDir>
     <IntDir>.\temp_obj\</IntDir>
     <LinkIncremental>true</LinkIncremental>
-    <IncludePath>$(SDL2DIR)\include;../misc/;../jpeg-6b/;$(IncludePath)</IncludePath>
-    <LibraryPath>$(SDL2DIR)\lib\x64;../misc/;$(LibraryPath)</LibraryPath>
+    <IncludePath>$(SDL2DIR)\include;$(SDL2MIXERDIR)\include;../misc/;../jpeg-6b/;$(IncludePath)</IncludePath>
+    <LibraryPath>$(SDL2DIR)\lib\$(PlatformShortName);$(SDL2MIXERDIR)\lib\$(PlatformShortName);../misc/;$(LibraryPath)</LibraryPath>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
     <OutDir>./</OutDir>
     <IntDir>.\temp_obj\</IntDir>
     <LinkIncremental>false</LinkIncremental>
-    <IncludePath>$(SDL2DIR)\include;../misc/;$(IncludePath)</IncludePath>
-    <LibraryPath>$(SDL2DIR)\lib\x64;../misc/;$(LibraryPath)</LibraryPath>
+    <IncludePath>$(SDL2DIR)\include;$(SDL2MIXERDIR)\include;../misc/;$(IncludePath)</IncludePath>
+    <LibraryPath>$(SDL2DIR)\lib\$(PlatformShortName);$(SDL2MIXERDIR)\lib\$(PlatformShortName);../misc/;$(LibraryPath)</LibraryPath>
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <Midl>
@@ -100,6 +100,11 @@
       <SuppressStartupBanner>true</SuppressStartupBanner>
       <OutputFile>projet_vc6.bsc</OutputFile>
     </Bscmake>
+    <PostBuildEvent>
+      <Command>if exist "$(SDL2DIR)\lib\$(PlatformShortName)\SDL2.dll" copy /Y "$(SDL2DIR)\lib\$(PlatformShortName)\SDL2.dll" "$(OutDir)"
+if exist "$(SDL2MIXERDIR)\lib\$(PlatformShortName)\SDL2_mixer.dll" copy /Y "$(SDL2MIXERDIR)\lib\$(PlatformShortName)\*.dll" "$(OutDir)"</Command>
+      <Message>Copie des DLL SDL a cote de l'executable</Message>
+    </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
     <Midl>
@@ -142,6 +147,11 @@
       <SuppressStartupBanner>true</SuppressStartupBanner>
       <OutputFile>.\../../../projet_vc6.bsc</OutputFile>
     </Bscmake>
+    <PostBuildEvent>
+      <Command>if exist "$(SDL2DIR)\lib\$(PlatformShortName)\SDL2.dll" copy /Y "$(SDL2DIR)\lib\$(PlatformShortName)\SDL2.dll" "$(OutDir)"
+if exist "$(SDL2MIXERDIR)\lib\$(PlatformShortName)\SDL2_mixer.dll" copy /Y "$(SDL2MIXERDIR)\lib\$(PlatformShortName)\*.dll" "$(OutDir)"</Command>
+      <Message>Copie des DLL SDL a cote de l'executable</Message>
+    </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="..\alloween.cpp" />
@@ -175,7 +185,8 @@
     <ClCompile Include="..\monster.cpp" />
     <ClCompile Include="..\mskmodel.cpp" />
     <ClCompile Include="..\musicplayer_sdl.cpp" />
-    <ClCompile Include="..\net_temp_linux.cpp" />
+    <ClCompile Include="..\net_udp.cpp" />
+    <ClCompile Include="..\net_api.cpp" />
     <ClCompile Include="..\objet.cpp" />
     <ClCompile Include="..\objet_proc.cpp" />
     <ClCompile Include="..\opengl.cpp" />
