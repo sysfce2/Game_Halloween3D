@@ -1003,7 +1003,7 @@ void game_catchedinit2(char *Text)
 
 void game_catchedinit(int text_id)
 {
-	char	*texts[17] = {	"arf",
+	char	*texts[19] = {	"arf",
 							"You picked up the arbalett",
 							"You picked up the bombgun",
 							"You picked up the tromblon",
@@ -1018,7 +1018,9 @@ void game_catchedinit(int text_id)
 							"You klegged morbak",
 							"You klegged zebat",
 							"You klegged subzerat",
-							"You klegged zemummy"
+							"You klegged zemummy",
+							"You picked up the rocket launcher",
+							"You picked up rockets"
 						};
 
 	gCatchedTime = CATCHED_TIME;
@@ -1447,6 +1449,14 @@ hBool GameProcess()
 
 		case PS_LAUNCHMAPINTRO:
 		game_LaunchMapIntro();
+		break;
+
+		case PS_ARMES:
+		blk_VueArmes();
+		disp_GetFrameTime();
+		m_ConsoleProcess();
+		m_ReadInputs(&MouseInput);
+		m_ProcessInputs(MouseInput);
 		break;
 
 		case PS_CREATURES:

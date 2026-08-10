@@ -59,6 +59,7 @@
 #define	GRASSDENSITY			"grassdensity"
 #define	DOORHAUNT			"doorhaunt"
 #define	CREATURES			"creatures"
+#define	WEAPONS				"weapons"
 #define	GUNHAND				"gunhand"
 #define	GUNHANDX			"gunhandx"
 #define	GUNHANDY			"gunhandy"

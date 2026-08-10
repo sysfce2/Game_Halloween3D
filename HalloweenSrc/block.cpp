@@ -10141,6 +10141,145 @@ void blk_VueCreatures()
 }
 
 
+// ---------------------------------------------------------------------
+//	La galerie des armes
+// ---------------------------------------------------------------------
+//
+// Meme intention que celle des creatures, mais les armes ne sont pas des
+// modeles a squelette : ce sont des maillages d'entite, charges depuis
+// les .ent. On les dessine donc par gl_ModeleOriente, ecrit a l'origine
+// pour accrocher le tromblon a la main du Deplat — il place un modele
+// selon une direction, ce qui est exactement ce qu'il faut ici.
+//
+// L'arme tourne sur elle meme : c'est le seul moyen de juger un modele
+// qu'on ne voit d'ordinaire que sous un angle, tenu devant la camera.
+
+#define BLK_ARME_NB	5
+
+static const int	blk_arme_id[BLK_ARME_NB] =
+{
+	SABRE, GUN1, GUN2, GUN3, GUN4
+};
+
+static const char *blk_arme_nom[BLK_ARME_NB] =
+{
+	"massue", "arbalete", "lance bombes", "tromblon", "lance roquettes"
+};
+
+static int	blk_arme_vue = 0;
+static float	blk_arme_cap = 0.0f;
+static hBool	blk_arme_tourne = true;
+static float	blk_arme_zoom = 1.0f;
+
+
+static void blk_VueArmesEntrees()
+{
+	static hBool	pret = true;
+
+	if(IN_IsPressed(SDL_SCANCODE_ESCAPE))
+	{
+		ProgramState = PS_GAME;
+		return;
+	}
+
+	if(IN_IsPressed(SDL_SCANCODE_RIGHT))
+	{
+		if(pret)
+		{
+			pret = false;
+			blk_arme_vue = (blk_arme_vue + 1) % BLK_ARME_NB;
+		}
+	}
+	else if(IN_IsPressed(SDL_SCANCODE_LEFT))
+	{
+		if(pret)
+		{
+			pret = false;
+			blk_arme_vue = (blk_arme_vue + BLK_ARME_NB - 1) % BLK_ARME_NB;
+		}
+	}
+	else if(IN_IsPressed(SDL_SCANCODE_SPACE))
+	{
+		if(pret)
+		{
+			pret = false;
+			blk_arme_tourne = blk_arme_tourne ? false : true;
+		}
+	}
+	else
+		pret = true;
+
+	// Zoom continu : on maintient la touche.
+	if(IN_IsPressed(SDL_SCANCODE_UP))
+		blk_arme_zoom += gFrameTime_msec * 0.0016f;
+	if(IN_IsPressed(SDL_SCANCODE_DOWN))
+		blk_arme_zoom -= gFrameTime_msec * 0.0016f;
+
+	if(blk_arme_zoom < 0.25f)
+		blk_arme_zoom = 0.25f;
+	if(blk_arme_zoom > 4.0f)
+		blk_arme_zoom = 4.0f;
+}
+
+
+void blk_VueArmes()
+{
+	Camera_t	sauve;
+	float		pos[3] = { 0.0f, 0.0f, 0.0f };
+	float		dir[3];
+	int		id;
+
+	gl_ClearScreen();
+
+	blk_VueArmesEntrees();
+
+	if(ProgramState != PS_ARMES)
+		return;
+
+	if(blk_arme_tourne)
+		blk_arme_cap += gFrameTime_msec * 0.05f;
+
+	sauve = gCamera;
+
+	gCamera.Pos.X = 0.0f;
+	gCamera.Pos.Y = 0.0f;
+	gCamera.Pos.Z = -90.0f;
+	gCamera.Rot.X = 0.0f;
+	gCamera.Rot.Y = 0.0f;
+	gCamera.Rot.Z = 0.0f;
+
+	gl_ProjectView(true, 0, 0);
+	gl_CameraView();
+
+	// La direction tourne dans le plan horizontal : l'arme pivote donc
+	// autour de son axe vertical, comme sur un presentoir.
+	dir[0] = (float)cos((double)(blk_arme_cap * PIOVER180));
+	dir[1] = 0.0f;
+	dir[2] = (float)sin((double)(blk_arme_cap * PIOVER180));
+
+	id = blk_arme_id[blk_arme_vue];
+
+	glEnable(GL_DEPTH_TEST);
+	gl_ModeleOriente(id, pos, dir, blk_arme_zoom);
+
+	gCamera = sauve;
+
+	// Le nom et les commandes, en clair : une galerie muette oblige a
+	// relire le code pour savoir quoi presser.
+	g_DispCenterString(16, 4, "ARME %d/%d : %s",
+		blk_arme_vue + 1, BLK_ARME_NB, blk_arme_nom[blk_arme_vue]);
+	g_DispCenterString(16, 24, "gauche/droite : changer   espace : rotation");
+	g_DispCenterString(16, 25, "haut/bas : zoom   echap : quitter");
+}
+
+
+// Entre dans la galerie des armes. Commande console : weapons.
+static void blk_cons_Armes()
+{
+	ProgramState = PS_ARMES;
+}
+
+
 // Entre dans la galerie des creatures. Commande console : creatures.
 static void blk_cons_Creatures()
 {
@@ -10902,9 +11041,15 @@ static int man_PoseCitrouilles(int sol, const int coin[2][2], int rayon)
 static void man_PoseRoquettes(int sol)
 {
 	// x, z en blocs, puis 0 pour l'arme et 1 pour des munitions.
-	static const int	pose[6][3] =
+	// Deux exemplaires : un au sommet de la tour est, un dans le
+	// manoir. Le premier recompense l'exploration des tours, le second
+	// la montee des etages — il serait rageant de gravir tout le
+	// batiment pour n'y rien trouver.
+	static const int	pose[8][3] =
 	{
-		{  46,  30, 0 },	// l'arme, sur la terrasse de la tour est
+		{  46,  30, 0 },	// l'arme, terrasse de la tour est
+		{ -14,   4, 2 },	// l'arme, dernier etage du manoir
+		{   5,  40, 3 },	// l'arme, sur l'allee a cote du H
 		{ -46,  30, 1 },	// puis les munitions, dispersees
 		{  58, -34, 1 },
 		{ -62,  12, 1 },
@@ -10914,7 +11059,7 @@ static void man_PoseRoquettes(int sol)
 	float	s = blocksize.value;
 	int	k, n = 0;
 
-	for(k = 0; k < 6 && gNb_Respawn < MAX_RESPAWN_OBJ; k++)
+	for(k = 0; k < 8 && gNb_Respawn < MAX_RESPAWN_OBJ; k++)
 	{
 		int	bx = pose[k][0];
 		int	bz = pose[k][1];
@@ -10923,10 +11068,17 @@ static void man_PoseRoquettes(int sol)
 
 		if(pose[k][2] == 0)
 			by = sol + man_Relief(bx, bz) + 23;	// la terrasse
+		else if(pose[k][2] == 2)
+			// Le dernier etage du manoir : quatre niveaux de neuf
+			// blocs, plus deux pour la poser sur le plancher.
+			by = sol + MAN_ETAGES * MAN_ETAGE - MAN_ETAGE + 2;
 		else
-			by = sol + man_Relief(bx, bz) + 2;	// au sol
+			// Au sol, y compris le troisieme exemplaire pose sur
+			// l'allee a cote de la lettre H : le relief y monte, et
+			// une hauteur fixe l'aurait enterre.
+			by = sol + man_Relief(bx, bz) + 2;
 
-		RespawnTab[i].entity_id = pose[k][2] ? AMO4 : GUN4;
+		RespawnTab[i].entity_id = (pose[k][2] == 1) ? AMO4 : GUN4;
 		RespawnTab[i].used = true;
 		RespawnTab[i].pickedup = true;
 		RespawnTab[i].Timer = 0.0f;
@@ -10942,8 +11094,8 @@ static void man_PoseRoquettes(int sol)
 		n++;
 	}
 
-	m_ConsPrint((char *)"manoir: lance roquettes + %d munitions posees\n",
-		n - 1);
+	m_ConsPrint((char *)"manoir: %d lance roquettes + %d munitions\n",
+		3, n - 3);
 }
 
 
@@ -11291,9 +11443,28 @@ void blk_ManoirHante()
 
 	if(strcmp(man_map, mapfile.string) == 0 && man_bati)
 	{
-		// Deja bati : on se contente de reposer le joueur.
-		blockonly.value = 1.0f;
-		man_PoseJoueur((int)(-330.0f / blocksize.value));
+		// Deja bati : le monde de blocs est conserve, mais TOUT ce qui
+		// touche aux entites doit etre rejoue.
+		//
+		// LoadMap reconstruit la table de reapparition a chaque
+		// chargement, et la map centrale est chargee deux fois au
+		// demarrage. Le second passage effacait donc les citrouilles
+		// replacees, les lettres, les objets redescendus au sol et les
+		// lance roquettes — ils etaient poses puis perdus, sans que
+		// rien ne le signale.
+		{
+			static const int	coin[2][2] = { { -46, 30 }, { 46, 30 } };
+			int			sol2 = (int)(-330.0f / blocksize.value);
+
+			blockonly.value = 1.0f;
+
+			man_PoseLettres(sol2);
+			man_PoseObjets(sol2);
+			man_PoseRoquettes(sol2);
+			man_PoseCitrouilles(sol2, coin, 8);
+			man_PoseJoueur(sol2);
+		}
+
 		return;
 	}
 
@@ -11439,6 +11610,7 @@ void dev_RegisterVars()
 	Cmd_AddCommand((char *)BLOCKIFY, blk_cons_Blockify);
 	Cmd_AddCommand((char *)WORLDRESET, blk_JournalReset);
 	Cmd_AddCommand((char *)CREATURES, blk_cons_Creatures);
+	Cmd_AddCommand((char *)WEAPONS, blk_cons_Armes);
 }
 
 

@@ -433,7 +433,7 @@ void PickupItems(pEntity PlayerEnt)
 
 			// Le lance roquettes et ses munitions.
 			case GUN4:
-			game_catchedinit(3);
+			game_catchedinit(16);
 			game_weapon4=true;
 			o_RemoveEntityFromList(RespawnEnt);
 			ds_PlaySound(28);
@@ -442,10 +442,14 @@ void PickupItems(pEntity PlayerEnt)
 			game_roquettes+=5;
 			if(game_roquettes>WEAPON_MAXAMMO)
 				game_roquettes=WEAPON_MAXAMMO;
+			// On la met en main tout de suite : ramasser une arme
+			// sans qu'il se passe rien laisse croire qu'elle est
+			// inutilisable.
+			PlayerSwapWeapon(5);
 			break;
 
 			case AMO4:
-			game_catchedinit(5);
+			game_catchedinit(17);
 			o_RemoveEntityFromList(RespawnEnt);
 			RespawnTab[i].pickedup = true;
 			RespawnTab[i].Timer = RespawnTime;

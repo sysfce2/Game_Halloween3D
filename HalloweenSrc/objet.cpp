@@ -1723,6 +1723,26 @@ void o_RespawnProcess()
 			o_AddEntityToList(GUN3,-1,anim,false);
 			break;
 
+			// Le lance roquettes et ses munitions.
+			//
+			// Sans ces deux cas, la table de reapparition les portait
+			// bien mais rien ne les instanciait : l'arme etait posee
+			// dans la map et pourtant invisible.
+			case GUN4:
+			o_ClearAnimFields(&anim);
+			anim.id_list = RespawnTab[i].list_id;
+			anim.Pos = RespawnTab[i].entity_pos;
+			anim.Rot_Vel.Y = 0.15f;
+			o_AddEntityToList(GUN4,-1,anim,false);
+			break;
+
+			case AMO4:
+			o_ClearAnimFields(&anim);
+			anim.id_list = RespawnTab[i].list_id;
+			anim.Pos = RespawnTab[i].entity_pos;
+			o_AddEntityToList(AMO4,-1,anim,false);
+			break;
+
 			case AMO1:
 			o_ClearAnimFields(&anim);
 			anim.id_list = RespawnTab[i].list_id;

@@ -215,6 +215,7 @@ void	blk_PeuplerHub();
 
 // Galerie des creatures : original et conversion Blender cote a cote.
 void	blk_VueCreatures();
+void	blk_VueArmes();
 hBool	blk_IsReady();
 void	blk_MarqueProjectiles();
 hBool	blk_CelBegin();

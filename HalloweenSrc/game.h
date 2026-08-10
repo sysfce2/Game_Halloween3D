@@ -57,7 +57,10 @@ enum
 	PS_BOOTMAP,
 
 	// Galerie des creatures, mode developpeur.
-	PS_CREATURES
+	PS_CREATURES,
+
+	// Galerie des armes, mode developpeur.
+	PS_ARMES
 };
 
 //int		ProgramState;
