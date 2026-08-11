@@ -1836,16 +1836,18 @@ void m_cons_DrawCell()
 //
 //   host          ouvre la partie sur le port de net_port
 //   join <hote>   rejoint, « join localhost » pour un essai local
+// Ces commandes n'ouvrent QUE le socket.
+//
+// Elles armaient aussi gIsMultiplayer et gIsServer, deux drapeaux que
+// tout le moteur consulte : les poser depuis l'ecran de presentation
+// faisait entrer le jeu dans une machine a etats multijoueur restee
+// inachevee, et il s'arretait a l'image suivante. La couche reseau n'a
+// pas besoin d'eux pour annoncer une partie et attendre du monde ;
+// c'est au menu, quand il existera, de basculer le jeu en multijoueur
+// une fois quelqu'un connecte.
 void m_cons_host()
 {
-	gIsMultiplayer = true;
-	gIsServer = true;
-
-	if(net_udp_ServeurOuvre() == false)
-	{
-		gIsMultiplayer = false;
-		gIsServer = false;
-	}
+	net_udp_ServeurOuvre();
 }
 
 
@@ -1857,13 +1859,7 @@ void m_cons_join()
 		net_ip.string[sizeof(net_ip.string) - 1] = 0;
 	}
 
-	gIsMultiplayer = true;
-	gIsServer = false;
-
-	if(net_udp_ClientOuvre() == false)
-	{
-		gIsMultiplayer = false;
-	}
+	net_udp_ClientOuvre();
 }
 
 
@@ -1873,14 +1869,7 @@ void m_cons_join()
 //   joincode <code>  rejoint la partie portant ce code
 void m_cons_hostnet()
 {
-	gIsMultiplayer = true;
-	gIsServer = true;
-
-	if(net_udp_HotePublic() == false)
-	{
-		gIsMultiplayer = false;
-		gIsServer = false;
-	}
+	net_udp_HotePublic();
 }
 
 
@@ -1892,11 +1881,7 @@ void m_cons_joincode()
 		return;
 	}
 
-	gIsMultiplayer = true;
-	gIsServer = false;
-
-	if(net_udp_RejointCode(CmdLineArg) == false)
-		gIsMultiplayer = false;
+	net_udp_RejointCode(CmdLineArg);
 }
 
 

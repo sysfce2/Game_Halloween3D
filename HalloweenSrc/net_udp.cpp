@@ -170,6 +170,7 @@ static int		net_tirs_locaux = 0;
 
 static int net_Envoie(const void *data, int taille,
 			const struct sockaddr_in *vers);
+static float net_Horloge();
 
 // Rendez-vous. Tant qu'on attend l'adresse d'un pair on interroge le
 // serveur ; une fois qu'on l'a, on perce, puis on l'oublie.
@@ -217,7 +218,7 @@ static void net_Perce()
 	if(net_perce_actif == false)
 		return;
 
-	if(gTotalTime_msec > net_perce_fin)
+	if(net_Horloge() > net_perce_fin)
 	{
 		net_perce_actif = false;
 		return;
@@ -239,7 +240,27 @@ static void net_PerceVers(const struct sockaddr_in *cible)
 	// Trois secondes d'insistance : au dela ce n'est plus une question
 	// de patience mais de NAT symetrique, et aucun essai de plus n'y
 	// changera rien.
-	net_perce_fin = gTotalTime_msec + 3000.0f;
+	net_perce_fin = net_Horloge() + 3000.0f;
+}
+
+
+// Horloge de la couche reseau, en millisecondes depuis le lancement.
+//
+// net_Horloge() ne convient PAS : malgre son nom, ce n'est pas un
+// temps total mais un accumulateur remis a zero toutes les 250 ms pour
+// calculer le nombre d'images par seconde (display.cpp). S'en servir
+// rendait tous les delais d'ici absurdes : une annonce attendue au bout
+// de 500 ms n'etait jamais envoyee, l'ecart ne depassant jamais 250.
+//
+// disp_GetClock, lui, monte sans jamais redescendre.
+static float net_Horloge()
+{
+	static long	origine = -1;
+
+	if(origine < 0)
+		origine = disp_GetClock();
+
+	return (float)(disp_GetClock() - origine);
 }
 
 
@@ -409,7 +430,7 @@ static void net_HoteHello(const net_hello_t *h, const struct sockaddr_in *adr)
 		net_Log("%s entre, slot %d", net_places[slot].nom, slot);
 	}
 
-	net_places[slot].vu = gTotalTime_msec;
+	net_places[slot].vu = net_Horloge();
 
 	b.e.type = NET_BIENVENUE;
 	b.e.slot = (byte)slot;
@@ -450,7 +471,7 @@ static void net_HoteExpire()
 
 	for(i = 1; i < NET_MAX_JOUEURS; i++)
 	if(net_places[i].used)
-	if(gTotalTime_msec - net_places[i].vu > NET_SILENCE_MAX)
+	if(net_Horloge() - net_places[i].vu > NET_SILENCE_MAX)
 	{
 		net_Log("%s ne repond plus, place liberee",
 			net_places[i].nom);
@@ -558,7 +579,7 @@ static void net_Recoit()
 			if(slot < 0)
 				continue;
 
-			net_places[slot].vu = gTotalTime_msec;
+			net_places[slot].vu = net_Horloge();
 
 			if(e->type == NET_ADIEU)
 			{
@@ -611,7 +632,7 @@ static void net_Recoit()
 					net_places[i].a = p->a[i];
 				}
 
-				net_places[0].vu = gTotalTime_msec;
+				net_places[0].vu = net_Horloge();
 			}
 		}
 	}
@@ -685,10 +706,10 @@ static void net_RdvInterroge()
 
 	// Toutes les demi-secondes : assez pour ne pas trainer au
 	// lancement, assez peu pour ne pas marteler le serveur.
-	if(gTotalTime_msec - net_rdv_dernier < 500.0f)
+	if(net_Horloge() - net_rdv_dernier < 500.0f)
 		return;
 
-	net_rdv_dernier = gTotalTime_msec;
+	net_rdv_dernier = net_Horloge();
 
 	memset(&q, 0, sizeof(q));
 	q.protocole = RDV_PROTOCOLE;
@@ -721,10 +742,10 @@ static void net_Emet()
 	net_RdvInterroge();
 	net_Perce();
 
-	if(gTotalTime_msec - net_dernier_envoi < NET_PERIODE_MS)
+	if(net_Horloge() - net_dernier_envoi < NET_PERIODE_MS)
 		return;
 
-	net_dernier_envoi = gTotalTime_msec;
+	net_dernier_envoi = net_Horloge();
 
 	if(net_hote)
 	{
@@ -898,7 +919,7 @@ void net_udp_Process()
 	if(net_hote)
 		net_HoteExpire();
 	else if(net_mon_slot >= 0
-		&& gTotalTime_msec - net_places[0].vu > NET_SILENCE_MAX)
+		&& net_Horloge() - net_places[0].vu > NET_SILENCE_MAX)
 	{
 		net_Log("l'hote ne repond plus");
 		net_udp_Ferme();

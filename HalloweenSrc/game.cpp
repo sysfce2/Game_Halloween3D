@@ -1,5 +1,6 @@
 
 #include "alloween.h" //was .cpp ?? by farox
+#include "net_udp.h"
 #include "musicplayer.h"
 
 int		ProgramState;
@@ -1190,6 +1191,7 @@ void g_LoadMultiMap()
 
 hBool GameProcess()
 {
+
 	pEntity	PlayerEnt = NULL;
 
 	// trouve l'entitee du joueur si disponible

@@ -915,6 +915,29 @@ int main(int argc, char **argv)
 	//glutMainLoop();
 	
 	
+	// Commandes passees en ligne d'arguments, convention Quake :
+	// tout argument commencant par « + » est joue comme s'il avait ete
+	// tape dans la console, une fois le jeu pret.
+	//
+	//   Halloween\ 3D +hostnet
+	//   Halloween\ 3D "+joincode ABC234"
+	//
+	// La console ne peut pas etre pilotee autrement que par le clavier
+	// de la fenetre : sans cela, ni essai automatique, ni serveur lance
+	// par un script.
+	{
+		int	i;
+
+		for(i = 1; i < argc; i++)
+		{
+			if(argv[i][0] != '+')
+				continue;
+
+			m_ConsPrint((char *)"argument: %s\n", argv[i] + 1);
+			m_ConsoleFindCommand(argv[i] + 1);
+		}
+	}
+
 	while(1)
 	{
 		if(GameProcess())

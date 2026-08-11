@@ -1,5 +1,6 @@
 
 #include "alloween.h"
+#include "net_udp.h"
 
 #ifdef H_WIN
 #include "misc/Glext.h"
@@ -1366,6 +1367,19 @@ void gl_ClearScreen()
 
 void gl_SwapBuffer()
 {
+	// Le reseau, une fois par image.
+	//
+	// Ici et pas ailleurs : c'est le seul point que TOUTES les images
+	// traversent, quel que soit l'ecran. Place dans GameProcess, le
+	// pompage n'etait appele qu'une poignee de fois hors partie, les
+	// menus tournant dans leur propre boucle : l'annonce au serveur de
+	// rendez-vous ne partait donc jamais, alors que c'est justement
+	// depuis le menu qu'on ouvre une partie et qu'on attend du monde.
+	//
+	// Les deux appels ne font rien tant qu'aucune partie n'est ouverte.
+	net_udp_Process();
+	net_AvatarsProcess();
+
 	if(gIsServer && net_dedicated.value)
 		return;
 

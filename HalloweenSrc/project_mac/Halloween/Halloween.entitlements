@@ -6,5 +6,23 @@
 	<true/>
 	<key>com.apple.security.files.user-selected.read-write</key>
 	<true/>
+
+	<!-- Le multijoueur.
+
+	     Sous bac a sable, un programme n'a le droit NI d'ouvrir une
+	     connexion sortante, ni d'ecouter, tant qu'il ne l'a pas
+	     demande. Sans ces deux cles, bind() echoue avec « port deja
+	     pris » alors que le port est libre : le systeme refuse, il ne
+	     dit pas pourquoi.
+
+	     server : l'hote ecoute sur son port de jeu.
+	     client : l'invite sort vers l'hote et vers le rendez-vous.
+
+	     Les deux sont necessaires : le jeu tient les deux roles selon
+	     qu'on ouvre une partie ou qu'on en rejoint une. -->
+	<key>com.apple.security.network.server</key>
+	<true/>
+	<key>com.apple.security.network.client</key>
+	<true/>
 </dict>
 </plist>
