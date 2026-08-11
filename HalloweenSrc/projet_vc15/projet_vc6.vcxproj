@@ -180,6 +180,7 @@ if exist "$(SDL2MIXERDIR)\lib\$(PlatformShortName)\SDL2_mixer.dll" copy /Y "$(SD
     <ClCompile Include="..\main_sdl.cpp" />
     <ClCompile Include="..\maths.cpp" />
     <ClCompile Include="..\menu.cpp" />
+    <ClCompile Include="..\menu_mode.cpp" />
     <ClCompile Include="..\menu_init.cpp" />
     <ClCompile Include="..\menu_sel.cpp" />
     <ClCompile Include="..\monster.cpp" />

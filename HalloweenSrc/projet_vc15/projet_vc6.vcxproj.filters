@@ -84,6 +84,7 @@
     <ClCompile Include="..\menu.cpp">
       <Filter>1- Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\menu_mode.cpp" />
     <ClCompile Include="..\menu_init.cpp">
       <Filter>1- Source Files</Filter>
     </ClCompile>

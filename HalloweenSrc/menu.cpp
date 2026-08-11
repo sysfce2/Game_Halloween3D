@@ -156,9 +156,12 @@ void menu_ClickedA_PRES()
 
 	if(MenuType[0].Activated)
 	{
+		// « START GAME » ouvre le choix du mode plutot que de filer
+		// droit en solo : c'est la seule porte du menu, et il y a
+		// desormais trois facons de jouer.
 		ds_PlaySound(4);
-		menu_InitConfig_SETSLOTGAME();
-		ProgramState=PS_SETSLOTGAME;
+		mode_Init();
+		ProgramState = PS_MODEJEU;
 		return;
 	}
 

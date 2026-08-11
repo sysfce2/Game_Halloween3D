@@ -1495,6 +1495,13 @@ hBool GameProcess()
 		ProgramState = PS_PRES;
 		break;
 
+		case PS_MODEJEU:
+		mode_Process();
+		m_ConsoleProcess();
+		m_ReadInputs(&MouseInput);
+		m_ProcessInputs(MouseInput);
+		break;
+
 		case PS_PRES:
 		game_EngineProcess();
 		DrawGameTitle();

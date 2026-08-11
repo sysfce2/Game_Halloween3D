@@ -50,6 +50,7 @@ add_executable(halloween
         maths.cpp
         menu.cpp
         menu_init.cpp
+        menu_mode.cpp
         menu_sel.cpp
         monster.cpp
         mskmodel.cpp

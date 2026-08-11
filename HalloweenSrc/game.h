@@ -56,6 +56,9 @@ enum
 	// Demarrage direct sur la map centrale, sans presentation.
 	PS_BOOTMAP,
 
+	// Choix du mode : solo, multijoueur, edition.
+	PS_MODEJEU,
+
 	// Galerie des creatures, mode developpeur.
 	PS_CREATURES,
 
@@ -69,6 +72,10 @@ enum
 // Le menu est-il pose sur la map centrale, en transparence ?
 hBool	game_MenuSurMap();
 void	game_FondMenu();
+
+// Ecran de choix du mode. Voir menu_mode.cpp.
+void	mode_Init();
+void	mode_Process();
 
 int		game_Load2D(char *name);
 void	game_Load2D_game_icons();

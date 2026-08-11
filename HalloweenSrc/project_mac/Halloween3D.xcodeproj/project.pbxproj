@@ -73,6 +73,7 @@
 		F92D9DA01F52542800A37BB2 /* maths.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F98EDBE31F518DB9009A518F /* maths.cpp */; };
 		F92D9DA11F52542800A37BB2 /* maths.h in Sources */ = {isa = PBXBuildFile; fileRef = F98EDBBA1F518DB3009A518F /* maths.h */; };
 		F92D9DA21F52542800A37BB2 /* menu_init.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F98EDBA51F518DB1009A518F /* menu_init.cpp */; };
+		FEED00031F52542800A37BB2 /* menu_mode.cpp in Sources */ = {isa = PBXBuildFile; fileRef = FEED00041F518DB1009A518F /* menu_mode.cpp */; };
 		F92D9DA31F52542800A37BB2 /* menu_init.h in Sources */ = {isa = PBXBuildFile; fileRef = F98EDBDC1F518DB8009A518F /* menu_init.h */; };
 		F92D9DA41F52542800A37BB2 /* menu_sel.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F98EDBEF1F518DBB009A518F /* menu_sel.cpp */; };
 		F92D9DA51F52542800A37BB2 /* menu_sel.h in Sources */ = {isa = PBXBuildFile; fileRef = F98EDBE11F518DB9009A518F /* menu_sel.h */; };
@@ -275,6 +276,7 @@
 		F98EDBA11F518DB1009A518F /* shader.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = shader.cpp; path = ../../shader.cpp; sourceTree = "<group>"; };
 		F98EDBA31F518DB1009A518F /* menu.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = menu.h; path = ../../menu.h; sourceTree = "<group>"; };
 		F98EDBA51F518DB1009A518F /* menu_init.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = menu_init.cpp; path = ../../menu_init.cpp; sourceTree = "<group>"; };
+		FEED00041F518DB1009A518F /* menu_mode.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = menu_mode.cpp; path = ../../menu_mode.cpp; sourceTree = "<group>"; };
 		F98EDBA61F518DB1009A518F /* console.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = console.cpp; path = ../../console.cpp; sourceTree = "<group>"; };
 		F98EDBA71F518DB1009A518F /* sorting.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = sorting.h; path = ../../sorting.h; sourceTree = "<group>"; };
 		F98EDBA81F518DB1009A518F /* story.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = story.cpp; path = ../../story.cpp; sourceTree = "<group>"; };
@@ -617,6 +619,7 @@
 				F98EDBE31F518DB9009A518F /* maths.cpp */,
 				F98EDBBA1F518DB3009A518F /* maths.h */,
 				F98EDBA51F518DB1009A518F /* menu_init.cpp */,
+				FEED00041F518DB1009A518F /* menu_mode.cpp */,
 				F98EDBDC1F518DB8009A518F /* menu_init.h */,
 				F98EDBEF1F518DBB009A518F /* menu_sel.cpp */,
 				F98EDBE11F518DB9009A518F /* menu_sel.h */,
@@ -1000,6 +1003,7 @@
 				F92D9DA01F52542800A37BB2 /* maths.cpp in Sources */,
 				F92D9DA11F52542800A37BB2 /* maths.h in Sources */,
 				F92D9DA21F52542800A37BB2 /* menu_init.cpp in Sources */,
+				FEED00031F52542800A37BB2 /* menu_mode.cpp in Sources */,
 				F92D9DA31F52542800A37BB2 /* menu_init.h in Sources */,
 				F92D9DA41F52542800A37BB2 /* menu_sel.cpp in Sources */,
 				F92D9DA51F52542800A37BB2 /* menu_sel.h in Sources */,

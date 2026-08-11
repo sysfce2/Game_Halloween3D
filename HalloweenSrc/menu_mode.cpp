@@ -1,0 +1,220 @@
+/************************************************************************
+ *	Halloween - choix du mode de jeu				*
+ *									*
+ *	Solo, multijoueur, edition. Trois portes la ou il n'y en avait	*
+ *	qu'une.								*
+ *									*
+ *	Pourquoi un ecran plutot qu'une commande console			*
+ *									*
+ *	Ouvrir une partie en reseau depuis la console revenait a armer	*
+ *	gIsMultiplayer et gIsServer au milieu de n'importe quel etat du	*
+ *	jeu : le moteur entrait alors dans une machine a etats		*
+ *	multijoueur restee inachevee, et s'arretait a l'image suivante.	*
+ *	Un etat de programme a lui, traverse dans l'ordre, retire le	*
+ *	probleme au lieu de le contourner.				*
+ *									*
+ *	Pourquoi du texte et pas des images				*
+ *									*
+ *	Le menu d'origine est fait de textures : une par bouton, dans	*
+ *	deux etats. Ajouter trois entrees demanderait six images, et	*
+ *	les traduire autant. Le texte se lit tout de suite, se traduit	*
+ *	en une ligne, et se navigue au clavier comme a la manette.	*
+ ************************************************************************/
+
+#include "alloween.cpp"
+#include "net_udp.h"
+
+
+static int	mode_choix = 0;
+static float	mode_repos = 0.0f;	// anti-repetition des touches
+
+#define MODE_NB		4
+
+#define MODE_SOLO	0
+#define MODE_MULTI	1
+#define MODE_EDIT	2
+#define MODE_RETOUR	3
+
+
+static const char	*mode_titre[MODE_NB] =
+{
+	"PARTIE SOLO",
+	"MULTIJOUEUR",
+	"MODE EDITION",
+	"RETOUR"
+};
+
+static const char	*mode_note[MODE_NB] =
+{
+	"Le manoir, ses creatures et les neuf lettres a rassembler",
+	"Ouvre une partie et donne un code a partager, jusqu'a 4 joueurs",
+	"Poser et retirer des blocs, construire ses propres decors",
+	""
+};
+
+
+void mode_Init()
+{
+	mode_choix = 0;
+	mode_repos = 0.0f;
+}
+
+
+// Une touche tenue ne doit pas faire defiler la liste d'un bout a
+// l'autre : on impose un repos entre deux prises en compte.
+static hBool mode_Repos()
+{
+	if(mode_repos > 0.0f)
+	{
+		mode_repos -= gFrameTime_msec;
+		return true;
+	}
+
+	return false;
+}
+
+
+static void mode_Lance(int quoi)
+{
+	ds_PlaySound(4);
+
+	switch(quoi)
+	{
+		case MODE_SOLO:
+		// Exactement ce que faisait « START GAME » : le choix de
+		// l'emplacement de sauvegarde, puis la partie.
+		editmode.value = 0.0f;
+		menu_InitConfig_SETSLOTGAME();
+		ProgramState = PS_SETSLOTGAME;
+		break;
+
+		case MODE_MULTI:
+		// On ouvre la partie et l'on annonce au serveur de rendez-vous.
+		// Le code s'affiche ici meme des qu'il arrive ; on entre dans
+		// le jeu sans attendre, les invites rejoignent en cours de
+		// route.
+		editmode.value = 0.0f;
+		net_udp_HotePublic();
+		break;
+
+		case MODE_EDIT:
+		editmode.value = 1.0f;
+		menu_InitConfig_SETSLOTGAME();
+		ProgramState = PS_SETSLOTGAME;
+		break;
+
+		case MODE_RETOUR:
+		net_udp_Ferme();
+		menu_InitPresentation();
+		ProgramState = PS_PRES;
+		break;
+	}
+}
+
+
+void mode_Process()
+{
+	int	i;
+	int	ligne;
+
+	// --- fond et titre ---
+
+	game_FondMenu();
+
+	g_DispCenterString(17, 4, (char *)"CHOISIR UN MODE");
+
+	// --- la liste ---
+
+	ligne = 8;
+
+	for(i = 0; i < MODE_NB; i++)
+	{
+		char	tampon[128];
+
+		// Le choix courant est encadre : sans repere, une liste de
+		// texte ne dit pas ou l'on se trouve.
+		if(i == mode_choix)
+			snprintf(tampon, sizeof(tampon), "> %s <", mode_titre[i]);
+		else
+			snprintf(tampon, sizeof(tampon), "%s", mode_titre[i]);
+
+		g_DispCenterString(i == mode_choix ? 17 : 14, ligne,
+			(char *)tampon);
+
+		if(i == mode_choix && mode_note[i][0])
+			g_DispCenterString(14, ligne + 1, (char *)mode_note[i]);
+
+		ligne += 3;
+	}
+
+	// --- l'etat du reseau, quand il y en a un ---
+
+	if(net_udp_Actif())
+	{
+		const char	*code = net_udp_Code();
+
+		if(code && *code)
+		{
+			char	tampon[128];
+
+			snprintf(tampon, sizeof(tampon), "CODE DE LA PARTIE : %s",
+				code);
+			g_DispCenterString(17, 22, (char *)tampon);
+			g_DispCenterString(14, 23,
+				(char *)"a partager ; les autres tapent joincode CODE");
+		}
+		else
+			g_DispCenterString(14, 22,
+				(char *)"ouverture de la partie...");
+
+		{
+			char	tampon[64];
+
+			snprintf(tampon, sizeof(tampon), "%d joueur(s) sur 4",
+				net_udp_NbJoueurs());
+			g_DispCenterString(14, 24, (char *)tampon);
+		}
+	}
+
+	// --- navigation ---
+
+	if(mode_Repos() == false)
+	{
+		int	avant = mode_choix;
+
+		if(di_IsKeyActivated(gGameIdKeys[0], MouseInput)
+			|| IN_IsPressed(SDL_SCANCODE_UP))
+			mode_choix--;
+
+		if(di_IsKeyActivated(gGameIdKeys[1], MouseInput)
+			|| IN_IsPressed(SDL_SCANCODE_DOWN))
+			mode_choix++;
+
+		if(mode_choix < 0)
+			mode_choix = MODE_NB - 1;
+		if(mode_choix >= MODE_NB)
+			mode_choix = 0;
+
+		if(mode_choix != avant)
+		{
+			ds_PlaySound(1);
+			mode_repos = 180.0f;
+		}
+
+		if(IN_IsPressed(SDL_SCANCODE_RETURN)
+			|| IN_IsPressed(SDL_SCANCODE_KP_ENTER)
+			|| di_IsKeyActivated(gGameIdKeys[4], MouseInput))
+		{
+			mode_repos = 400.0f;
+			mode_Lance(mode_choix);
+			return;
+		}
+
+		if(IN_IsPressed(SDL_SCANCODE_ESCAPE))
+		{
+			mode_repos = 400.0f;
+			mode_Lance(MODE_RETOUR);
+			return;
+		}
+	}
+}
