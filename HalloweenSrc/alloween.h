@@ -350,6 +350,8 @@ extern	cvar_t	net_svname;
 extern	cvar_t	net_password;
 extern	cvar_t	net_gametype;
 extern	cvar_t	net_dedicated;
+extern	cvar_t	net_rdvip;
+extern	cvar_t	net_rdvport;
 extern	cvar_t	notextures;
 extern	cvar_t	bestscore1;
 extern	cvar_t	bestscore2;

@@ -88,4 +88,12 @@ void	net_AvatarsProcess();
 hBool	net_EstAvatarDistant(pEntity Ent);
 
 
+// Passer par le serveur de rendez-vous plutot que par une adresse en
+// clair : l'hote obtient un code, l'invite le saisit. Voir net_rdv.h
+// pour le mecanisme et ses limites.
+hBool	net_udp_HotePublic();
+hBool	net_udp_RejointCode(const char *code);
+const char *net_udp_Code();
+
+
 #endif // NET_UDP_INCLUDED

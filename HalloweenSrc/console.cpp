@@ -169,6 +169,10 @@ cvar_t		net_svname = {C_NETSERVERNAME, "HalloweenServer"};
 cvar_t		net_password = {C_NETPASSWORD, "SALEDEP"};
 cvar_t		net_gametype = {C_NETGAMETYPE, "0"};
 cvar_t		net_dedicated = {C_NETDEDICATED, "0"};
+// Serveur de rendez-vous : il ne fait que mettre les joueurs en
+// relation, le jeu circule ensuite en direct.
+cvar_t		net_rdvip = {C_NETRDVIP, "halloween.jmapp.com"};
+cvar_t		net_rdvport = {C_NETRDVPORT, "24660"};
 cvar_t		notextures = {C_NOTEXTURES,"0"};
 cvar_t		bestscore1 = {C_BESTSCORE1,"0"};
 cvar_t		bestscore2 = {C_BESTSCORE2,"0"};
@@ -967,6 +971,8 @@ void m_RegisterConsoleCmd()
 	Cmd_AddCommand(MAP,m_cons_map);
 	Cmd_AddCommand(SVSTART,m_cons_host);
 	Cmd_AddCommand(CLJOIN,m_cons_join);
+	Cmd_AddCommand(SVHOSTNET,m_cons_hostnet);
+	Cmd_AddCommand(CLJOINCODE,m_cons_joincode);
 	Cmd_AddCommand(DRAWFACE,m_cons_DrawFace);
 	Cmd_AddCommand(DRAWTRIS,m_cons_DrawTris);
 	Cmd_AddCommand(DRAWGUN,m_cons_DrawGun);
@@ -1116,6 +1122,8 @@ void m_RegisterConsoleVar()
 	Cvar_RegisterVariable(&terminator);
 	Cvar_RegisterVariable(&net_port);
 	Cvar_RegisterVariable(&net_ip);
+	Cvar_RegisterVariable(&net_rdvip);
+	Cvar_RegisterVariable(&net_rdvport);
 	Cvar_RegisterVariable(&net_mapid);
 	Cvar_RegisterVariable(&net_clname);
 	Cvar_RegisterVariable(&net_svname);
@@ -1856,6 +1864,39 @@ void m_cons_join()
 	{
 		gIsMultiplayer = false;
 	}
+}
+
+
+// Les memes, en passant par le serveur de rendez-vous.
+//
+//   hostnet          ouvre et annonce ; le code s'affiche dans la console
+//   joincode <code>  rejoint la partie portant ce code
+void m_cons_hostnet()
+{
+	gIsMultiplayer = true;
+	gIsServer = true;
+
+	if(net_udp_HotePublic() == false)
+	{
+		gIsMultiplayer = false;
+		gIsServer = false;
+	}
+}
+
+
+void m_cons_joincode()
+{
+	if(CmdLineArg == NULL)
+	{
+		m_ConsPrint("joincode <code de la partie>");
+		return;
+	}
+
+	gIsMultiplayer = true;
+	gIsServer = false;
+
+	if(net_udp_RejointCode(CmdLineArg) == false)
+		gIsMultiplayer = false;
 }
 
 

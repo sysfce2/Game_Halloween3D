@@ -32,6 +32,8 @@
 #define	MAP					"map"
 #define	SVSTART				"host"
 #define	CLJOIN				"join"
+#define	SVHOSTNET			"hostnet"
+#define	CLJOINCODE			"joincode"
 #define	DRAWFPS				"drawfps"
 #define	PVEL				"pvel"
 #define	CVEL				"cvel"
@@ -162,6 +164,8 @@
 #define	C_NETPASSWORD		"password"
 #define	C_NETGAMETYPE		"gametype"
 #define	C_NETDEDICATED		"sv_dedicated"
+#define	C_NETRDVIP			"net_rdv"
+#define	C_NETRDVPORT			"net_rdvport"
 #define	C_NOTEXTURES		"notextures"
 #define	C_BESTSCORE1		"bestscore1"
 #define	C_BESTSCORE2		"bestscore2"
@@ -229,6 +233,8 @@ void	m_cons_DrawCell();
 void	m_cons_map();
 void	m_cons_host();
 void	m_cons_join();
+void	m_cons_hostnet();
+void	m_cons_joincode();
 void	m_cons_Noclip();
 void	m_cons_JumpStep();
 void	m_cons_groundacc();

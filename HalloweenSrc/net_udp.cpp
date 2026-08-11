@@ -41,6 +41,7 @@
 
 #include "alloween.h"
 #include "net_udp.h"
+#include "net_rdv.h"
 
 #include <string.h>
 
@@ -78,7 +79,8 @@ enum
 	NET_REFUS,		// hote -> invite : non, et voici pourquoi
 	NET_ETAT_UN,		// invite -> hote : voici mon avatar
 	NET_ETAT_TOUS,		// hote -> invites : voici tout le monde
-	NET_ADIEU		// des deux cotes : je m'en vais
+	NET_ADIEU,		// des deux cotes : je m'en vais
+	NET_PERCE		// vers le pair : ouvre un trou dans ma box
 };
 
 // En-tete commun. Le champ protocole en tete permet de refuser
@@ -165,6 +167,80 @@ static struct sockaddr_in net_adr_hote;
 static net_joueur_t	net_vue[NET_MAX_JOUEURS];
 static int		net_arme_locale = 0;
 static int		net_tirs_locaux = 0;
+
+static int net_Envoie(const void *data, int taille,
+			const struct sockaddr_in *vers);
+
+// Rendez-vous. Tant qu'on attend l'adresse d'un pair on interroge le
+// serveur ; une fois qu'on l'a, on perce, puis on l'oublie.
+static hBool		net_rdv_attend = false;
+static struct sockaddr_in net_rdv_adr;
+static char		net_rdv_code[RDV_CODE_LEN + 2] = { 0 };
+static float		net_rdv_dernier = 0.0f;
+static float		net_perce_fin = 0.0f;
+static struct sockaddr_in net_perce_cible;
+static hBool		net_perce_actif = false;
+
+
+static hBool net_Resout(const char *nom, int port, struct sockaddr_in *out)
+{
+	struct addrinfo	indices;
+	struct addrinfo	*res = NULL;
+	char		p[16];
+
+	memset(&indices, 0, sizeof(indices));
+	indices.ai_family = AF_INET;
+	indices.ai_socktype = SOCK_DGRAM;
+
+	snprintf(p, sizeof(p), "%d", port);
+
+	if(getaddrinfo(nom, p, &indices, &res) != 0 || res == NULL)
+		return false;
+
+	memcpy(out, res->ai_addr, sizeof(*out));
+	freeaddrinfo(res);
+
+	return true;
+}
+
+
+// Le percage proprement dit.
+//
+// On envoie quelques paquets vides vers le pair. Ils seront presque tous
+// jetes par sa box, et ce n'est pas grave : ce ne sont pas eux qui
+// comptent, c'est le fait de SORTIR qui ouvre, dans notre propre box, le
+// chemin du retour. Sans cela le premier paquet du pair serait rejete.
+static void net_Perce()
+{
+	net_entete_t	p;
+
+	if(net_perce_actif == false)
+		return;
+
+	if(gTotalTime_msec > net_perce_fin)
+	{
+		net_perce_actif = false;
+		return;
+	}
+
+	memset(&p, 0, sizeof(p));
+	p.type = NET_PERCE;
+	p.protocole = NET_PROTOCOLE;
+
+	net_Envoie(&p, sizeof(p), &net_perce_cible);
+}
+
+
+static void net_PerceVers(const struct sockaddr_in *cible)
+{
+	net_perce_cible = *cible;
+	net_perce_actif = true;
+
+	// Trois secondes d'insistance : au dela ce n'est plus une question
+	// de patience mais de NAT symetrique, et aucun essai de plus n'y
+	// changera rien.
+	net_perce_fin = gTotalTime_msec + 3000.0f;
+}
 
 
 static void net_Log(const char *fmt, ...)
@@ -408,6 +484,65 @@ static void net_Recoit()
 
 		net_entete_t	*e = (net_entete_t *)tampon;
 
+		// Les reponses du rendez-vous arrivent sur le MEME socket que
+		// le jeu : c'est indispensable, la box ne fabrique une
+		// correspondance que pour le socket qui a emis. On les trie
+		// donc ici, avant tout le reste.
+		if(e->type >= RDV_HOTE && e->type <= RDV_ERREUR
+			&& n >= (int)sizeof(rdv_entete_t))
+		{
+			rdv_pair_t	*r = (rdv_pair_t *)tampon;
+
+			if(e->type == RDV_CODE)
+			{
+				if(strcmp(net_rdv_code, r->e.code) != 0)
+				{
+					strncpy(net_rdv_code, r->e.code, RDV_CODE_LEN);
+					net_rdv_code[RDV_CODE_LEN] = 0;
+					net_Log("partie ouverte, code %s", net_rdv_code);
+				}
+			}
+			else if(e->type == RDV_PAIR && n >= (int)sizeof(rdv_pair_t))
+			{
+				struct sockaddr_in	pair;
+
+				memset(&pair, 0, sizeof(pair));
+				pair.sin_family = AF_INET;
+				pair.sin_addr.s_addr = r->ip;
+				pair.sin_port = r->port;
+
+				net_Log("pair annonce : %s:%d",
+					inet_ntoa(pair.sin_addr),
+					(int)ntohs(pair.sin_port));
+
+				net_PerceVers(&pair);
+
+				// L'invite peut des lors parler a l'hote : ses
+				// HELLO feront eux memes le reste du percage.
+				if(net_hote == false)
+				{
+					net_adr_hote = pair;
+					net_rdv_attend = false;
+				}
+			}
+			else if(e->type == RDV_ERREUR && n >= (int)sizeof(rdv_pair_t))
+			{
+				if(r->motif == RDV_ERR_INCONNU)
+					net_Log("code inconnu : %s", net_rdv_code);
+				else if(r->motif == RDV_ERR_PLEIN)
+					net_Log("le rendez-vous est plein");
+				else
+					net_Log("rendez-vous : version depareillee");
+
+				net_rdv_attend = false;
+			}
+
+			continue;
+		}
+
+		if(e->type == NET_PERCE)
+			continue;
+
 		if(net_hote)
 		{
 			int	slot;
@@ -541,8 +676,51 @@ void net_udp_Marque(int slot, int points)
 }
 
 
+static void net_RdvInterroge()
+{
+	rdv_entete_t	q;
+
+	if(net_rdv_attend == false)
+		return;
+
+	// Toutes les demi-secondes : assez pour ne pas trainer au
+	// lancement, assez peu pour ne pas marteler le serveur.
+	if(gTotalTime_msec - net_rdv_dernier < 500.0f)
+		return;
+
+	net_rdv_dernier = gTotalTime_msec;
+
+	memset(&q, 0, sizeof(q));
+	q.protocole = RDV_PROTOCOLE;
+
+	if(net_hote)
+	{
+		// L'hote se re-annonce sans fin. La repetition prouve qu'il
+		// est toujours la ET maintient ouverte la correspondance de
+		// sa box, qu'une inactivite de trente secondes refermerait.
+		q.type = RDV_HOTE;
+
+		// Ce que la page web affichera. L'effectif est recalcule a
+		// chaque annonce : elle se met donc a jour toute seule quand
+		// quelqu'un entre ou sort.
+		strncpy(q.nom, net_svname.string, RDV_NOM_MAX - 1);
+		q.joueurs = (unsigned char)net_udp_NbJoueurs();
+	}
+	else
+	{
+		q.type = RDV_JOIN;
+		strncpy(q.code, net_rdv_code, RDV_CODE_LEN);
+	}
+
+	net_Envoie(&q, sizeof(q), &net_rdv_adr);
+}
+
+
 static void net_Emet()
 {
+	net_RdvInterroge();
+	net_Perce();
+
 	if(gTotalTime_msec - net_dernier_envoi < NET_PERIODE_MS)
 		return;
 
@@ -561,6 +739,10 @@ static void net_Emet()
 	}
 	else if(net_mon_slot < 0)
 	{
+		// Rien a qui parler tant que le rendez-vous n'a pas repondu.
+		if(net_rdv_attend)
+			return;
+
 		// Pas encore admis : on frappe a la porte, et l'on continue
 		// tant qu'on n'a pas de reponse. Le paquet peut se perdre.
 		net_hello_t	h;
@@ -780,4 +962,70 @@ const net_joueur_t *net_udp_Joueur(int slot)
 int net_udp_MonSlot()
 {
 	return net_mon_slot;
+}
+
+
+//======================================================================
+//	Passer par le rendez-vous
+//======================================================================
+
+hBool net_udp_HotePublic()
+{
+	if(net_udp_ServeurOuvre() == false)
+		return false;
+
+	if(net_Resout(net_rdvip.string, (int)net_rdvport.value,
+		&net_rdv_adr) == false)
+	{
+		net_Log("rendez-vous introuvable : %s", net_rdvip.string);
+		net_udp_Ferme();
+		return false;
+	}
+
+	net_rdv_code[0] = 0;
+	net_rdv_attend = true;
+	net_rdv_dernier = 0.0f;
+
+	net_Log("annonce de la partie a %s", net_rdvip.string);
+
+	return true;
+}
+
+
+hBool net_udp_RejointCode(const char *code)
+{
+	if(!code || !*code)
+		return false;
+
+	if(net_udp_ClientOuvre() == false)
+		return false;
+
+	if(net_Resout(net_rdvip.string, (int)net_rdvport.value,
+		&net_rdv_adr) == false)
+	{
+		net_Log("rendez-vous introuvable : %s", net_rdvip.string);
+		net_udp_Ferme();
+		return false;
+	}
+
+	strncpy(net_rdv_code, code, RDV_CODE_LEN);
+	net_rdv_code[RDV_CODE_LEN] = 0;
+
+	// On efface l'adresse posee par net_udp_ClientOuvre : c'est le
+	// rendez-vous qui donnera la vraie, et parler avant serait parler
+	// dans le vide.
+	memset(&net_adr_hote, 0, sizeof(net_adr_hote));
+
+	net_rdv_attend = true;
+	net_rdv_dernier = 0.0f;
+
+	net_Log("recherche de la partie %s", net_rdv_code);
+
+	return true;
+}
+
+
+const char *net_udp_Code()
+{
+	return net_rdv_code;
 }
