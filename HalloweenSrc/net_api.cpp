@@ -401,8 +401,18 @@ void net_DispCode()
 		}
 		espace[n] = 0;
 
+		// UNE SEULE police, encore.
+		//
+		// J'avais mis le code en 28 et le reste en 14 : les lignes se
+		// comptent en hauteur de police, donc « en attente d'un
+		// joueur » est venu se poser SUR le code. Exactement la faute
+		// que je venais de corriger dans le menu, refaite deux ecrans
+		// plus loin.
+		//
+		// Le code ressort par les crochets et l'espacement, pas par la
+		// taille.
 		g_DispCenterString(14, 2, (char *)"CODE DE LA PARTIE");
-		g_DispCenterString(28, 2, (char *)espace);
+		g_DispCenterString(14, 3, (char *)"[  %s  ]", espace);
 		g_DispCenterString(14, 5,
 			(char *)"en attente d'un joueur...");
 	}
