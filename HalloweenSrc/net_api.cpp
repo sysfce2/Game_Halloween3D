@@ -118,6 +118,139 @@ void sv_Destroy()
 static int	net_tirs_vus[NET_MAX_JOUEURS];
 
 
+/************************************************************************
+ *	Lissage des avatars distants					*
+ *									*
+ *	Les positions arrivent vingt fois par seconde, le jeu en
+ *	dessine soixante : posee telle quelle, la creature avance par
+ *	sauts de trois images. On garde donc les DEUX dernieres
+ *	positions connues et on se place entre elles.
+ *									*
+ *	On part de la position AFFICHEE et non de la derniere recue :
+ *	si un paquet arrive avant la fin du trajet precedent, repartir
+ *	de la cible produirait un a-coup en arriere.
+ ************************************************************************/
+
+typedef struct
+{
+	int	vu;		// dernier compteur traite
+	vect_t	pos0, pos1;
+	vect_t	rot0, rot1;
+	float	t0;		// horloge a la reception de pos1
+	float	duree;		// intervalle observe entre deux paquets
+	hBool	amorce;
+
+} net_lissage_t;
+
+static net_lissage_t	net_lisse[NET_MAX_JOUEURS];
+
+
+static float net_Horloge2()
+{
+	static long	origine = -1;
+
+	if(origine < 0)
+		origine = disp_GetClock();
+
+	return (float)(disp_GetClock() - origine);
+}
+
+
+// Interpolation d'un angle par le PLUS COURT chemin.
+//
+// De 350 a 10 degres, la difference brute vaut -340 : la creature ferait
+// presque un tour complet a l'envers pour aller la ou il suffisait de
+// tourner de vingt degres.
+static float net_LerpAngle(float a, float b, float k)
+{
+	float	d = b - a;
+
+	while(d > 180.0f)	d -= 360.0f;
+	while(d < -180.0f)	d += 360.0f;
+
+	return a + d * k;
+}
+
+
+// Range une position recue, et rend la position a afficher maintenant.
+static void net_Lissage(int slot, const net_joueur_t *j,
+			vect_t *pos, vect_t *rot)
+{
+	net_lissage_t	*L = &net_lisse[slot];
+	float		maintenant = net_Horloge2();
+	float		k;
+
+	if(L->amorce == false || j->maj == 0)
+	{
+		L->amorce = true;
+		L->vu = j->maj;
+		L->pos0.X = L->pos1.X = j->x;
+		L->pos0.Y = L->pos1.Y = j->y;
+		L->pos0.Z = L->pos1.Z = j->z;
+		L->rot0.X = L->rot1.X = j->rx;
+		L->rot0.Y = L->rot1.Y = j->ry;
+		L->rot0.Z = L->rot1.Z = j->rz;
+		L->t0 = maintenant;
+		L->duree = 50.0f;
+	}
+	else if(j->maj != L->vu)
+	{
+		// Nouvel etat : le trajet en cours devient le point de depart,
+		// pris la ou il en est reellement.
+		float	ecoule = maintenant - L->t0;
+
+		if(L->duree > 0.0f)
+		{
+			k = ecoule / L->duree;
+			if(k < 0.0f) k = 0.0f;
+			if(k > 1.0f) k = 1.0f;
+		}
+		else
+			k = 1.0f;
+
+		L->pos0.X = L->pos0.X + (L->pos1.X - L->pos0.X) * k;
+		L->pos0.Y = L->pos0.Y + (L->pos1.Y - L->pos0.Y) * k;
+		L->pos0.Z = L->pos0.Z + (L->pos1.Z - L->pos0.Z) * k;
+		L->rot0.X = net_LerpAngle(L->rot0.X, L->rot1.X, k);
+		L->rot0.Y = net_LerpAngle(L->rot0.Y, L->rot1.Y, k);
+		L->rot0.Z = net_LerpAngle(L->rot0.Z, L->rot1.Z, k);
+
+		L->pos1.X = j->x;
+		L->pos1.Y = j->y;
+		L->pos1.Z = j->z;
+		L->rot1.X = j->rx;
+		L->rot1.Y = j->ry;
+		L->rot1.Z = j->rz;
+
+		// L'intervalle est MESURE, pas suppose : il suit la cadence
+		// reelle, qui varie avec la charge et la latence. Borne des deux
+		// cotes, sans quoi une coupure d'une seconde ferait glisser la
+		// creature au ralenti pendant tout ce temps.
+		L->duree = ecoule;
+		if(L->duree < 20.0f)	L->duree = 20.0f;
+		if(L->duree > 300.0f)	L->duree = 300.0f;
+
+		L->t0 = maintenant;
+		L->vu = j->maj;
+	}
+
+	k = (L->duree > 0.0f) ? (maintenant - L->t0) / L->duree : 1.0f;
+
+	if(k < 0.0f) k = 0.0f;
+	if(k > 1.0f) k = 1.0f;	// pas d'extrapolation : on prefere une
+				// creature qui attend a une creature qui
+				// traverse un mur avant de revenir
+
+	pos->X = L->pos0.X + (L->pos1.X - L->pos0.X) * k;
+	pos->Y = L->pos0.Y + (L->pos1.Y - L->pos0.Y) * k;
+	pos->Z = L->pos0.Z + (L->pos1.Z - L->pos0.Z) * k;
+
+	rot->X = net_LerpAngle(L->rot0.X, L->rot1.X, k);
+	rot->Y = net_LerpAngle(L->rot0.Y, L->rot1.Y, k);
+	rot->Z = net_LerpAngle(L->rot0.Z, L->rot1.Z, k);
+}
+
+
 hBool net_EstAvatarDistant(pEntity Ent)
 {
 	if(!Ent)
@@ -209,12 +342,21 @@ void net_AvatarsProcess()
 		pEntity			Avatar = o_FindEntityFromID(id);
 
 		// Parti, ou jamais venu : on retire son enveloppe.
-		if(j == NULL || j->vivant == 0)
+		//
+		// On ne retire PLUS sur vivant = 0. Un joueur annonce un
+		// avatar mort le temps de charger sa map ou de traverser un
+		// menu : detruire l'enveloppe a ce moment la, puis la recreer
+		// au paquet suivant, faisait clignoter la creature et remettait
+		// son lissage a zero a chaque fois. Le journal montrait
+		// « avatar du slot 1 cree » trois fois de suite pour un seul
+		// joueur. On ne retire que si la place est reellement libre.
+		if(j == NULL)
 		{
 			if(Avatar)
 			{
 				o_RemoveEntityFromList(Avatar);
 				net_tirs_vus[slot] = 0;
+				net_lisse[slot].amorce = false;
 			}
 			continue;
 		}
@@ -262,12 +404,14 @@ void net_AvatarsProcess()
 		// Aucune interpolation pour l'instant : a 20 envois par
 		// seconde le pas se voit un peu, et c'est le premier
 		// raffinement a apporter quand deux machines seront la.
-		Avatar->ent_anim.Pos.X = j->x;
-		Avatar->ent_anim.Pos.Y = j->y;
-		Avatar->ent_anim.Pos.Z = j->z;
-		Avatar->ent_anim.Rot.X = j->rx;
-		Avatar->ent_anim.Rot.Y = j->ry;
-		Avatar->ent_anim.Rot.Z = j->rz;
+		{
+			vect_t	pos, rot;
+
+			net_Lissage(slot, j, &pos, &rot);
+
+			Avatar->ent_anim.Pos = pos;
+			Avatar->ent_anim.Rot = rot;
+		}
 
 		// La vitesse reste nulle : c'est le reseau qui deplace cette
 		// entite, pas la physique. La laisser courir la ferait deriver
@@ -277,6 +421,11 @@ void net_AvatarsProcess()
 		Avatar->ent_anim.Pos_Vel.Z = 0.0f;
 
 		Avatar->Monster_Life = (float)j->vie;
+
+		// Un avatar qui ne se declare pas vivant garde sa place et sa
+		// derniere position connue, mais ne rejoue pas de tirs.
+		if(j->vivant == 0)
+			continue;
 
 		net_RejoueTirs(j, Avatar);
 	}
@@ -465,5 +614,94 @@ void net_DispCode()
 		g_DispCenterString(14, 3, (char *)"[  %s  ]", espace);
 		g_DispCenterString(14, 5,
 			(char *)"en attente d'un joueur...");
+	}
+}
+
+
+/************************************************************************
+ *	Le pseudo, au dessus de la creature				*
+ *									*
+ *	Un joueur porte l'apparence d'un monstre : rien ne le distingue
+ *	des araignees de l'IA, qui sont huit sur le terrain. On ne sait
+ *	donc pas sur qui l'on tire.
+ *									*
+ *	Il n'existe pas de texte en trois dimensions dans ce moteur, et
+ *	en fabriquer un serait disproportionne. On projette donc la
+ *	position de la creature a l'ecran, comme le ferait un viseur, et
+ *	l'on ecrit en deux dimensions a l'endroit obtenu.
+ ************************************************************************/
+
+void net_DrawPseudos()
+{
+	GLdouble	mv[16], pr[16];
+	GLint		vp[4];
+	int		slot;
+
+	if(net_udp_Actif() == false)
+		return;
+	if(ProgramState != PS_GAME)
+		return;
+
+	// Les matrices TELLES QU'ELLES SONT au moment du rendu 3D. Les
+	// recopier a la main depuis la camera reviendrait a refaire le
+	// travail du moteur, et a se tromper des qu'il changera.
+	glGetDoublev(GL_MODELVIEW_MATRIX, mv);
+	glGetDoublev(GL_PROJECTION_MATRIX, pr);
+	glGetIntegerv(GL_VIEWPORT, vp);
+
+	for(slot = 0; slot < NET_MAX_JOUEURS; slot++)
+	{
+		const net_joueur_t	*j = net_udp_Joueur(slot);
+		pEntity			Avatar;
+		GLdouble		ex, ey, ez;
+		vect_t			v;
+		float			dist;
+		char			nom[NET_NOM_MAX + 8];
+
+		if(j == NULL || j->vivant == 0)
+			continue;
+
+		Avatar = o_FindEntityFromID(NET_ID_AVATAR + (float)slot);
+
+		if(!Avatar)
+			continue;
+
+		v.X = Avatar->ent_anim.Pos.X - gCamera.Pos.X;
+		v.Y = Avatar->ent_anim.Pos.Y - gCamera.Pos.Y;
+		v.Z = Avatar->ent_anim.Pos.Z - gCamera.Pos.Z;
+		dist = (float)sqrt(v.X * v.X + v.Y * v.Y + v.Z * v.Z);
+
+		// Au dela, le nom serait illisible et encombrerait l'ecran.
+		if(dist > 1600.0f)
+			continue;
+
+		// Juste au dessus de la tete, pas dedans.
+		if(gluProject(Avatar->ent_anim.Pos.X,
+			Avatar->ent_anim.Pos.Y + Avatar->Radius.Y * 2.2f,
+			Avatar->ent_anim.Pos.Z,
+			mv, pr, vp, &ex, &ey, &ez) == GL_FALSE)
+			continue;
+
+		// Derriere la camera : gluProject rend quand meme un point, sur
+		// l'ecran et a l'envers. Sans ce test, le nom d'un joueur situe
+		// dans le dos s'affiche devant soi.
+		if(ez < 0.0 || ez > 1.0)
+			continue;
+
+		if(j->nom[0])
+			snprintf(nom, sizeof(nom), "%s", j->nom);
+		else
+			snprintf(nom, sizeof(nom), "joueur %d", slot + 1);
+
+		gl_ProjectView(true, vp[2], vp[3]);
+		glDisable(GL_DEPTH_TEST);
+
+		// Centre a la louche sur la largeur du texte : la police est a
+		// chasse fixe, huit points par caractere a cette taille.
+		fontDrawString((int)ex - (int)strlen(nom) * 4, (int)ey,
+			(char *)nom);
+
+		glEnable(GL_DEPTH_TEST);
+		gl_ProjectView(false, 0, 0);
 	}
 }

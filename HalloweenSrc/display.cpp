@@ -346,6 +346,9 @@ void disp_World()
 		// elles, pas etre recouvert par la premiere qui passe.
 		if(en_jeu)
 			blk_DrawCible();
+		// Et les pseudos, pour distinguer un joueur d'un monstre.
+		if(en_jeu)
+			net_DrawPseudos();
 		o_RendCautchFlask();
 		o_RendCautchletters();
 

@@ -46,6 +46,11 @@ typedef struct
 	int	arme;			// arme en main, pour choisir le projectile
 	int	tirs;			// compteur de tirs, jamais remis a zero
 	int	score;
+	char	nom[NET_NOM_MAX];	// pseudo, affiche au dessus de l'avatar
+	int	maj;			// incremente a CHAQUE etat recu ; ne
+					// circule pas sur le reseau, il sert au
+					// lissage a savoir quand une nouvelle
+					// position est arrivee
 
 } net_joueur_t;
 
@@ -100,6 +105,10 @@ hBool	net_EntreEnPartie();
 
 // Rappelle le code de la partie en haut de l'ecran, tant qu'on attend.
 void	net_DispCode();
+
+// Le pseudo au dessus de chaque joueur. A appeler dans la passe 3D,
+// apres les entites, camera posee.
+void	net_DrawPseudos();
 
 
 // Passer par le serveur de rendez-vous plutot que par une adresse en

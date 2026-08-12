@@ -139,6 +139,11 @@ typedef struct
 	net_entete_t	e;
 	net_avatar_t	a[NET_MAX_JOUEURS];
 	byte		occupe[NET_MAX_JOUEURS];
+	// Les noms voyagent avec l'etat : sans eux, un invite ne connait
+	// que le sien et ne peut nommer personne. Quatre-vingt-seize octets
+	// de plus par paquet, vingt fois par seconde : negligeable devant
+	// ce que coute d'ignorer qui l'on affronte.
+	char		nom[NET_MAX_JOUEURS][NET_NOM_MAX];
 
 } net_etat_tous_t;
 
@@ -154,6 +159,7 @@ typedef struct
 	float			vu;		// derniere reception, en ms
 	char			nom[NET_NOM_MAX];
 	net_avatar_t		a;
+	int			maj;	// nombre d'etats recus
 
 } net_place_t;
 
@@ -454,6 +460,7 @@ static void net_HoteDiffuse()
 	{
 		p.a[i] = net_places[i].a;
 		p.occupe[i] = 1;
+		strncpy(p.nom[i], net_places[i].nom, NET_NOM_MAX - 1);
 	}
 
 	for(i = 1; i < NET_MAX_JOUEURS; i++)
@@ -598,6 +605,7 @@ static void net_Recoit()
 
 				net_places[slot].a = ((net_etat_un_t *)tampon)->a;
 				net_places[slot].a.score = garde;
+				net_places[slot].maj++;
 			}
 			}
 		}
@@ -630,6 +638,9 @@ static void net_Recoit()
 				{
 					net_places[i].used = p->occupe[i] ? true : false;
 					net_places[i].a = p->a[i];
+					net_places[i].maj++;
+					strncpy(net_places[i].nom, p->nom[i],
+						NET_NOM_MAX - 1);
 				}
 
 				net_places[0].vu = net_Horloge();
@@ -990,6 +1001,9 @@ const net_joueur_t *net_udp_Joueur(int slot)
 	v->arme = net_places[slot].a.arme;
 	v->tirs = net_places[slot].a.tirs;
 	v->score = net_places[slot].a.score;
+	v->maj = net_places[slot].maj;
+	strncpy(v->nom, net_places[slot].nom, NET_NOM_MAX - 1);
+	v->nom[NET_NOM_MAX - 1] = 0;
 
 	return v;
 }
