@@ -91,6 +91,9 @@ hBool	net_EstAvatarDistant(pEntity Ent);
 // A appeler a chaque image.
 void	net_PretProcess();
 
+// Charge le manoir et entre en jeu, sans passer par l'introduction.
+void	net_EntreEnPartie();
+
 
 // Passer par le serveur de rendez-vous plutot que par une adresse en
 // clair : l'hote obtient un code, l'invite le saisit. Voir net_rdv.h

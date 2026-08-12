@@ -300,7 +300,6 @@ void net_EntreEnPartie()
 
 	m_ConsPrint((char *)"net: entree en partie sur le manoir\n");
 
-	game_Init();
 	game_CheckMapCompleted();
 
 	// On charge le manoir DIRECTEMENT, sans passer par PS_INTROMAP.
@@ -312,6 +311,18 @@ void net_EntreEnPartie()
 	game_LoadMap(-1);
 	Story_SetText(0);
 	game_StopCameraShow();
+
+	// Et l'on entre pour de bon.
+	//
+	// Le demarrage direct (cvar bootmap) charge le manoir puis REVIENT
+	// au menu, qui vient se poser sur la map : c'est voulu en solo, ou
+	// le decor sert de fond a la presentation. En reseau il faut
+	// traverser ce menu, pas s'y arreter, sans quoi les deux joueurs se
+	// retrouvent connectes chacun devant son ecran d'accueil.
+	ProgramState = PS_GAME;
+	gMenu_InitFirstSel = false;
+
+	m_ConsPrint((char *)"net: en jeu, etat %d\n", (int)ProgramState);
 }
 
 

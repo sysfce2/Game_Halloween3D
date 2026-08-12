@@ -23,23 +23,26 @@
 
 #include "alloween.cpp"
 #include "net_udp.h"
+#include "net_rdv.h"
 
 
 static int	mode_choix = 0;
 static float	mode_repos = 0.0f;	// anti-repetition des touches
 
-#define MODE_NB		4
+#define MODE_NB		5
 
 #define MODE_SOLO	0
-#define MODE_MULTI	1
-#define MODE_EDIT	2
-#define MODE_RETOUR	3
+#define MODE_HEBERGE	1
+#define MODE_REJOINT	2
+#define MODE_EDIT	3
+#define MODE_RETOUR	4
 
 
 static const char	*mode_titre[MODE_NB] =
 {
 	"PARTIE SOLO",
-	"MULTIJOUEUR",
+	"HEBERGER UNE PARTIE",
+	"REJOINDRE UNE PARTIE",
 	"MODE EDITION",
 	"RETOUR"
 };
@@ -47,16 +50,66 @@ static const char	*mode_titre[MODE_NB] =
 static const char	*mode_note[MODE_NB] =
 {
 	"Le manoir, ses creatures et les neuf lettres a rassembler",
-	"Ouvre une partie et donne un code a partager, jusqu'a 4 joueurs",
+	"Donne un code a partager, jusqu'a 4 joueurs",
+	"Tape le code recu, ou lis-le sur halloween.jmapp.com",
 	"Poser et retirer des blocs, construire ses propres decors",
 	""
 };
+
+
+// Saisie du code, quand on rejoint.
+static hBool	mode_saisie = false;
+static hBool	mode_valide_tenue = false;	// attend le relachement
+static char	mode_code[RDV_CODE_LEN + 2] = { 0 };
+
+
+// Lit une frappe dans l'alphabet des codes. Le meme que celui du
+// serveur : ni O ni 0, ni I ni 1, pour qu'un code se dicte sans
+// confusion.
+static void mode_Frappe()
+{
+	static const char	*alpha = RDV_ALPHABET;
+	int			n = (int)strlen(mode_code);
+	int			i;
+
+	if(IN_IsPressed(SDL_SCANCODE_BACKSPACE) && n > 0)
+	{
+		mode_code[n - 1] = 0;
+		mode_repos = 160.0f;
+		return;
+	}
+
+	if(n >= RDV_CODE_LEN)
+		return;
+
+	for(i = 0; alpha[i]; i++)
+	{
+		int	code;
+
+		if(alpha[i] >= 'A' && alpha[i] <= 'Z')
+			code = SDL_SCANCODE_A + (alpha[i] - 'A');
+		else
+			code = SDL_SCANCODE_1 + (alpha[i] - '1');
+
+		if(IN_IsPressed((unsigned short)code))
+		{
+			mode_code[n] = alpha[i];
+			mode_code[n + 1] = 0;
+			mode_repos = 160.0f;
+			ds_PlaySound(1);
+			return;
+		}
+	}
+}
 
 
 void mode_Init()
 {
 	mode_choix = 0;
 	mode_repos = 0.0f;
+	mode_saisie = false;
+	mode_code[0] = 0;
+	mode_valide_tenue = false;
 }
 
 
@@ -88,13 +141,32 @@ static void mode_Lance(int quoi)
 		ProgramState = PS_SETSLOTGAME;
 		break;
 
-		case MODE_MULTI:
-		// On ouvre la partie et l'on annonce au serveur de rendez-vous.
-		// Le code s'affiche ici meme des qu'il arrive ; on entre dans
-		// le jeu sans attendre, les invites rejoignent en cours de
-		// route.
+		case MODE_HEBERGE:
+		// On ouvre, on annonce, et l'on entre AUSSITOT dans le manoir.
+		// Le code apparait dans la partie, en haut de l'ecran : rester
+		// devant un menu a l'attendre n'apporte rien, et les invites
+		// arrivent en cours de route.
 		editmode.value = 0.0f;
 		net_udp_HotePublic();
+		net_EntreEnPartie();
+		break;
+
+		case MODE_REJOINT:
+		// Deuxieme validation : la premiere ouvre la saisie du code,
+		// la seconde envoie la demande.
+		if(mode_saisie == false)
+		{
+			mode_saisie = true;
+			mode_code[0] = 0;
+			break;
+		}
+
+		if(strlen(mode_code) < RDV_CODE_LEN)
+			break;
+
+		editmode.value = 0.0f;
+		mode_saisie = false;
+		net_udp_RejointCode(mode_code);
 		break;
 
 		case MODE_EDIT:
@@ -141,10 +213,24 @@ void mode_Process()
 		g_DispCenterString(i == mode_choix ? 17 : 14, ligne,
 			(char *)tampon);
 
-		if(i == mode_choix && mode_note[i][0])
-			g_DispCenterString(14, ligne + 1, (char *)mode_note[i]);
+		ligne += 2;
+	}
 
-		ligne += 3;
+	// La note du choix courant, sous la liste : imprimee juste sous son
+	// titre elle chevauchait l'entree suivante, les lignes du moteur de
+	// texte n'ayant pas la hauteur que je leur supposais.
+	if(mode_note[mode_choix][0])
+		g_DispCenterString(14, ligne + 1, (char *)mode_note[mode_choix]);
+
+	// La saisie du code.
+	if(mode_saisie)
+	{
+		char	tampon[64];
+
+		snprintf(tampon, sizeof(tampon), "CODE : %s_", mode_code);
+		g_DispCenterString(17, ligne + 3, (char *)tampon);
+		g_DispCenterString(14, ligne + 4,
+			(char *)"tape les 6 caracteres, puis Entree");
 	}
 
 	// --- l'etat du reseau, quand il y en a un ---
@@ -161,7 +247,7 @@ void mode_Process()
 				code);
 			g_DispCenterString(17, 22, (char *)tampon);
 			g_DispCenterString(14, 23,
-				(char *)"a partager ; les autres tapent joincode CODE");
+				(char *)"a partager : REJOINDRE UNE PARTIE, puis ce code");
 		}
 		else
 			g_DispCenterString(14, 22,
@@ -182,6 +268,10 @@ void mode_Process()
 	{
 		int	avant = mode_choix;
 
+		// Pendant la saisie, les lettres vont au code et non au menu.
+		if(mode_saisie)
+			mode_Frappe();
+
 		if(di_IsKeyActivated(gGameIdKeys[0], MouseInput)
 			|| IN_IsPressed(SDL_SCANCODE_UP))
 			mode_choix--;
@@ -198,22 +288,39 @@ void mode_Process()
 		if(mode_choix != avant)
 		{
 			ds_PlaySound(1);
-			mode_repos = 180.0f;
+			mode_repos = 220.0f;
 		}
 
-		if(IN_IsPressed(SDL_SCANCODE_RETURN)
-			|| IN_IsPressed(SDL_SCANCODE_KP_ENTER)
-			|| di_IsKeyActivated(gGameIdKeys[4], MouseInput))
+		// Validation sur le RELACHEMENT, pas sur l'appui.
+		//
+		// Une touche tenue un peu longtemps rejouait la validation des
+		// la fin du repos : on ouvrait une partie, puis une autre, et
+		// le menu paraissait sauter. Exiger un relachement rend une
+		// pression = une action, quelle qu'en soit la duree.
 		{
-			mode_repos = 400.0f;
-			mode_Lance(mode_choix);
-			return;
+			hBool	valide = IN_IsPressed(SDL_SCANCODE_RETURN)
+					|| IN_IsPressed(SDL_SCANCODE_KP_ENTER)
+					|| di_IsKeyActivated(gGameIdKeys[4], MouseInput);
+
+			if(valide)
+				mode_valide_tenue = true;
+			else if(mode_valide_tenue)
+			{
+				mode_valide_tenue = false;
+				mode_repos = 250.0f;
+				mode_Lance(mode_choix);
+				return;
+			}
 		}
 
 		if(IN_IsPressed(SDL_SCANCODE_ESCAPE))
 		{
 			mode_repos = 400.0f;
-			mode_Lance(MODE_RETOUR);
+
+			if(mode_saisie)
+				mode_saisie = false;
+			else
+				mode_Lance(MODE_RETOUR);
 			return;
 		}
 	}
