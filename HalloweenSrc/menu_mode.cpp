@@ -148,7 +148,7 @@ static void mode_Lance(int quoi)
 		// arrivent en cours de route.
 		editmode.value = 0.0f;
 		net_udp_HotePublic();
-		net_EntreEnPartie();
+		(void)net_EntreEnPartie();
 		break;
 
 		case MODE_REJOINT:

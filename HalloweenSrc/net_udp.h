@@ -92,7 +92,7 @@ hBool	net_EstAvatarDistant(pEntity Ent);
 void	net_PretProcess();
 
 // Charge le manoir et entre en jeu, sans passer par l'introduction.
-void	net_EntreEnPartie();
+hBool	net_EntreEnPartie();
 
 // Rappelle le code de la partie en haut de l'ecran, tant qu'on attend.
 void	net_DispCode();

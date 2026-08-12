@@ -650,7 +650,8 @@ static void net_RelieAvatar(net_avatar_t *a)
 
 	memset(a, 0, sizeof(*a));
 
-	// L'hote est le chasseur, l'invite est la creature.
+	// Ce que les AUTRES verront : l'hote en chasseur, l'invite en
+	// creature. C'est une apparence, pas une entite.
 	a->entity_id = net_hote ? PERSO : MORBAK;
 
 	// Hors partie il n'y a pas d'avatar a relever, et la liste des
@@ -659,7 +660,15 @@ static void net_RelieAvatar(net_avatar_t *a)
 	if(ProgramState != PS_GAME)
 		return;
 
-	Ent = o_FindEntity(a->entity_id);
+	// Ce que JE pilote : toujours le PERSO.
+	//
+	// On cherchait ici l'entite portant l'apparence annoncee, donc une
+	// MORBAK chez l'invite. Or l'invite joue un PERSO comme tout le
+	// monde : la recherche tombait sur une araignee de l'IA, ou sur
+	// rien, et l'avatar partait avec vivant = 0. L'hote le recevait
+	// donc mort et ne l'affichait jamais. Chacun voyait l'autre
+	// connecte, et personne ne voyait personne.
+	Ent = o_FindEntity(PERSO);
 
 	if(!Ent)
 		return;

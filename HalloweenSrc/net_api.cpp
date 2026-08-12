@@ -202,6 +202,30 @@ void net_AvatarsProcess()
 	if(ProgramState != PS_GAME)
 		return;
 
+	{
+		static int	dit = 0;
+		static float	tic = 0.0f;
+
+		tic += gFrameTime_msec;
+
+		if(dit < 4 && tic > 2000.0f)
+		{
+			int	k;
+
+			tic = 0.0f;
+			dit++;
+
+			for(k = 0; k < NET_MAX_JOUEURS; k++)
+			{
+				const net_joueur_t	*v = net_udp_Joueur(k);
+
+				m_ConsPrint((char *)"net: slot %d -> %s\n", k,
+					v ? (v->vivant ? "vivant" : "MORT")
+					  : "rien (libre, ou c'est moi)");
+			}
+		}
+	}
+
 	for(slot = 0; slot < NET_MAX_JOUEURS; slot++)
 	{
 		const net_joueur_t	*j = net_udp_Joueur(slot);
@@ -238,7 +262,22 @@ void net_AvatarsProcess()
 			Avatar = o_FindEntityFromID(id);
 
 			if(!Avatar)
+			{
+				static int	plainte = 0;
+
+				// L'echec etait silencieux : on repartait a l'image
+				// suivante sans rien dire, et l'avatar n'apparaissait
+				// jamais sans qu'on sache pourquoi.
+				if(plainte < 3)
+				{
+					plainte++;
+					m_ConsPrint((char *)"net: avatar slot %d IMPOSSIBLE "
+						"(apparence %d, monstres %d, cvar monster %d)\n",
+						slot, apparence, gNumberOfMonsters,
+						(int)monster.value);
+				}
 				continue;
+			}
 
 			m_ConsPrint((char *)"net: avatar du slot %d cree\n", slot);
 		}
@@ -285,18 +324,23 @@ void net_AvatarsProcess()
  *	arene vide n'aurait plus rien du jeu.				*
  ************************************************************************/
 
-void net_EntreEnPartie()
+// Renvoie faux tant que ce n'est pas le moment d'entrer.
+hBool net_EntreEnPartie()
 {
-	// Deja dedans, ou en train d'y aller.
-	if(ProgramState == PS_GAME || ProgramState == PS_INTROMAP
-		|| ProgramState == PS_LAUNCHMAPINTRO)
-		return;
+	// Deja dedans : rien a faire, et c'est un succes.
+	if(ProgramState == PS_GAME)
+		return true;
 
-	// Le menu de pause et les ecrans de fin ne sont pas des menus
-	// d'accueil : on n'y renvoie personne dans le monde.
-	if(ProgramState == PS_PAUSEDGAME || ProgramState == PS_DIE
-		|| ProgramState == PS_WIN || ProgramState == PS_GAMEOVER)
-		return;
+	// On n'entre QUE depuis un menu pose et stable.
+	//
+	// Entrer pendant la sequence de demarrage ne tenait pas : le jeu
+	// achevait son amorcage APRES nous et reposait son menu par dessus,
+	// annulant l'entree en silence. L'hote se croyait en partie, se
+	// declarait mort faute d'etre en PS_GAME, et l'invite ne voyait
+	// jamais personne. Le symptome etait a l'autre bout de la chaine.
+	if(ProgramState != PS_PRES && ProgramState != PS_MODEJEU
+		&& ProgramState != PS_BOOTMAP)
+		return false;
 
 	m_ConsPrint((char *)"net: entree en partie sur le manoir\n");
 
@@ -323,6 +367,8 @@ void net_EntreEnPartie()
 	gMenu_InitFirstSel = false;
 
 	m_ConsPrint((char *)"net: en jeu, etat %d\n", (int)ProgramState);
+
+	return true;
 }
 
 
@@ -345,8 +391,8 @@ void net_PretProcess()
 	if(net_udp_MonSlot() < 0)
 		return;
 
-	entre = true;
-	net_EntreEnPartie();
+	if(net_EntreEnPartie())
+		entre = true;
 }
 
 
