@@ -87,6 +87,10 @@ void	net_AvatarsProcess();
 // monstres doit la laisser tranquille : c'est le reseau qui la pilote.
 hBool	net_EstAvatarDistant(pEntity Ent);
 
+// Fait entrer dans le monde des que la place en reseau est acquise.
+// A appeler a chaque image.
+void	net_PretProcess();
+
 
 // Passer par le serveur de rendez-vous plutot que par une adresse en
 // clair : l'hote obtient un code, l'invite le saisit. Voir net_rdv.h

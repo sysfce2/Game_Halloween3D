@@ -47,8 +47,13 @@ int	window_id;
 hBool	IsWaitKey = false;
 int	GlobalTextureBind = -1;
 int	GlobalEntities = 0;
-int	ScreenX[] = { 1280, 1600, 1920, 2560, 3840 };
-int	ScreenY[] = { 720, 900, 1080, 1440, 2160 };
+// Les deux derniers sont des modes d'essai : deux fenetres cote a cote
+// sur un seul ecran, pour voir un hote et un invite en meme temps.
+// Ajoutes EN FIN, pour ne decaler aucun indice deja enregistre dans
+// les configs des joueurs.
+int	ScreenX[] = { 1280, 1600, 1920, 2560, 3840, 960, 640 };
+int	ScreenY[] = { 720, 900, 1080, 1440, 2160, 540, 360 };
+#define	VIDEOMODE_NB	7
 
 
 float swapendf32( float floatValue )
@@ -394,9 +399,13 @@ int sys_setVID()
 	if(gIsServer && net_dedicated.value)
 		return true;
 
-	// Clamp videomode to valid range (0-4 for 16:9 resolutions)
+	// Bornage du mode video.
+	//
+	// Il s'arretait a 4, et ramenait tout le reste a 2, c'est-a-dire au
+	// plein ecran : les deux modes fenetres ajoutes pour l'essai a deux
+	// instances etaient donc silencieusement annules.
 	if(videomode.value < 0) videomode.value = 0;
-	if(videomode.value > 4) videomode.value = 2; // Default to 1920x1080 if out of range
+	if(videomode.value >= VIDEOMODE_NB) videomode.value = 2;
 
 	if(!sys_CreateGL(ScreenX[(int)videomode.value],ScreenY[(int)videomode.value],(int)colordepth.value))
 	{
@@ -871,6 +880,33 @@ int main(int argc, char **argv)
 	{
 		game_QuitMessage("m_InitConsole FAILED");
 		goto ending;
+	}
+
+	// Options de fenetre, lues AVANT tout le reste.
+	//
+	// Les cvars ne conviennent pas ici : elles sortent d'un fichier de
+	// configuration partage par toutes les instances, et la fenetre est
+	// creee bien avant que les commandes « + » soient jouees. Pour
+	// lancer deux jeux cote a cote sur une meme machine, il faut donc
+	// pouvoir le dire sur la ligne de commande.
+	//
+	//   -videomode 5   960x540      -videomode 6   640x360
+	//   -fenetre       pas de plein ecran
+	{
+		int	k;
+
+		for(k = 1; k < argc; k++)
+		{
+			if(strcmp(argv[k], "-fenetre") == 0)
+				fullscreen.value = 0.0f;
+			else if(strcmp(argv[k], "-videomode") == 0 && k + 1 < argc)
+			{
+				int	v = atoi(argv[k + 1]);
+
+				if(v >= 0 && v < VIDEOMODE_NB)
+					videomode.value = (float)v;
+			}
+		}
 	}
 
 	key_CheckGame();

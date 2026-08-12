@@ -1378,6 +1378,7 @@ void gl_SwapBuffer()
 	//
 	// Les deux appels ne font rien tant qu'aucune partie n'est ouverte.
 	net_udp_Process();
+	net_PretProcess();
 	net_AvatarsProcess();
 
 	if(gIsServer && net_dedicated.value)

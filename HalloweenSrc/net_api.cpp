@@ -266,3 +266,74 @@ void net_AvatarsProcess()
 		net_RejoueTirs(j, Avatar);
 	}
 }
+
+
+/************************************************************************
+ *	Entrer en partie quand le reseau est pret			*
+ *									*
+ *	Se connecter ne suffit pas : tant que les deux machines restent	*
+ *	dans leur menu, elles se parlent sans rien avoir a se montrer.	*
+ *	Il faut donc que l'ouverture d'une partie, ou l'acceptation par	*
+ *	un hote, fasse ENTRER dans le monde.				*
+ *									*
+ *	Le manoir central, parce que c'est la qu'il y a de la place,	*
+ *	des reperes et des creatures. Chacun entre des qu'il est pret,	*
+ *	sans attendre l'autre : c'est plus simple, et cela laisse a	*
+ *	chaque machine le temps de charger a son rythme.		*
+ *									*
+ *	Les creatures et le cycle jour / nuit restent actifs : une	*
+ *	arene vide n'aurait plus rien du jeu.				*
+ ************************************************************************/
+
+void net_EntreEnPartie()
+{
+	// Deja dedans, ou en train d'y aller.
+	if(ProgramState == PS_GAME || ProgramState == PS_INTROMAP
+		|| ProgramState == PS_LAUNCHMAPINTRO)
+		return;
+
+	// Le menu de pause et les ecrans de fin ne sont pas des menus
+	// d'accueil : on n'y renvoie personne dans le monde.
+	if(ProgramState == PS_PAUSEDGAME || ProgramState == PS_DIE
+		|| ProgramState == PS_WIN || ProgramState == PS_GAMEOVER)
+		return;
+
+	m_ConsPrint((char *)"net: entree en partie sur le manoir\n");
+
+	game_Init();
+	game_CheckMapCompleted();
+
+	// On charge le manoir DIRECTEMENT, sans passer par PS_INTROMAP.
+	//
+	// Cet etat commence par l'ecran de presentation d'origine, logo et
+	// fondu compris, sauf si la cvar bootmap est armee. En reseau cela
+	// n'a pas de sens : l'autre joueur est deja dans le monde et vous
+	// attend pendant que defile une introduction.
+	game_LoadMap(-1);
+	Story_SetText(0);
+	game_StopCameraShow();
+}
+
+
+// A appeler a chaque image : fait entrer des que la place est acquise.
+void net_PretProcess()
+{
+	static hBool	entre = false;
+
+	if(net_udp_Actif() == false)
+	{
+		entre = false;
+		return;
+	}
+
+	if(entre)
+		return;
+
+	// L'hote entre des l'ouverture ; l'invite attend d'avoir sa place,
+	// sans quoi il chargerait la map pour se voir refuser ensuite.
+	if(net_udp_MonSlot() < 0)
+		return;
+
+	entre = true;
+	net_EntreEnPartie();
+}
