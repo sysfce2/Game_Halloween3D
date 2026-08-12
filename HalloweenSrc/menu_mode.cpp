@@ -240,6 +240,22 @@ void mode_Process()
 			(char *)"tape les 6 caracteres, puis Entree");
 	}
 
+	// --- des qu'on a une place, on quitte le menu pour le monde ---
+
+	// C'est ICI que la sortie doit se decider, et pas ailleurs.
+	//
+	// Elle etait confiee au pompage reseau, appele depuis la boucle
+	// d'images : il entrait bien en jeu, mais l'ecran de choix du mode
+	// continuait sa propre logique et se reposait par dessus. L'invite
+	// se voyait donc « 2 joueurs sur 4 » sans jamais quitter le menu.
+	//
+	// L'ecran qui doit disparaitre est le mieux place pour disparaitre.
+	if(net_udp_Actif() && net_udp_MonSlot() >= 0)
+	{
+		if(net_EntreEnPartie())
+			return;
+	}
+
 	// --- l'etat du reseau, quand il y en a un ---
 
 	if(net_udp_Actif())

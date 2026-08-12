@@ -202,30 +202,6 @@ void net_AvatarsProcess()
 	if(ProgramState != PS_GAME)
 		return;
 
-	{
-		static int	dit = 0;
-		static float	tic = 0.0f;
-
-		tic += gFrameTime_msec;
-
-		if(dit < 4 && tic > 2000.0f)
-		{
-			int	k;
-
-			tic = 0.0f;
-			dit++;
-
-			for(k = 0; k < NET_MAX_JOUEURS; k++)
-			{
-				const net_joueur_t	*v = net_udp_Joueur(k);
-
-				m_ConsPrint((char *)"net: slot %d -> %s\n", k,
-					v ? (v->vivant ? "vivant" : "MORT")
-					  : "rien (libre, ou c'est moi)");
-			}
-		}
-	}
-
 	for(slot = 0; slot < NET_MAX_JOUEURS; slot++)
 	{
 		const net_joueur_t	*j = net_udp_Joueur(slot);
@@ -372,18 +348,35 @@ hBool net_EntreEnPartie()
 }
 
 
-// A appeler a chaque image : fait entrer des que la place est acquise.
+// Demande d'entree, servie PLUS TARD.
+//
+// On ne charge JAMAIS une map depuis ici.
+//
+// net_PretProcess est appele depuis gl_SwapBuffer, c'est-a-dire au
+// milieu du dessin d'une image. Or charger une map dessine elle meme
+// des ecrans d'attente, qui appellent gl_SwapBuffer, qui rappelle ce
+// pompage, qui recharge la map : le jeu se figeait, une image dessinee
+// puis plus rien. C'est ce qui a fait echouer hostnet hier, et ce qui
+// empechait l'invite d'entrer aujourd'hui : le meme defaut, vu de deux
+// endroits.
+//
+// On se contente donc de lever un drapeau ; la boucle de jeu le servira
+// entre deux images, la ou charger une map est legitime.
+static hBool	net_demande = false;
+
+
 void net_PretProcess()
 {
-	static hBool	entre = false;
+	static hBool	servi = false;
 
 	if(net_udp_Actif() == false)
 	{
-		entre = false;
+		servi = false;
+		net_demande = false;
 		return;
 	}
 
-	if(entre)
+	if(servi)
 		return;
 
 	// L'hote entre des l'ouverture ; l'invite attend d'avoir sa place,
@@ -391,8 +384,19 @@ void net_PretProcess()
 	if(net_udp_MonSlot() < 0)
 		return;
 
+	servi = true;
+	net_demande = true;
+}
+
+
+// A appeler depuis la boucle de jeu, ENTRE deux images.
+void net_EntreeDifferee()
+{
+	if(net_demande == false)
+		return;
+
 	if(net_EntreEnPartie())
-		entre = true;
+		net_demande = false;
 }
 
 

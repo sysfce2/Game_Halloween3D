@@ -91,6 +91,10 @@ hBool	net_EstAvatarDistant(pEntity Ent);
 // A appeler a chaque image.
 void	net_PretProcess();
 
+// Sert la demande d'entree. A appeler depuis la boucle de jeu, jamais
+// depuis le dessin d'une image.
+void	net_EntreeDifferee();
+
 // Charge le manoir et entre en jeu, sans passer par l'introduction.
 hBool	net_EntreEnPartie();
 
