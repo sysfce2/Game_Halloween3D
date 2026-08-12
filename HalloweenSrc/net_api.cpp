@@ -348,3 +348,41 @@ void net_PretProcess()
 	entre = true;
 	net_EntreEnPartie();
 }
+
+
+// Le code de la partie, affiche EN JEU.
+//
+// Il ne vivait que sur l'ecran du menu, que l'hote quitte aussitot pour
+// entrer dans le manoir : une fois dedans, il n'avait plus aucun moyen
+// de lire le code qu'il doit communiquer. C'est le genre d'oubli qui ne
+// se voit qu'a l'usage, l'information etant bien la, une seconde plus
+// tot, sur un ecran qu'on ne reverra pas.
+//
+// Il s'efface des qu'un invite est entre : il n'a plus d'utilite, et le
+// haut de l'ecran est precieux.
+void net_DispCode()
+{
+	const char	*code;
+
+	if(net_udp_Actif() == false)
+		return;
+	if(ProgramState != PS_GAME)
+		return;
+
+	if(net_udp_NbJoueurs() > 1)
+	{
+		g_DispCenterString(14, 2, (char *)"%d joueurs en ligne",
+			net_udp_NbJoueurs());
+		return;
+	}
+
+	code = net_udp_Code();
+
+	// Sans code, c'est une partie locale (commande « host ») : rien a
+	// partager, donc rien a afficher.
+	if(!code || !*code)
+		return;
+
+	g_DispCenterString(14, 2, (char *)"CODE DE LA PARTIE : %s", code);
+	g_DispCenterString(14, 3, (char *)"en attente d'un joueur...");
+}

@@ -94,6 +94,9 @@ void	net_PretProcess();
 // Charge le manoir et entre en jeu, sans passer par l'introduction.
 void	net_EntreEnPartie();
 
+// Rappelle le code de la partie en haut de l'ecran, tant qu'on attend.
+void	net_DispCode();
+
 
 // Passer par le serveur de rendez-vous plutot que par une adresse en
 // clair : l'hote obtient un code, l'invite le saisit. Voir net_rdv.h

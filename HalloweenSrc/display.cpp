@@ -1,5 +1,6 @@
 
 #include "alloween.cpp"
+#include "net_udp.h"
 #include "display.h"
 
 #ifdef H_MAC
@@ -350,6 +351,10 @@ void disp_World()
 
 		if(en_jeu)
 			DrawGameStatutBar();
+
+		// Le code de la partie, tant qu'on attend du monde.
+		if(en_jeu)
+			net_DispCode();
 
 		// HACK
 		if(developer.value && en_jeu)
