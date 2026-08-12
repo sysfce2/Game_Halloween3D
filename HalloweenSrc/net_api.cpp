@@ -378,11 +378,32 @@ void net_DispCode()
 
 	code = net_udp_Code();
 
-	// Sans code, c'est une partie locale (commande « host ») : rien a
+	// Sans code, c'est une partie locale (commande host) : rien a
 	// partager, donc rien a afficher.
 	if(!code || !*code)
 		return;
 
-	g_DispCenterString(14, 2, (char *)"CODE DE LA PARTIE : %s", code);
-	g_DispCenterString(14, 3, (char *)"en attente d'un joueur...");
+	// Le code, lisible.
+	//
+	// Six caracteres serres dans une petite police, sur un fond d'herbe
+	// et de ciel : on ne les dechiffre pas. On les espace, ce qui aide
+	// beaucoup a lire une suite sans signification, et on prend une
+	// grande police.
+	{
+		char	espace[32];
+		int	i, n = 0;
+
+		for(i = 0; code[i] && n < (int)sizeof(espace) - 3; i++)
+		{
+			espace[n++] = code[i];
+			if(code[i + 1])
+				espace[n++] = ' ';
+		}
+		espace[n] = 0;
+
+		g_DispCenterString(14, 2, (char *)"CODE DE LA PARTIE");
+		g_DispCenterString(28, 2, (char *)espace);
+		g_DispCenterString(14, 5,
+			(char *)"en attente d'un joueur...");
+	}
 }
