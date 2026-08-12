@@ -210,8 +210,15 @@ void mode_Process()
 		else
 			snprintf(tampon, sizeof(tampon), "%s", mode_titre[i]);
 
-		g_DispCenterString(i == mode_choix ? 17 : 14, ligne,
-			(char *)tampon);
+		// LA MEME police pour toutes les entrees.
+		//
+		// g_DispCenterString compte les lignes en hauteur de POLICE :
+		// la ligne 10 en police 17 ne tombe pas a la meme hauteur
+		// qu'en police 14. Alterner les deux selon la selection
+		// faisait donc se chevaucher deux entrees et en ecarter deux
+		// autres, sans que rien ne bouge dans le code. La selection se
+		// marque par les chevrons, pas par la fonte.
+		g_DispCenterString(14, ligne, (char *)tampon);
 
 		ligne += 2;
 	}
@@ -228,7 +235,7 @@ void mode_Process()
 		char	tampon[64];
 
 		snprintf(tampon, sizeof(tampon), "CODE : %s_", mode_code);
-		g_DispCenterString(17, ligne + 3, (char *)tampon);
+		g_DispCenterString(14, ligne + 3, (char *)tampon);
 		g_DispCenterString(14, ligne + 4,
 			(char *)"tape les 6 caracteres, puis Entree");
 	}
@@ -245,7 +252,7 @@ void mode_Process()
 
 			snprintf(tampon, sizeof(tampon), "CODE DE LA PARTIE : %s",
 				code);
-			g_DispCenterString(17, 22, (char *)tampon);
+			g_DispCenterString(14, 22, (char *)tampon);
 			g_DispCenterString(14, 23,
 				(char *)"a partager : REJOINDRE UNE PARTIE, puis ce code");
 		}
