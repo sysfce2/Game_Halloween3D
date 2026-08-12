@@ -193,6 +193,15 @@ void net_AvatarsProcess()
 	if(net_udp_Actif() == false)
 		return;
 
+	// Pas d'avatars hors partie, et surtout pas PENDANT un chargement.
+	//
+	// Le pompage reseau vit dans gl_SwapBuffer, qui est aussi traverse
+	// par les images dessinees pendant le chargement des textures : on
+	// y touchait la liste des entites avant qu'elle existe. C'est le
+	// meme piege que le champ d'herbe, seme sur une grille encore vide.
+	if(ProgramState != PS_GAME)
+		return;
+
 	for(slot = 0; slot < NET_MAX_JOUEURS; slot++)
 	{
 		const net_joueur_t	*j = net_udp_Joueur(slot);

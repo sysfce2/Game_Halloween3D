@@ -1086,6 +1086,13 @@ pEntity o_FindEntityFromID(float id)
 	if(!id)
 		return NULL;
 
+	// La liste peut etre VIDE : le moteur dessine des images pendant le
+	// chargement, et tout ce qui s'y greffe tourne donc avant que la
+	// moindre entite existe. La ligne suivante dereference gEntitiesList
+	// sans detour ; sans cette garde, un appel a ce moment la plante.
+	if(gEntitiesList == NULL)
+		return NULL;
+
 	if(gEntitiesList->ent_anim.id_list == id && gEntitiesList->player_holded == false)
 	{
 		return gEntitiesList;

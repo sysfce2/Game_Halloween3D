@@ -653,6 +653,12 @@ static void net_RelieAvatar(net_avatar_t *a)
 	// L'hote est le chasseur, l'invite est la creature.
 	a->entity_id = net_hote ? PERSO : MORBAK;
 
+	// Hors partie il n'y a pas d'avatar a relever, et la liste des
+	// entites peut ne pas exister encore : on annonce une position
+	// nulle plutot que d'aller la chercher.
+	if(ProgramState != PS_GAME)
+		return;
+
 	Ent = o_FindEntity(a->entity_id);
 
 	if(!Ent)
