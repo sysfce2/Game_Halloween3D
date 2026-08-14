@@ -75,8 +75,9 @@ enum
 	RDV_JOIN,		// invite -> rdv : je veux ce code
 	RDV_PAIR,		// rdv -> les deux : voici l'autre
 	RDV_ERREUR,		// rdv -> demandeur : code inconnu, ou plein
-	RDV_AUTO		// invite -> rdv : n'importe quelle partie ou
+	RDV_AUTO,		// invite -> rdv : n'importe quelle partie ou
 				// il reste de la place
+	RDV_FERME		// hote -> rdv : j'arrete, oublie ma partie
 };
 
 // Motifs d'erreur, pour dire au joueur ce qui cloche plutot que

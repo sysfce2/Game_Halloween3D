@@ -447,6 +447,34 @@ static void web_Ouvre(int port)
 }
 
 
+// L'hote raccroche.
+//
+// Sans ce message, une partie quittee restait affichee jusqu'a ses
+// trente secondes d'oubli : le lobby proposait un code mort, et le
+// placement automatique y envoyait des arrivants vers quelqu'un qui
+// etait deja revenu a son menu. Le delai reste la pour les departs
+// brutaux, coupure de courant comprise ; ce message sert aux autres,
+// c'est-a-dire a presque tous.
+static void rdv_Ferme(const struct sockaddr_in *a)
+{
+	int	i;
+
+	for(i = 0; i < RDV_MAX_PARTIES; i++)
+	{
+		if(parties[i].used == 0)
+			continue;
+
+		if(parties[i].hote.sin_addr.s_addr != a->sin_addr.s_addr
+			|| parties[i].hote.sin_port != a->sin_port)
+			continue;
+
+		rdv_Trace(a, "ferme la partie", parties[i].code);
+		parties[i].used = 0;
+		return;
+	}
+}
+
+
 // Placer un joueur qui ne connait aucun code.
 //
 // On choisit la partie la PLUS REMPLIE parmi celles qui ont encore de
@@ -580,6 +608,8 @@ int main(int argc, char **argv)
 						rdv_Join(e, &de);
 					else if(e->type == RDV_AUTO)
 						rdv_Auto(e, &de);
+					else if(e->type == RDV_FERME)
+						rdv_Ferme(&de);
 				}
 			}
 		}

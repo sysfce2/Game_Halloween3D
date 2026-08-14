@@ -1,5 +1,6 @@
 
 //#include "main_sdl.h"
+#include "net_udp.h"
 #include "alloween.h"
 
 #ifdef H_MAC
@@ -480,6 +481,18 @@ void sys_end()
 	Gun3FaceList = liste_Delete(Gun3FaceList);
 
 	sys_killVID();
+
+	// La partie en reseau se ferme TOUJOURS, drapeau ou pas.
+	//
+	// Ce bloc etait conditionne a gIsMultiplayer, que les menus
+	// n'arment plus depuis qu'il a fallu le retirer pour empecher le
+	// jeu de mourir en entrant en partie. Fermer la fenetre laissait
+	// donc le socket ouvert et n'avertissait ni les autres joueurs ni
+	// le serveur de rendez-vous : la partie restait affichee sur le
+	// lobby avec un code mort.
+	//
+	// net_udp_Ferme ne fait rien s'il n'y a rien a fermer.
+	net_udp_Ferme();
 
 	if(gIsMultiplayer)
 	{

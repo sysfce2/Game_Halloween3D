@@ -938,6 +938,23 @@ void net_udp_Ferme()
 		adieu.type = NET_ADIEU;
 		adieu.protocole = NET_PROTOCOLE;
 
+		// On previent AUSSI le serveur de rendez-vous.
+		//
+		// Le prevenir n'etait pas prevu : une partie quittee restait
+		// affichee sur le lobby jusqu'a ses trente secondes d'oubli,
+		// avec un code mort, et le placement automatique y envoyait des
+		// arrivants vers quelqu'un deja revenu a son menu.
+		if(net_hote && net_rdv_adr.sin_port != 0)
+		{
+			rdv_entete_t	f;
+
+			memset(&f, 0, sizeof(f));
+			f.type = RDV_FERME;
+			f.protocole = RDV_PROTOCOLE;
+
+			net_Envoie(&f, sizeof(f), &net_rdv_adr);
+		}
+
 		// Un adieu poli evite a l'autre bout d'attendre cinq secondes
 		// avant de comprendre. Il peut se perdre : le delai reste la
 		// pour cela.
@@ -968,6 +985,8 @@ void net_udp_Ferme()
 	net_hote = false;
 	net_mon_slot = -1;
 	net_message[0] = 0;
+	memset(&net_rdv_adr, 0, sizeof(net_rdv_adr));
+	net_rdv_attend = false;
 }
 
 
