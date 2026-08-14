@@ -631,7 +631,16 @@ void gl_ArmeSurOs(Model *model, pEntity Ent, const char *os, int arme,
 		// L'axe du canon se couche sur l'axe du bras, puis le roulis
 		// oriente la crosse dans la main.
 		glMultMatrixf(aligne);
-		glRotatef(gunhandrot.value, 1.0f, 0.0f, 0.0f);
+		// Le roulis, plus une correction PAR ARME.
+		//
+		// gunhandrot est regle pour les armes a feu, dont le canon
+		// prolonge l'avant-bras. La massue n'a ni canon ni crosse :
+		// c'est un manche que l'on tient par le bout, et le meme roulis
+		// la met en travers du bras. Une arme qui n'est pas un fusil
+		// n'a aucune raison de se tenir comme un fusil.
+		glRotatef(gunhandrot.value
+			+ ((arme == SABRE) ? armemassuerot.value : 0.0f),
+			1.0f, 0.0f, 0.0f);
 			// Echelle et prise exprimees en FRACTION de la longueur de
 		// l'arme, jamais en unites absolues : c'est ce qui fait qu'un
 		// meme reglage vaut pour le tromblon comme pour l'arbalete.

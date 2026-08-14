@@ -379,9 +379,33 @@ static int net_EntiteDeArme(int arme)
 static void net_PoseArme(int slot, const net_joueur_t *j, pEntity Avatar)
 {
 	float	id = NET_ID_ARME + (float)slot;
+
+	// LE DEPLA passe par le mecanisme du moteur.
+	//
+	// gl_ArmeSurOs accroche deja une arme du jeu a la main droite du
+	// depla, correctement posee et suivant l'animation : c'est ainsi
+	// qu'il porte son tromblon. Lui greffer une entite de plus a cote
+	// revenait a refaire, moins bien, un travail deja fait. D'ou le
+	// manche qui traversait le corps.
+	//
+	// On se contente donc de LUI DIRE quelle arme tenir, et elle change
+	// au meme endroit du bras quand le joueur change d'arme.
+	if(Avatar->entity_id == DEPLA)
+	{
+		pEntity	vieille = o_FindEntityFromID(id);
+
+		if(vieille)
+			o_RemoveEntityFromList(vieille);
+
+		Avatar->mst_arme = net_EntiteDeArme(j->arme);
+
+		if(Avatar->mst_arme < 0)
+			Avatar->mst_arme = 0;
+
+		return;
+	}
 	pEntity	Arme;
 	int	voulue = net_EntiteDeArme(j->arme);
-	float	os[3];
 	vect_t	decal;
 	float	sin_y, cos_y;
 
@@ -451,14 +475,6 @@ static void net_PoseArme(int slot, const net_joueur_t *j, pEntity Avatar)
 	decal.X = 0.0f;
 	decal.Y = Avatar->Radius.Y * 2.0f;
 	decal.Z = 0.0f;
-
-	if(Avatar->entity_id == DEPLA
-		&& msk_PositionOs(&gModel_depla, Avatar->parent_id, "handR", os))
-	{
-		decal.X = os[0] * Avatar->ent_anim.Siz.X;
-		decal.Y = os[1] * Avatar->ent_anim.Siz.Y;
-		decal.Z = os[2] * Avatar->ent_anim.Siz.Z;
-	}
 
 	// Calage fin, a l'oeil.
 	//

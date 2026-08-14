@@ -186,6 +186,9 @@ cvar_t		netarmez = {"netarmez", "0", 0.0f, NULL};
 cvar_t		netarmerot = {"netarmerot", "90", 90.0f, NULL};
 cvar_t		netarmetang = {"netarmetang", "-1", -1.0f, NULL};
 cvar_t		netarmesize = {"netarmesize", "1", 1.0f, NULL};
+
+// Roulis propre a la massue, qui ne se tient pas comme un fusil.
+cvar_t		armemassuerot = {"armemassuerot", "90", 90.0f, NULL};
 cvar_t		notextures = {C_NOTEXTURES,"0"};
 cvar_t		bestscore1 = {C_BESTSCORE1,"0"};
 cvar_t		bestscore2 = {C_BESTSCORE2,"0"};
@@ -1143,6 +1146,7 @@ void m_RegisterConsoleVar()
 	Cvar_RegisterVariable(&netarmerot);
 	Cvar_RegisterVariable(&netarmetang);
 	Cvar_RegisterVariable(&netarmesize);
+	Cvar_RegisterVariable(&armemassuerot);
 	Cvar_RegisterVariable(&net_mapid);
 	Cvar_RegisterVariable(&net_clname);
 	Cvar_RegisterVariable(&net_svname);
