@@ -10540,6 +10540,15 @@ static void blk_VueEntrees()
 			armeteteroll.value = 0.0f;
 	}
 
+	// F : retourne l'arme posee bout pour bout.
+	//
+	// Le roulis et le sens sont deux choses differentes, et je les ai
+	// confondues : l'une decide quelle face regarde le ciel, l'autre de
+	// quel cote pointe la gueule. Toutes deux sous une touche, on les
+	// regle en quelques appuis au lieu de plusieurs allers-retours.
+	if(blk_VueAppui(SDL_SCANCODE_F, 11))
+		armetetesens.value = -armetetesens.value;
+
 	// T : declenche le tir. On repart du debut meme si l'attaque joue
 	// deja — c'est tout l'interet, pouvoir la rejouer a volonte.
 	if(blk_VueAppui(SDL_SCANCODE_T, 7))
@@ -10726,8 +10735,9 @@ void blk_VueCreatures()
 		}
 
 		g_DispString(13, (char *)"A: arme -> %s        T: tirer", nom);
-		g_DispString(13, (char *)"R: roulis -> %d degres  (armetete %d)",
-			(int)armeteteroll.value, (int)armetete.value);
+		g_DispString(13, (char *)"R: roulis -> %d    F: sens -> %s",
+			(int)armeteteroll.value,
+			armetetesens.value < 0.0f ? "avant" : "arriere");
 	}
 	if(blk_VueEstSpectre())
 		g_DispString(13, (char *)"V: spectre -> %s",
