@@ -325,6 +325,23 @@ static hBool net_RejoueTirs(const net_joueur_t *j, pEntity Avatar)
 	if(id < 0)
 		return false;
 
+	// Le projectile part de l'ARME, pas du nombril.
+	//
+	// phy_TirOrigine est le mecanisme prevu par le moteur pour cela :
+	// le depla s'en sert deja pour tirer depuis la gueule de son
+	// tromblon plutot que depuis son centre. On lui donne la position
+	// de l'arme portee, qui est justement placee la ou il faut.
+	{
+		pEntity	Arme = o_FindEntityFromID(NET_ID_ARME
+					+ (float)j->slot);
+
+		if(Arme)
+		{
+			phy_TirOrigine = Arme->ent_anim.Pos;
+			phy_TirOrigineValide = true;
+		}
+	}
+
 	for(k = 0; k < manques; k++)
 		Launch(Avatar, id, 1.0f);
 
@@ -362,11 +379,43 @@ static int net_EntiteDeArme(int arme)
 static void net_PoseArme(int slot, const net_joueur_t *j, pEntity Avatar)
 {
 	float	id = NET_ID_ARME + (float)slot;
-	pEntity	Arme = o_FindEntityFromID(id);
+	pEntity	Arme;
 	int	voulue = net_EntiteDeArme(j->arme);
 	float	os[3];
 	vect_t	decal;
 	float	sin_y, cos_y;
+
+	// UNE SEULE arme par joueur.
+	//
+	// o_FindEntityFromID rend toujours le PREMIER porteur de cet
+	// identifiant : un doublon glisse derriere lui resterait invisible
+	// a la recherche, immobile, et s'accumulerait. On parcourt donc la
+	// liste entiere plutot que de se fier a la recherche.
+	{
+		pEntity	Ent, suivant;
+		int	vus = 0;
+
+		for(Ent = gEntitiesList; Ent; Ent = suivant)
+		{
+			suivant = Ent->Next;
+
+			if(Ent->ent_anim.id_list != id)
+				continue;
+			if(Ent->player_holded)
+				continue;
+
+			vus++;
+
+			if(vus > 1)
+			{
+				o_RemoveEntityFromList(Ent);
+				m_ConsPrint((char *)"net: arme en double retiree "
+					"(slot %d)\n", slot);
+			}
+		}
+	}
+
+	Arme = o_FindEntityFromID(id);
 
 	// Arme changee : on jette l'ancienne plutot que d'essayer de la
 	// transformer.
