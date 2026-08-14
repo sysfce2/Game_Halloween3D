@@ -152,6 +152,9 @@ static net_lissage_t	net_lisse[NET_MAX_JOUEURS];
 // Remanence de l'animation d'attaque, en millisecondes.
 static float		net_attaque[NET_MAX_JOUEURS];
 
+// Tangage du regard, retire du corps et rendu a l'arme.
+static float		net_tangage[NET_MAX_JOUEURS];
+
 
 static float net_Horloge2()
 {
@@ -420,7 +423,16 @@ static void net_PoseArme(int slot, const net_joueur_t *j, pEntity Avatar)
 	Arme->ent_anim.Pos.Z = Avatar->ent_anim.Pos.Z
 			- decal.X * sin_y + decal.Z * cos_y;
 
+	// Le cap, plus le tangage du regard.
+	//
+	// C'est le moteur lui meme qui donne la correspondance : dans
+	// Launch, un projectile part avec Rot.Y + 90 et Rot.Z = -Rot.X. Le
+	// decalage de quatre-vingt-dix degres fait passer l'elevation de
+	// l'axe X a l'axe Z ; on suit la meme regle plutot que d'en deviner
+	// une autre.
 	Arme->ent_anim.Rot.Y = Avatar->ent_anim.Rot.Y + 90.0f;
+	Arme->ent_anim.Rot.X = 0.0f;
+	Arme->ent_anim.Rot.Z = -net_tangage[slot];
 	Arme->ent_anim.Rot_Vel.Y = 0.0f;
 	Arme->ent_anim.Pos_Vel.X = 0.0f;
 	Arme->ent_anim.Pos_Vel.Y = 0.0f;
@@ -531,7 +543,20 @@ void net_AvatarsProcess()
 			net_Lissage(slot, j, &pos, &rot);
 
 			Avatar->ent_anim.Pos = pos;
-			Avatar->ent_anim.Rot = rot;
+
+			// Le corps ne prend QUE le cap.
+			//
+			// On lui posait la rotation entiere, tangage compris :
+			// un joueur qui regardait le sol semblait se coucher, et
+			// le ciel le mettait sur le dos. Or lever les yeux ne
+			// couche personne : c'est l'arme qui pointe, pas le
+			// corps.
+			Avatar->ent_anim.Rot.X = 0.0f;
+			Avatar->ent_anim.Rot.Y = rot.Y;
+			Avatar->ent_anim.Rot.Z = 0.0f;
+
+			// Le tangage est mis de cote pour l'arme, qui en a besoin.
+			net_tangage[slot] = rot.X;
 		}
 
 		// La vitesse reste nulle : c'est le reseau qui deplace cette
