@@ -601,6 +601,13 @@ float gl_LongueurArme(int arme)
 void gl_ModeleOriente(int id, const float pos[3], const float dir[3],
 	float echelle)
 {
+	gl_ModeleOrienteRoule(id, pos, dir, echelle, 0.0f);
+}
+
+
+void gl_ModeleOrienteRoule(int id, const float pos[3], const float dir[3],
+	float echelle, float roulis)
+{
 	Face_t	*f;
 	float	repere[16];
 
@@ -617,6 +624,13 @@ void gl_ModeleOriente(int id, const float pos[3], const float dir[3],
 	glTranslatef(pos[0], pos[1], pos[2]);
 	glMultMatrixf(repere);
 	glScalef(echelle, echelle, echelle);
+
+	// Le roulis autour de l'axe couche.
+	//
+	// Coucher le grand axe d'un objet ne dit rien de la face qui doit
+	// regarder le ciel : une arme pouvait se retrouver sur le flanc,
+	// correctement orientee et pourtant de travers.
+	glRotatef(roulis, 1.0f, 0.0f, 0.0f);
 
 	// On couche le bon axe du MODELE sur X, comme pour une arme tenue.
 	//

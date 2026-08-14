@@ -10421,8 +10421,23 @@ static void blk_VueDessineModele(Model *m, float x, float taille, hBool arme)
 		pos[1] = armetete.value;
 		dir[2] = armetetesens.value;
 
-		gl_ModeleOriente(blk_vue_arme, pos, dir,
-			(l > 0.1f) ? (30.0f / l) : 1.0f);
+		// Le BALANCEMENT du coup.
+		//
+		// Une creature sans main ne peut pas armer son bras : son arme
+		// restait donc parfaitement immobile pendant l'attaque, ce qui
+		// se voit surtout avec la massue, dont le coup EST le geste.
+		// On la fait plonger vers l'avant puis revenir, sur la duree du
+		// tir.
+		if(blk_vue_tir >= 0.0f && blk_vue_tir < 0.5f)
+		{
+			float	k = (float)sin(blk_vue_tir / 0.5f * 3.14159f);
+
+			dir[1] = -k * 1.6f;
+			pos[1] -= k * 6.0f;
+		}
+
+		gl_ModeleOrienteRoule(blk_vue_arme, pos, dir,
+			(l > 0.1f) ? (30.0f / l) : 1.0f, armeteteroll.value);
 
 		// Le tir vaut pour elles aussi : c'est ce qui permet de juger
 		// une munition sur une creature qui n'a pas de main.
@@ -10543,9 +10558,16 @@ static void blk_VueEntrees()
 				blk_vue_tir_pos[1] = armetete.value;
 				blk_vue_tir_pos[2] = 0.0f;
 
+				// Le projectile part a l'OPPOSE de l'axe couche.
+				//
+				// L'arme paraissait bien orientee et son tir partait a
+				// l'envers : c'est que la gueule du modele se trouve du
+				// cote oppose a celui vers lequel on couche son grand
+				// axe. Meme constat que pour la fleche de l'arbalete,
+				// qui volait a reculons pour la meme raison.
 				blk_vue_tir_dir[0] = 0.0f;
 				blk_vue_tir_dir[1] = 0.0f;
-				blk_vue_tir_dir[2] = armetetesens.value;
+				blk_vue_tir_dir[2] = -armetetesens.value;
 			}
 			else
 			{
