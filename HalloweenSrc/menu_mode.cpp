@@ -29,18 +29,20 @@
 static int	mode_choix = 0;
 static float	mode_repos = 0.0f;	// anti-repetition des touches
 
-#define MODE_NB		5
+#define MODE_NB		6
 
 #define MODE_SOLO	0
-#define MODE_HEBERGE	1
-#define MODE_REJOINT	2
-#define MODE_EDIT	3
-#define MODE_RETOUR	4
+#define MODE_NOM	1
+#define MODE_HEBERGE	2
+#define MODE_REJOINT	3
+#define MODE_EDIT	4
+#define MODE_RETOUR	5
 
 
 static const char	*mode_titre[MODE_NB] =
 {
 	"PARTIE SOLO",
+	"NOM DU JOUEUR",
 	"HEBERGER UNE PARTIE",
 	"REJOINDRE UNE PARTIE",
 	"MODE EDITION",
@@ -50,6 +52,7 @@ static const char	*mode_titre[MODE_NB] =
 static const char	*mode_note[MODE_NB] =
 {
 	"Le manoir, ses creatures et les neuf lettres a rassembler",
+	"Ce que les autres liront au dessus de votre creature",
 	"Donne un code a partager, jusqu'a 4 joueurs",
 	"Entree sans code pour prendre une place ou il en reste",
 	"Poser et retirer des blocs, construire ses propres decors",
@@ -59,6 +62,69 @@ static const char	*mode_note[MODE_NB] =
 
 // Saisie du code, quand on rejoint.
 static hBool	mode_saisie = false;
+static hBool	mode_saisie_nom = false;
+static char	mode_nom[NET_NOM_MAX] = { 0 };
+
+
+// Frappe d'un nom : lettres et chiffres, plus l'espace.
+//
+// L'alphabet des codes ne conviendrait pas : il ecarte O, I, 0 et 1 pour
+// qu'un code se dicte sans confusion, ce qui n'a aucun sens dans un
+// prenom.
+static void mode_FrappeNom()
+{
+	int	n = (int)strlen(mode_nom);
+	int	i;
+
+	if(IN_IsPressed(SDL_SCANCODE_BACKSPACE) && n > 0)
+	{
+		mode_nom[n - 1] = 0;
+		mode_repos = 150.0f;
+		return;
+	}
+
+	if(n >= NET_NOM_MAX - 1)
+		return;
+
+	if(IN_IsPressed(SDL_SCANCODE_SPACE) && n > 0)
+	{
+		mode_nom[n] = ' ';
+		mode_nom[n + 1] = 0;
+		mode_repos = 150.0f;
+		return;
+	}
+
+	for(i = 0; i < 26; i++)
+	if(IN_IsPressed((unsigned short)(SDL_SCANCODE_A + i)))
+	{
+		mode_nom[n] = (char)('A' + i);
+		mode_nom[n + 1] = 0;
+		mode_repos = 150.0f;
+		return;
+	}
+
+	for(i = 0; i < 9; i++)
+	if(IN_IsPressed((unsigned short)(SDL_SCANCODE_1 + i)))
+	{
+		mode_nom[n] = (char)('1' + i);
+		mode_nom[n + 1] = 0;
+		mode_repos = 150.0f;
+		return;
+	}
+}
+
+
+// Le nom vaut pour les DEUX roles : on ne sait pas encore si l'on
+// hebergera ou si l'on rejoindra, et se rebaptiser en cours de route
+// n'aurait aucun sens.
+static void mode_PoseNom()
+{
+	if(mode_nom[0] == 0)
+		return;
+
+	strncpy(net_clname.string, mode_nom, sizeof(net_clname.string) - 1);
+	strncpy(net_svname.string, mode_nom, sizeof(net_svname.string) - 1);
+}
 static hBool	mode_valide_tenue = false;	// attend le relachement
 static char	mode_code[RDV_CODE_LEN + 2] = { 0 };
 
@@ -108,6 +174,7 @@ void mode_Init()
 	mode_choix = 0;
 	mode_repos = 0.0f;
 	mode_saisie = false;
+	mode_saisie_nom = false;
 	mode_code[0] = 0;
 	mode_valide_tenue = false;
 }
@@ -139,6 +206,19 @@ static void mode_Lance(int quoi)
 		editmode.value = 0.0f;
 		menu_InitConfig_SETSLOTGAME();
 		ProgramState = PS_SETSLOTGAME;
+		break;
+
+		case MODE_NOM:
+		if(mode_saisie_nom == false)
+		{
+			mode_saisie_nom = true;
+			strncpy(mode_nom, net_clname.string, NET_NOM_MAX - 1);
+			mode_nom[NET_NOM_MAX - 1] = 0;
+			break;
+		}
+
+		mode_saisie_nom = false;
+		mode_PoseNom();
 		break;
 
 		case MODE_HEBERGE:
@@ -208,10 +288,20 @@ void mode_Process()
 
 		// Le choix courant est encadre : sans repere, une liste de
 		// texte ne dit pas ou l'on se trouve.
-		if(i == mode_choix)
-			snprintf(tampon, sizeof(tampon), "> %s <", mode_titre[i]);
+		char	titre[96];
+
+		// L'entree du nom porte le nom courant : sans lui, il faut
+		// ouvrir la saisie pour savoir comment on s'appelle.
+		if(i == MODE_NOM)
+			snprintf(titre, sizeof(titre), "%s : %s", mode_titre[i],
+				net_clname.string);
 		else
-			snprintf(tampon, sizeof(tampon), "%s", mode_titre[i]);
+			snprintf(titre, sizeof(titre), "%s", mode_titre[i]);
+
+		if(i == mode_choix)
+			snprintf(tampon, sizeof(tampon), "> %s <", titre);
+		else
+			snprintf(tampon, sizeof(tampon), "%s", titre);
 
 		// LA MEME police pour toutes les entrees.
 		//
@@ -231,6 +321,17 @@ void mode_Process()
 	// texte n'ayant pas la hauteur que je leur supposais.
 	if(mode_note[mode_choix][0])
 		g_DispCenterString(14, ligne + 1, (char *)mode_note[mode_choix]);
+
+	// La saisie du nom.
+	if(mode_saisie_nom)
+	{
+		char	tampon[64];
+
+		snprintf(tampon, sizeof(tampon), "NOM : %s_", mode_nom);
+		g_DispCenterString(14, ligne + 3, (char *)tampon);
+		g_DispCenterString(14, ligne + 4,
+			(char *)"lettres, chiffres et espace, puis Entree");
+	}
 
 	// La saisie du code.
 	if(mode_saisie)
@@ -311,9 +412,11 @@ void mode_Process()
 	{
 		int	avant = mode_choix;
 
-		// Pendant la saisie, les lettres vont au code et non au menu.
+		// Pendant une saisie, les lettres vont au texte et non au menu.
 		if(mode_saisie)
 			mode_Frappe();
+		else if(mode_saisie_nom)
+			mode_FrappeNom();
 
 		if(di_IsKeyActivated(gGameIdKeys[0], MouseInput)
 			|| IN_IsPressed(SDL_SCANCODE_UP))
@@ -362,6 +465,8 @@ void mode_Process()
 
 			if(mode_saisie)
 				mode_saisie = false;
+			else if(mode_saisie_nom)
+				mode_saisie_nom = false;
 			else
 				mode_Lance(MODE_RETOUR);
 			return;

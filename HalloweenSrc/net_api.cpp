@@ -115,6 +115,11 @@ void sv_Destroy()
 // deviendrait pendouillant.
 #define NET_ID_AVATAR	900000.0f
 
+// L'arme portee par un joueur distant, dans la meme plage : elle est
+// ainsi ecartee de l'IA et du ramassage par net_EstAvatarDistant, au
+// meme titre que la creature qui la porte.
+#define NET_ID_ARME	(NET_ID_AVATAR + 32.0f)
+
 static int	net_tirs_vus[NET_MAX_JOUEURS];
 
 
@@ -143,6 +148,9 @@ typedef struct
 } net_lissage_t;
 
 static net_lissage_t	net_lisse[NET_MAX_JOUEURS];
+
+// Remanence de l'animation d'attaque, en millisecondes.
+static float		net_attaque[NET_MAX_JOUEURS];
 
 
 static float net_Horloge2()
@@ -282,27 +290,27 @@ static int net_ProjectileDeArme(int arme)
 // coups partis depuis la derniere fois. Un paquet perdu ne perd donc pas
 // le tir, il le retarde. On borne la rafale : apres une coupure longue,
 // rejouer trente roquettes d'un coup serait pire que de les oublier.
-static void net_RejoueTirs(const net_joueur_t *j, pEntity Avatar)
+static hBool net_RejoueTirs(const net_joueur_t *j, pEntity Avatar)
 {
 	int	manques;
 	int	id;
 	int	k;
 
 	if(!Avatar || j->slot < 0 || j->slot >= NET_MAX_JOUEURS)
-		return;
+		return false;
 
 	// Premiere vue de ce joueur : on prend son compteur comme reference
 	// sans rien rejouer, sinon on tirerait tout son historique.
 	if(net_tirs_vus[j->slot] == 0 && j->tirs > 0)
 	{
 		net_tirs_vus[j->slot] = j->tirs;
-		return;
+		return false;
 	}
 
 	manques = j->tirs - net_tirs_vus[j->slot];
 
 	if(manques <= 0)
-		return;
+		return false;
 
 	net_tirs_vus[j->slot] = j->tirs;
 
@@ -312,10 +320,122 @@ static void net_RejoueTirs(const net_joueur_t *j, pEntity Avatar)
 	id = net_ProjectileDeArme(j->arme);
 
 	if(id < 0)
-		return;
+		return false;
 
 	for(k = 0; k < manques; k++)
 		Launch(Avatar, id, 1.0f);
+
+	return true;
+}
+
+
+// L'entite d'une arme, d'apres le numero que le joueur annonce.
+static int net_EntiteDeArme(int arme)
+{
+	switch(arme)
+	{
+		case 1:	return SABRE;
+		case 2:	return GUN1;
+		case 3:	return GUN2;
+		case 4:	return GUN3;
+		case 5:	return GUN4;
+	}
+
+	return -1;
+}
+
+
+// Pose l'arme du joueur distant : DANS LA MAIN quand la creature en a
+// une, au dessus de la tete sinon.
+//
+// Le depla porte son tromblon a la main droite, et le moteur sait deja
+// ou elle se trouve : msk_PositionOs rend la position d'un os nomme,
+// c'est ainsi que le depla vise avec sa propre arme. On s'en sert pour
+// y accrocher celle du joueur.
+//
+// La morbak n'a pas de main : lui coller un lance roquettes sous le
+// ventre ne dirait rien. Au dessus de la tete, l'arme se lit comme un
+// attribut du joueur, ce qu'elle est.
+static void net_PoseArme(int slot, const net_joueur_t *j, pEntity Avatar)
+{
+	float	id = NET_ID_ARME + (float)slot;
+	pEntity	Arme = o_FindEntityFromID(id);
+	int	voulue = net_EntiteDeArme(j->arme);
+	float	os[3];
+	vect_t	decal;
+	float	sin_y, cos_y;
+
+	// Arme changee : on jette l'ancienne plutot que d'essayer de la
+	// transformer.
+	if(Arme && Arme->entity_id != voulue)
+	{
+		o_RemoveEntityFromList(Arme);
+		Arme = NULL;
+	}
+
+	if(voulue < 0)
+	{
+		if(Arme)
+			o_RemoveEntityFromList(Arme);
+		return;
+	}
+
+	if(!Arme)
+	{
+		ANIMENTITY	anim;
+
+		o_ClearAnimFields(&anim);
+		anim.id_list = id;
+		anim.Pos = Avatar->ent_anim.Pos;
+
+		o_AddEntityToList(voulue, -1, anim, false);
+
+		Arme = o_FindEntityFromID(id);
+
+		if(!Arme)
+			return;
+	}
+
+	decal.X = 0.0f;
+	decal.Y = Avatar->Radius.Y * 2.0f;
+	decal.Z = 0.0f;
+
+	if(Avatar->entity_id == DEPLA
+		&& msk_PositionOs(&gModel_depla, Avatar->parent_id, "handR", os))
+	{
+		decal.X = os[0] * Avatar->ent_anim.Siz.X;
+		decal.Y = os[1] * Avatar->ent_anim.Siz.Y;
+		decal.Z = os[2] * Avatar->ent_anim.Siz.Z;
+	}
+
+	// Le decalage est exprime dans le repere de la creature : il faut
+	// le faire tourner avec elle, sinon l'arme reste plantee au nord
+	// pendant que son porteur se retourne.
+	sin_y = Sin(Avatar->ent_anim.Rot.Y);
+	cos_y = Cos(Avatar->ent_anim.Rot.Y);
+
+	Arme->ent_anim.Pos.X = Avatar->ent_anim.Pos.X
+			+ decal.X * cos_y + decal.Z * sin_y;
+	Arme->ent_anim.Pos.Y = Avatar->ent_anim.Pos.Y + decal.Y;
+	Arme->ent_anim.Pos.Z = Avatar->ent_anim.Pos.Z
+			- decal.X * sin_y + decal.Z * cos_y;
+
+	Arme->ent_anim.Rot.Y = Avatar->ent_anim.Rot.Y + 90.0f;
+	Arme->ent_anim.Rot_Vel.Y = 0.0f;
+	Arme->ent_anim.Pos_Vel.X = 0.0f;
+	Arme->ent_anim.Pos_Vel.Y = 0.0f;
+	Arme->ent_anim.Pos_Vel.Z = 0.0f;
+	Arme->IsGravity = false;
+}
+
+
+// Retire l'arme d'un joueur parti.
+static void net_OteArme(int slot)
+{
+	pEntity	Arme = o_FindEntityFromID(NET_ID_ARME + (float)slot);
+
+	if(Arme)
+		o_RemoveEntityFromList(Arme);
 }
 
 
@@ -355,6 +475,7 @@ void net_AvatarsProcess()
 			if(Avatar)
 			{
 				o_RemoveEntityFromList(Avatar);
+				net_OteArme(slot);
 				net_tirs_vus[slot] = 0;
 				net_lisse[slot].amorce = false;
 			}
@@ -422,12 +543,56 @@ void net_AvatarsProcess()
 
 		Avatar->Monster_Life = (float)j->vie;
 
+		// L'ANIMATION.
+		//
+		// L'IA est volontairement court-circuitee pour les avatars
+		// distants : c'est elle qui les ferait courir apres nous entre
+		// deux paquets. Mais c'est aussi elle qui changeait leurs
+		// animations et faisait avancer le squelette. Coupee, la
+		// creature glissait sur le sol, figee dans sa pose de repos.
+		//
+		// On la remplace par la seule chose qu'on sache vraiment : le
+		// deplacement observe. S'il bouge, il court ; sinon il attend.
+		{
+			net_lissage_t	*L = &net_lisse[slot];
+			Model		*model;
+			float		dx, dy, dz, d;
+			int		anim;
+
+			model = (Avatar->entity_id == MORBAK)
+				? &gModel_morbak : &gModel_depla;
+
+			dx = L->pos1.X - L->pos0.X;
+			dy = L->pos1.Y - L->pos0.Y;
+			dz = L->pos1.Z - L->pos0.Z;
+			d = dx * dx + dy * dy + dz * dz;
+
+			// L'attaque prime, et tient quelques instants : un tir
+			// dure moins qu'une image sur le reseau, et sans cette
+			// remanence il ne se verrait jamais.
+			if(net_attaque[slot] > 0.0f)
+			{
+				net_attaque[slot] -= gFrameTime_msec;
+				anim = MSK_ATTACK;
+			}
+			else if(d > 1.0f)
+				anim = MSK_RUN;
+			else
+				anim = MSK_THINK;
+
+			msk_ChangeAnim(Avatar, model, anim);
+			Model_advanceAnimation(Avatar, model);
+		}
+
 		// Un avatar qui ne se declare pas vivant garde sa place et sa
 		// derniere position connue, mais ne rejoue pas de tirs.
 		if(j->vivant == 0)
 			continue;
 
-		net_RejoueTirs(j, Avatar);
+		net_PoseArme(slot, j, Avatar);
+
+		if(net_RejoueTirs(j, Avatar))
+			net_attaque[slot] = 450.0f;
 	}
 }
 
@@ -688,7 +853,7 @@ void net_DrawPseudos()
 		GLdouble		ex, ey, ez;
 		vect_t			v;
 		float			dist;
-		char			nom[NET_NOM_MAX + 8];
+		char			nom[NET_NOM_MAX + 32];
 
 		if(j == NULL || j->vivant == 0)
 			continue;
@@ -724,6 +889,7 @@ void net_DrawPseudos()
 			snprintf(nom, sizeof(nom), "%s", j->nom);
 		else
 			snprintf(nom, sizeof(nom), "joueur %d", slot + 1);
+
 
 		gl_ProjectView(true, vp[2], vp[3]);
 		glDisable(GL_DEPTH_TEST);
