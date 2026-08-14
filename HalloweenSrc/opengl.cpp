@@ -597,6 +597,23 @@ void gl_ModeleOriente(int id, const float pos[3], const float dir[3],
 	glMultMatrixf(repere);
 	glScalef(echelle, echelle, echelle);
 
+	// On couche le bon axe du MODELE sur X, comme pour une arme tenue.
+	//
+	// gl_ReperArme couche l'axe X du modele sur la direction demandee,
+	// en supposant l'objet allonge dans cette direction. La massue ne
+	// l'est pas : posee au dessus d'une creature, elle pointait le ciel.
+	// Cette rotation est ecrite en dernier, donc appliquee en premier.
+	{
+		int	axe = 0;
+
+		gl_MesureArme(id, &axe);
+
+		if(axe == 1)
+			glRotatef(-90.0f, 0.0f, 0.0f, 1.0f);
+		else if(axe == 2)
+			glRotatef(90.0f, 0.0f, 1.0f, 0.0f);
+	}
+
 	for( ; f; f = f->Next)
 		gl_RenderFace(f, NULL, false, 1.0f, 1.0f, 1.0f, 1.0f);
 

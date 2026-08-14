@@ -10290,6 +10290,18 @@ static void blk_VueTraceur()
 		return;
 	}
 
+	// Tout ce qui n'est pas un plomb part en UN SEUL exemplaire.
+	//
+	// La gerbe ci-dessous etait appliquee a tout ce qui n'etait pas une
+	// fleche : la bombe et la roquette sortaient donc en grappe de neuf,
+	// avec l'allure des plombs du tromblon. On ne voyait pas ce qu'on
+	// avait choisi.
+	if(munition != SPINE)
+	{
+		gl_ModeleOriente(munition, pos, blk_vue_tir_dir, 1.6f);
+		return;
+	}
+
 	// Le tromblon crache une GERBE. Un plomb unique ne se voyait pas et
 	// ne disait rien de l'arme ; on en montre plusieurs, ecartes autour
 	// de l'axe du tir, comme Launch le fait en jeu.
@@ -10397,13 +10409,17 @@ static void blk_VueDessineModele(Model *m, float x, float taille, hBool arme)
 		// s'en approcher. Faute de main ou l'accrocher, on la pose au
 		// dessus, ou elle se lit comme un attribut.
 		float	pos[3] = { 0.0f, 0.0f, 0.0f };
-		float	dir[3] = { 1.0f, 0.0f, 0.0f };
+		float	dir[3] = { 0.0f, 0.0f, 1.0f };
 		float	l = gl_LongueurArme(blk_vue_arme);
 
 		pos[1] = 34.0f;
 
 		gl_ModeleOriente(blk_vue_arme, pos, dir,
 			(l > 0.1f) ? (30.0f / l) : 1.0f);
+
+		// Le tir vaut pour elles aussi : c'est ce qui permet de juger
+		// une munition sur une creature qui n'a pas de main.
+		blk_VueTraceur();
 	}
 
 	glPopMatrix();
@@ -10506,10 +10522,23 @@ static void blk_VueEntrees()
 			int	ib = msk_TrouveOs(mv, 0, "armR");
 			float	n;
 
+			// Sans main, on tire d'au dessus de la tete.
+			//
+			// Le tir etait purement et simplement annule pour toute
+			// creature depourvue d'os « handR » : la morbak, la
+			// chauve-souris, la mommie. Or ce sont justement celles
+			// qui portent leur arme au dessus d'elles, et dont il faut
+			// pouvoir juger le depart du coup.
 			if(msk_PositionOs(mv, 0, "handR", blk_vue_tir_pos) == false
 				|| ib < 0)
 			{
-				blk_vue_tir = -1.0f;
+				blk_vue_tir_pos[0] = 0.0f;
+				blk_vue_tir_pos[1] = 34.0f;
+				blk_vue_tir_pos[2] = 0.0f;
+
+				blk_vue_tir_dir[0] = 0.0f;
+				blk_vue_tir_dir[1] = 0.0f;
+				blk_vue_tir_dir[2] = 1.0f;
 			}
 			else
 			{
