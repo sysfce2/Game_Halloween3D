@@ -10412,7 +10412,14 @@ static void blk_VueDessineModele(Model *m, float x, float taille, hBool arme)
 		float	dir[3] = { 0.0f, 0.0f, 1.0f };
 		float	l = gl_LongueurArme(blk_vue_arme);
 
-		pos[1] = 34.0f;
+		// Hauteur et sens reglables.
+		//
+		// Trente-quatre unites conviennent a un depla debout, pas a une
+		// araignee au ras du sol : l'arme flottait tres au dessus
+		// d'elle. Et le sens depend de l'orientation du modele, que ces
+		// creatures ne partagent pas toutes.
+		pos[1] = armetete.value;
+		dir[2] = armetetesens.value;
 
 		gl_ModeleOriente(blk_vue_arme, pos, dir,
 			(l > 0.1f) ? (30.0f / l) : 1.0f);
@@ -10533,12 +10540,12 @@ static void blk_VueEntrees()
 				|| ib < 0)
 			{
 				blk_vue_tir_pos[0] = 0.0f;
-				blk_vue_tir_pos[1] = 34.0f;
+				blk_vue_tir_pos[1] = armetete.value;
 				blk_vue_tir_pos[2] = 0.0f;
 
 				blk_vue_tir_dir[0] = 0.0f;
 				blk_vue_tir_dir[1] = 0.0f;
-				blk_vue_tir_dir[2] = 1.0f;
+				blk_vue_tir_dir[2] = armetetesens.value;
 			}
 			else
 			{

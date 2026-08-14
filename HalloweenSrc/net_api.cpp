@@ -473,7 +473,7 @@ static void net_PoseArme(int slot, const net_joueur_t *j, pEntity Avatar)
 	}
 
 	decal.X = 0.0f;
-	decal.Y = Avatar->Radius.Y * 2.0f;
+	decal.Y = Avatar->Radius.Y + armetete.value;
 	decal.Z = 0.0f;
 
 	// Calage fin, a l'oeil.

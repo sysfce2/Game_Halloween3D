@@ -507,6 +507,27 @@ static void gl_ReperArme(float m[16], const float dir[3])
 // On prend donc la plus grande des trois dimensions, et l'on retient
 // laquelle : la suite s'en sert pour coucher le bon axe le long du
 // bras.
+// Teinte d'une arme.
+//
+// Le lance bombes et le lance roquettes partagent le MEME modele : sans
+// couleur, rien ne les distingue dans les mains d'un adversaire, alors
+// qu'on ne s'approche pas de l'un comme de l'autre. La crosse de l'un
+// est brune, celle de l'autre rouge.
+static void gl_TeinteArme(int arme, float *r, float *g, float *b)
+{
+	*r = 1.0f; *g = 1.0f; *b = 1.0f;
+
+	if(arme == GUN2)
+	{
+		*r = 0.85f; *g = 0.55f; *b = 0.30f;	// brun
+	}
+	else if(arme == GUN4)
+	{
+		*r = 1.00f; *g = 0.28f; *b = 0.22f;	// rouge
+	}
+}
+
+
 static float gl_MesureArme(int arme, int *axe)
 {
 	static float	connues[MAX_ENTITIES_TYPE];
@@ -614,8 +635,14 @@ void gl_ModeleOriente(int id, const float pos[3], const float dir[3],
 			glRotatef(90.0f, 0.0f, 1.0f, 0.0f);
 	}
 
-	for( ; f; f = f->Next)
-		gl_RenderFace(f, NULL, false, 1.0f, 1.0f, 1.0f, 1.0f);
+	{
+		float	tr, tg, tb;
+
+		gl_TeinteArme(id, &tr, &tg, &tb);
+
+		for( ; f; f = f->Next)
+			gl_RenderFace(f, NULL, false, tr, tg, tb, 1.0f);
+	}
 
 	glPopMatrix();
 }
@@ -736,8 +763,15 @@ void gl_ArmeSurOs(Model *model, pEntity Ent, const char *os, int arme,
 		}
 	}
 
-	for( ; f; f = f->Next)
-		gl_RenderFace(f, PlayerEnt, false, R, G, B, 1.0f);
+	{
+		float	tr, tg, tb;
+
+		gl_TeinteArme(arme, &tr, &tg, &tb);
+
+		for( ; f; f = f->Next)
+			gl_RenderFace(f, PlayerEnt, false, R * tr, G * tg, B * tb,
+				1.0f);
+	}
 
 	glPopMatrix();
 }

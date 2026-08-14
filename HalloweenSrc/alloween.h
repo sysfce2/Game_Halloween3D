@@ -359,6 +359,8 @@ extern	cvar_t	netarmerot;
 extern	cvar_t	netarmetang;
 extern	cvar_t	netarmesize;
 extern	cvar_t	armemassuerot;
+extern	cvar_t	armetete;
+extern	cvar_t	armetetesens;
 extern	cvar_t	notextures;
 extern	cvar_t	bestscore1;
 extern	cvar_t	bestscore2;
