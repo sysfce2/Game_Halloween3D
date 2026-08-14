@@ -1001,11 +1001,39 @@ int main(int argc, char **argv)
 #ifdef H_LINUX
 		// mousegrab 0 : la souris reste libre (mode dev, on joue a la
 		// manette et on garde la main sur le reste du bureau).
-		if(ProgramState == PS_GAME && !grabbing && mousegrab.value)
+		// Command rend la souris.
+		//
+		// En jeu la souris est capturee : elle ne sort pas de la
+		// fenetre, ce qui est indispensable pour viser mais interdit
+		// d'aller cliquer ailleurs. Pour essayer le multijoueur a deux
+		// fenetres sur une seule machine, il faut pouvoir passer de
+		// l'une a l'autre.
+		//
+		// Command plutot qu'Echap : Echap ouvre le menu de pause, et
+		// Command est deja la touche du systeme pour tout ce qui
+		// concerne les fenetres.
 		{
-			SDL_SetRelativeMouseMode(SDL_TRUE);
-			grabbing = true;
+			hBool	cmd = IN_IsPressed(SDL_SCANCODE_LGUI)
+				|| IN_IsPressed(SDL_SCANCODE_RGUI);
+
+			if(cmd && grabbing)
+			{
+				SDL_SetRelativeMouseMode(SDL_FALSE);
+				grabbing = false;
+			}
+
+			// On ne reprend la souris qu'une fois la touche relachee
+			// ET le clic donne dans la fenetre : la reprendre des le
+			// relachement la rattraperait avant d'avoir pu cliquer
+			// ailleurs.
+			if(ProgramState == PS_GAME && !grabbing && mousegrab.value
+				&& !cmd && MouseInput.button_A)
+			{
+				SDL_SetRelativeMouseMode(SDL_TRUE);
+				grabbing = true;
+			}
 		}
+
 		if(ProgramState != PS_GAME && grabbing)
 		{
 			SDL_SetRelativeMouseMode(SDL_FALSE);

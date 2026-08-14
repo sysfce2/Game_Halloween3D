@@ -173,6 +173,19 @@ cvar_t		net_dedicated = {C_NETDEDICATED, "0"};
 // relation, le jeu circule ensuite en direct.
 cvar_t		net_rdvip = {C_NETRDVIP, "halloween.jmapp.com"};
 cvar_t		net_rdvport = {C_NETRDVPORT, "24660"};
+
+// Calage de l'arme portee par un joueur distant.
+//
+// Reglable en jeu, comme gunhand* l'est pour l'arme tenue en vue
+// subjective : la bonne position d'un objet greffe sur un squelette ne
+// se calcule pas, elle se voit. On tape « netarmez 12 » et l'on
+// regarde.
+cvar_t		netarmex = {"netarmex", "0", 0.0f, NULL};
+cvar_t		netarmey = {"netarmey", "0", 0.0f, NULL};
+cvar_t		netarmez = {"netarmez", "0", 0.0f, NULL};
+cvar_t		netarmerot = {"netarmerot", "90", 90.0f, NULL};
+cvar_t		netarmetang = {"netarmetang", "-1", -1.0f, NULL};
+cvar_t		netarmesize = {"netarmesize", "1", 1.0f, NULL};
 cvar_t		notextures = {C_NOTEXTURES,"0"};
 cvar_t		bestscore1 = {C_BESTSCORE1,"0"};
 cvar_t		bestscore2 = {C_BESTSCORE2,"0"};
@@ -1124,6 +1137,12 @@ void m_RegisterConsoleVar()
 	Cvar_RegisterVariable(&net_ip);
 	Cvar_RegisterVariable(&net_rdvip);
 	Cvar_RegisterVariable(&net_rdvport);
+	Cvar_RegisterVariable(&netarmex);
+	Cvar_RegisterVariable(&netarmey);
+	Cvar_RegisterVariable(&netarmez);
+	Cvar_RegisterVariable(&netarmerot);
+	Cvar_RegisterVariable(&netarmetang);
+	Cvar_RegisterVariable(&netarmesize);
 	Cvar_RegisterVariable(&net_mapid);
 	Cvar_RegisterVariable(&net_clname);
 	Cvar_RegisterVariable(&net_svname);

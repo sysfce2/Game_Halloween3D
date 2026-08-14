@@ -715,7 +715,13 @@ static void net_RelieAvatar(net_avatar_t *a)
 	a->x  = Ent->ent_anim.Pos.X;
 	a->y  = Ent->ent_anim.Pos.Y;
 	a->z  = Ent->ent_anim.Pos.Z;
-	a->rx = Ent->ent_anim.Rot.X;
+	// Le TANGAGE vient de la camera, pas de l'entite.
+	//
+	// Rot.X du joueur reste a zero : rien ne l'y ecrit, le regard
+	// vertical vivant dans gCamera.Rot.X. On envoyait donc un tangage
+	// toujours nul, et l'arme des joueurs distants restait obstinement
+	// a l'horizontale quoi qu'ils visent.
+	a->rx = gCamera.Rot.X;
 	a->ry = Ent->ent_anim.Rot.Y;
 	a->rz = Ent->ent_anim.Rot.Z;
 	a->vie = (int)Ent->Monster_Life;

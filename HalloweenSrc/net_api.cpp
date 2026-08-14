@@ -460,6 +460,17 @@ static void net_PoseArme(int slot, const net_joueur_t *j, pEntity Avatar)
 		decal.Z = os[2] * Avatar->ent_anim.Siz.Z;
 	}
 
+	// Calage fin, a l'oeil.
+	//
+	// La position d'un os donne le point d'accroche, pas la pose de
+	// l'objet : un manche se tient par son milieu, un canon pointe vers
+	// l'avant, et chaque modele a son propre repere. Cela ne se calcule
+	// pas, cela se regarde. D'ou ces reglages, sur le modele de gunhand*
+	// qui existe deja pour l'arme tenue en vue subjective.
+	decal.X += netarmex.value;
+	decal.Y += netarmey.value;
+	decal.Z += netarmez.value;
+
 	// Le decalage est exprime dans le repere de la creature : il faut
 	// le faire tourner avec elle, sinon l'arme reste plantee au nord
 	// pendant que son porteur se retourne.
@@ -479,9 +490,13 @@ static void net_PoseArme(int slot, const net_joueur_t *j, pEntity Avatar)
 	// decalage de quatre-vingt-dix degres fait passer l'elevation de
 	// l'axe X a l'axe Z ; on suit la meme regle plutot que d'en deviner
 	// une autre.
-	Arme->ent_anim.Rot.Y = Avatar->ent_anim.Rot.Y + 90.0f;
+	Arme->ent_anim.Rot.Y = Avatar->ent_anim.Rot.Y + netarmerot.value;
 	Arme->ent_anim.Rot.X = 0.0f;
-	Arme->ent_anim.Rot.Z = -net_tangage[slot];
+	Arme->ent_anim.Rot.Z = net_tangage[slot] * netarmetang.value;
+
+	Arme->ent_anim.Siz.X = netarmesize.value;
+	Arme->ent_anim.Siz.Y = netarmesize.value;
+	Arme->ent_anim.Siz.Z = netarmesize.value;
 	Arme->ent_anim.Rot_Vel.Y = 0.0f;
 	Arme->ent_anim.Pos_Vel.X = 0.0f;
 	Arme->ent_anim.Pos_Vel.Y = 0.0f;
