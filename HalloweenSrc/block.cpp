@@ -10549,6 +10549,17 @@ static void blk_VueEntrees()
 	if(blk_VueAppui(SDL_SCANCODE_F, 11))
 		armetetesens.value = -armetetesens.value;
 
+	// G / B : monte et descend l'arme posee.
+	//
+	// La bonne hauteur n'est pas la meme pour une araignee au ras du sol
+	// et pour une mommie dressee : la regler a l'oeil, creature par
+	// creature, vaut mieux que de chercher une valeur unique qui ne
+	// conviendrait a aucune.
+	if(blk_VueAppui(SDL_SCANCODE_G, 12))
+		armetete.value += 2.0f;
+	if(blk_VueAppui(SDL_SCANCODE_B, 13))
+		armetete.value -= 2.0f;
+
 	// T : declenche le tir. On repart du debut meme si l'attaque joue
 	// deja — c'est tout l'interet, pouvoir la rejouer a volonte.
 	if(blk_VueAppui(SDL_SCANCODE_T, 7))
@@ -10735,9 +10746,10 @@ void blk_VueCreatures()
 		}
 
 		g_DispString(13, (char *)"A: arme -> %s        T: tirer", nom);
-		g_DispString(13, (char *)"R: roulis -> %d    F: sens -> %s",
+		g_DispString(13, (char *)"R: roulis %d   F: sens %s   G/B: hauteur %d",
 			(int)armeteteroll.value,
-			armetetesens.value < 0.0f ? "avant" : "arriere");
+			armetetesens.value < 0.0f ? "avant" : "arriere",
+			(int)armetete.value);
 	}
 	if(blk_VueEstSpectre())
 		g_DispString(13, (char *)"V: spectre -> %s",

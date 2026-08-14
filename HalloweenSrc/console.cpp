@@ -193,7 +193,7 @@ cvar_t		armemassuerot = {"armemassuerot", "90", 90.0f, NULL};
 // Hauteur de l'arme au dessus des creatures sans main, et son sens.
 // Reglable : la morbak est basse, la mommie haute, et une valeur
 // unique ne peut pas convenir aux deux sans etre vue.
-cvar_t		armetete = {"armetete", "16", 16.0f, NULL};
+cvar_t		armetete = {"armetete", "9", 9.0f, NULL};
 cvar_t		armetetesens = {"armetetesens", "-1", -1.0f, NULL};
 
 // Roulis de l'arme posee : coucher son grand axe ne dit rien de la
