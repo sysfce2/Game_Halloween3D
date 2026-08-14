@@ -602,6 +602,12 @@ void sys_setGamma(float gamma)
 bool warpmouse = false;
 bool grabbing = false;
 
+// La fenetre a-t-elle le focus, et a-t-on volontairement rendu la
+// souris ? Deux choses differentes : on rend la souris pour aller
+// ailleurs, et on la reprend en revenant.
+static hBool	gFenetreActive = true;
+static hBool	gSourisRendue = false;
+
 bool sys_GameEvent(bool filtermouse)
 {
 #ifdef H_MAC
@@ -628,10 +634,17 @@ bool sys_GameEvent(bool filtermouse)
 				if (event.window.event == SDL_WINDOWEVENT_FOCUS_LOST)
 				{
 					printf("active app false");
+					gFenetreActive = false;
 				}
 				else if (event.window.event == SDL_WINDOWEVENT_FOCUS_GAINED)
 				{
 					printf("active app true");
+					gFenetreActive = true;
+
+					// Revenir sur la fenetre rend la visee : c'est
+					// injouable autrement, et c'est aussi ce qu'on
+					// attend de n'importe quel jeu.
+					gSourisRendue = false;
 				}
 			break;
 
@@ -1016,19 +1029,26 @@ int main(int argc, char **argv)
 			hBool	cmd = IN_IsPressed(SDL_SCANCODE_LGUI)
 				|| IN_IsPressed(SDL_SCANCODE_RGUI);
 
-			if(cmd && grabbing)
+			// Command rend la souris, et cela TIENT.
+			//
+			// Relacher la touche ne suffit pas a la reprendre : elle
+			// serait rattrapee avant qu'on ait pu cliquer ailleurs. Le
+			// verrou ne saute qu'en revenant sur la fenetre.
+			if(cmd)
+				gSourisRendue = true;
+
+			if(grabbing && (gSourisRendue || !gFenetreActive))
 			{
 				SDL_SetRelativeMouseMode(SDL_FALSE);
 				SDL_ShowCursor(SDL_ENABLE);
 				grabbing = false;
 			}
 
-			// On ne reprend la souris qu'une fois la touche relachee
-			// ET le clic donne dans la fenetre : la reprendre des le
-			// relachement la rattraperait avant d'avoir pu cliquer
-			// ailleurs.
+			// Et la fenetre active reprend la visee. Sans cela le jeu
+			// est injouable : la souris glisse hors de l'ecran au
+			// premier mouvement un peu vif.
 			if(ProgramState == PS_GAME && !grabbing && mousegrab.value
-				&& !cmd && MouseInput.button_A)
+				&& gFenetreActive && !gSourisRendue)
 			{
 				SDL_SetRelativeMouseMode(SDL_TRUE);
 				SDL_ShowCursor(SDL_DISABLE);
