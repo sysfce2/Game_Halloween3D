@@ -635,6 +635,9 @@ bool sys_GameEvent(bool filtermouse)
 				{
 					printf("active app false");
 					gFenetreActive = false;
+
+					// Sinon Command reste enfoncee a vie.
+					IN_OublieTouches();
 				}
 				else if (event.window.event == SDL_WINDOWEVENT_FOCUS_GAINED)
 				{
@@ -645,6 +648,7 @@ bool sys_GameEvent(bool filtermouse)
 					// injouable autrement, et c'est aussi ce qu'on
 					// attend de n'importe quel jeu.
 					gSourisRendue = false;
+					IN_OublieTouches();
 				}
 			break;
 

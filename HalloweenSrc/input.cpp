@@ -425,6 +425,22 @@ void IN_ReadKeyboard()
 	// For H_LINUX, keyboard is handled via SDL events in sys_GameEvent
 }
 
+// Relache TOUTES les touches.
+//
+// Quand la fenetre perd le focus, les relachements partent ailleurs :
+// l'application croit alors la touche toujours enfoncee, pour toujours.
+// C'est particulierement genant avec Command, qui sert justement a
+// quitter la fenetre : on la croyait tenue a jamais, et le jeu refusait
+// de reprendre la souris au retour.
+void IN_OublieTouches()
+{
+	int	i;
+
+	for(i = 0; i < K_MAXKEYS; i++)
+		KeysInput[i].key = 0;
+}
+
+
 void IN_SetKeyboard(int keysym, hBool keydir)
 {
 	int	key;

@@ -174,6 +174,7 @@ void 	IN_SaveKey(int nKey, int KeyId, char *KeyName);
 void 	IN_SetCursorPos(int x, int y);
 void 	IN_SetMouseButons(int bstate);
 void 	IN_SetKeyboard(int/*SDL_keysym*/ keysym, hBool keydir);
+void	IN_OublieTouches();
 void 	IN_MouseGetOffet(int x, int y, int relx, int rely);
 void 	IN_MouseGetOffsetFromAbs(int x, int y);
 hBool	IN_IsPressed(unsigned short keyCode);
