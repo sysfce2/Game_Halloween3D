@@ -64,6 +64,10 @@ void	gl_RenderPoly(Render_t render);
 
 void	gl_ModeleOriente(int id, const float pos[3], const float dir[3],
 		float echelle);
+
+// Longueur d'une arme sur sa plus grande dimension. Sert a la mettre a
+// une echelle comparable, quel que soit son modele.
+float	gl_LongueurArme(int arme);
 void	gl_ArmeSurOs(Model *model, pEntity Ent, const char *os, int arme,
 		pEntity PlayerEnt, float R, float G, float B);
 

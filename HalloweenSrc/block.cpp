@@ -10370,6 +10370,23 @@ static void blk_VueDessineModele(Model *m, float x, float taille, hBool arme)
 
 		blk_VueTraceur();
 	}
+	else
+	{
+		// Les creatures sans main la portent AU DESSUS DE LA TETE.
+		//
+		// Une morbak pilotee par un joueur doit montrer son arme comme
+		// les autres : c'est ce qui dit a quoi l'on a affaire avant de
+		// s'en approcher. Faute de main ou l'accrocher, on la pose au
+		// dessus, ou elle se lit comme un attribut.
+		float	pos[3] = { 0.0f, 0.0f, 0.0f };
+		float	dir[3] = { 1.0f, 0.0f, 0.0f };
+		float	l = gl_LongueurArme(blk_vue_arme);
+
+		pos[1] = 34.0f;
+
+		gl_ModeleOriente(blk_vue_arme, pos, dir,
+			(l > 0.1f) ? (30.0f / l) : 1.0f);
+	}
 
 	glPopMatrix();
 }
@@ -10430,9 +10447,27 @@ static void blk_VueEntrees()
 				&blk_vue_hd[blk_vue_creature], blk_vue_anim);
 	}
 
-	// A : passe d'une arme a l'autre, pour les juger cote a cote.
+	// A : parcourt les CINQ armes du jeu.
+	//
+	// Deux ne suffisaient plus : depuis que les joueurs en reseau
+	// portent celle qu'ils ont ramassee, il faut pouvoir juger chacune
+	// sur chaque creature. C'est ici qu'on regle une tenue, pas en
+	// relancant deux parties.
 	if(blk_VueAppui(SDL_SCANCODE_A, 6))
-		blk_vue_arme = (blk_vue_arme == GUN3) ? GUN1 : GUN3;
+	{
+		static const int	armes[5] = { SABRE, GUN1, GUN2, GUN3, GUN4 };
+		int			k;
+
+		for(k = 0; k < 5; k++)
+		if(armes[k] == blk_vue_arme)
+		{
+			blk_vue_arme = armes[(k + 1) % 5];
+			break;
+		}
+
+		if(k >= 5)
+			blk_vue_arme = armes[0];
+	}
 
 	// T : declenche le tir. On repart du debut meme si l'attaque joue
 	// deja — c'est tout l'interet, pouvoir la rejouer a volonte.
@@ -10580,8 +10615,20 @@ void blk_VueCreatures()
 		blk_vue_a_blender[i] ? "chaine Blender" : "MANQUANT");
 	g_DispString(13, (char *)"fleches G/D: creature   H/B: animation");
 	g_DispString(13, (char *)"espace: rotation        echap: sortir");
-	g_DispString(13, (char *)"A: arme -> %s        T: tirer",
-		blk_vue_arme == GUN3 ? "tromblon" : "arbalete");
+	{
+		const char	*nom = "?";
+
+		switch(blk_vue_arme)
+		{
+			case SABRE:	nom = "massue"; break;
+			case GUN1:	nom = "arbalete"; break;
+			case GUN2:	nom = "lance bombes"; break;
+			case GUN3:	nom = "tromblon"; break;
+			case GUN4:	nom = "lance roquettes"; break;
+		}
+
+		g_DispString(13, (char *)"A: arme -> %s        T: tirer", nom);
+	}
 	if(blk_VueEstSpectre())
 		g_DispString(13, (char *)"V: spectre -> %s",
 			blk_vue_voile ? "efface" : "visible");

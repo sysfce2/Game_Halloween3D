@@ -497,33 +497,78 @@ static void gl_ReperArme(float m[16], const float dir[3])
 // ecrite a la main : le tromblon fait 41 unites, l'arbalete 35, et un
 // reglage exprime en unites absolues, cale sur l'un, envoyait l'autre
 // a cote.
-static float gl_LongueurArme(int arme)
+// Longueur d'une arme, et SUR QUEL AXE elle est couchee.
+//
+// On ne mesurait que l'axe X, en supposant que toute arme y soit
+// allongee. Vrai du tromblon et de l'arbalete, faux de la massue : on
+// mesurait alors son EPAISSEUR, et comme l'echelle vaut 41,2 divise par
+// cette longueur, elle sortait grande comme un arbre.
+//
+// On prend donc la plus grande des trois dimensions, et l'on retient
+// laquelle : la suite s'en sert pour coucher le bon axe le long du
+// bras.
+static float gl_MesureArme(int arme, int *axe)
 {
 	static float	connues[MAX_ENTITIES_TYPE];
+	static int	axes[MAX_ENTITIES_TYPE];
 	static hBool	mesuree[MAX_ENTITIES_TYPE];
 
 	Face_t	*f;
-	float	mn = 1e30f, mx = -1e30f;
-	int	i;
+	float	mn[3] = { 1e30f, 1e30f, 1e30f };
+	float	mx[3] = { -1e30f, -1e30f, -1e30f };
+	float	d[3];
+	int	i, k, meilleur;
 
 	if(arme < 0 || arme >= MAX_ENTITIES_TYPE)
+	{
+		if(axe) *axe = 0;
 		return 1.0f;
+	}
 
 	if(mesuree[arme])
+	{
+		if(axe) *axe = axes[arme];
 		return connues[arme];
+	}
 
 	for(f = gEntitiesLoadedList[arme].FaceList; f; f = f->Next)
+	for(i = 0; i < f->NumberOfVertices; i++)
 	{
-		for(i = 0; i < f->NumberOfVertices; i++)
+		float	v[3];
+
+		v[0] = f->Vertice[i].X;
+		v[1] = f->Vertice[i].Y;
+		v[2] = f->Vertice[i].Z;
+
+		for(k = 0; k < 3; k++)
 		{
-			if(f->Vertice[i].X < mn) mn = f->Vertice[i].X;
-			if(f->Vertice[i].X > mx) mx = f->Vertice[i].X;
+			if(v[k] < mn[k]) mn[k] = v[k];
+			if(v[k] > mx[k]) mx[k] = v[k];
 		}
 	}
 
+	meilleur = 0;
+
+	for(k = 0; k < 3; k++)
+	{
+		d[k] = (mx[k] > mn[k]) ? (mx[k] - mn[k]) : 0.0f;
+		if(d[k] > d[meilleur])
+			meilleur = k;
+	}
+
 	mesuree[arme] = true;
-	connues[arme] = (mx > mn) ? (mx - mn) : 1.0f;
+	axes[arme] = meilleur;
+	connues[arme] = (d[meilleur] > 0.0f) ? d[meilleur] : 1.0f;
+
+	if(axe) *axe = meilleur;
+
 	return connues[arme];
+}
+
+
+float gl_LongueurArme(int arme)
+{
+	return gl_MesureArme(arme, NULL);
 }
 
 
@@ -654,6 +699,23 @@ void gl_ArmeSurOs(Model *model, pEntity Ent, const char *os, int arme,
 			// moins une marge pour que la prise morde un peu.
 			glTranslatef(-(longueur * 0.5f - 4.5f) + gunhandx.value,
 				gunhandy.value, gunhandz.value);
+
+			// Et l'on couche le bon axe du MODELE sur X.
+			//
+			// Tout ce qui precede suppose une arme allongee sur X.
+			// Cette rotation est la derniere ecrite, donc la premiere
+			// appliquee aux sommets : elle remet le modele dans l'axe
+			// attendu avant que quoi que ce soit d'autre ne le touche.
+			{
+				int	axe = 0;
+
+				gl_MesureArme(arme, &axe);
+
+				if(axe == 1)
+					glRotatef(-90.0f, 0.0f, 0.0f, 1.0f);
+				else if(axe == 2)
+					glRotatef(90.0f, 0.0f, 1.0f, 0.0f);
+			}
 		}
 	}
 

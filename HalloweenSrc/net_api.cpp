@@ -510,9 +510,19 @@ static void net_PoseArme(int slot, const net_joueur_t *j, pEntity Avatar)
 	Arme->ent_anim.Rot.X = 0.0f;
 	Arme->ent_anim.Rot.Z = net_tangage[slot] * netarmetang.value;
 
-	Arme->ent_anim.Siz.X = netarmesize.value;
-	Arme->ent_anim.Siz.Y = netarmesize.value;
-	Arme->ent_anim.Siz.Z = netarmesize.value;
+	// Echelle en FRACTION de la longueur de l'arme, jamais en unites
+	// absolues : c'est ce qui fait qu'un meme reglage vaut pour la
+	// massue comme pour l'arbalete. Sans cela la massue sortait grande
+	// comme un arbre au dessus de la morbak, exactement comme elle
+	// l'etait dans la main du depla.
+	{
+		float	l = gl_LongueurArme(Arme->entity_id);
+		float	e = netarmesize.value * ((l > 0.1f) ? (30.0f / l) : 1.0f);
+
+		Arme->ent_anim.Siz.X = e;
+		Arme->ent_anim.Siz.Y = e;
+		Arme->ent_anim.Siz.Z = e;
+	}
 	Arme->ent_anim.Rot_Vel.Y = 0.0f;
 	Arme->ent_anim.Pos_Vel.X = 0.0f;
 	Arme->ent_anim.Pos_Vel.Y = 0.0f;
