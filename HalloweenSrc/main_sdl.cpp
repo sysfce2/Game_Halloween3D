@@ -1019,6 +1019,7 @@ int main(int argc, char **argv)
 			if(cmd && grabbing)
 			{
 				SDL_SetRelativeMouseMode(SDL_FALSE);
+				SDL_ShowCursor(SDL_ENABLE);
 				grabbing = false;
 			}
 
@@ -1030,6 +1031,7 @@ int main(int argc, char **argv)
 				&& !cmd && MouseInput.button_A)
 			{
 				SDL_SetRelativeMouseMode(SDL_TRUE);
+				SDL_ShowCursor(SDL_DISABLE);
 				grabbing = true;
 			}
 		}
@@ -1039,7 +1041,17 @@ int main(int argc, char **argv)
 			SDL_SetRelativeMouseMode(SDL_FALSE);
 			grabbing = false;
 		}
-		if(warpmouse && ProgramState == PS_GAME && mousegrab.value)
+		// On ne recentre le curseur QUE si la souris est prise.
+		//
+		// Ce recentrage est independant du mode relatif : il replace le
+		// pointeur au milieu de la fenetre a chaque image, ce qui est
+		// exactement ce qu'il faut pour viser sans jamais buter sur un
+		// bord. Mais relacher le mode relatif ne l'arretait pas : le
+		// curseur systeme reapparaissait, et se faisait aussitot
+		// ramener au centre. On voyait la fleche, on ne pouvait pas la
+		// deplacer.
+		if(warpmouse && grabbing && ProgramState == PS_GAME
+			&& mousegrab.value)
 		{
 			int centerx = ScreenX[(int)videomode.value] / 2;
 			int centery = ScreenY[(int)videomode.value] / 2;
