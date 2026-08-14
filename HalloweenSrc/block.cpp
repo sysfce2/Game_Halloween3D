@@ -10525,6 +10525,21 @@ static void blk_VueEntrees()
 			blk_vue_arme = armes[0];
 	}
 
+	// R : fait tourner l'arme posee d'un quart de tour.
+	//
+	// Je devinais cette valeur d'un essai a l'autre, et je me trompais
+	// a chaque fois : coucher le grand axe d'un objet ne dit rien de la
+	// face qui doit regarder le ciel, et cela depend de chaque modele.
+	// Sous une touche, la bonne valeur se trouve en deux secondes au
+	// lieu d'un aller-retour.
+	if(blk_VueAppui(SDL_SCANCODE_R, 10))
+	{
+		armeteteroll.value += 90.0f;
+
+		if(armeteteroll.value >= 360.0f)
+			armeteteroll.value = 0.0f;
+	}
+
 	// T : declenche le tir. On repart du debut meme si l'attaque joue
 	// deja — c'est tout l'interet, pouvoir la rejouer a volonte.
 	if(blk_VueAppui(SDL_SCANCODE_T, 7))
@@ -10711,6 +10726,8 @@ void blk_VueCreatures()
 		}
 
 		g_DispString(13, (char *)"A: arme -> %s        T: tirer", nom);
+		g_DispString(13, (char *)"R: roulis -> %d degres  (armetete %d)",
+			(int)armeteteroll.value, (int)armetete.value);
 	}
 	if(blk_VueEstSpectre())
 		g_DispString(13, (char *)"V: spectre -> %s",

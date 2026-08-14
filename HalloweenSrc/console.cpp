@@ -198,7 +198,7 @@ cvar_t		armetetesens = {"armetetesens", "-1", -1.0f, NULL};
 
 // Roulis de l'arme posee : coucher son grand axe ne dit rien de la
 // face qui doit regarder le ciel.
-cvar_t		armeteteroll = {"armeteteroll", "0", 0.0f, NULL};
+cvar_t		armeteteroll = {"armeteteroll", "90", 90.0f, NULL};
 cvar_t		notextures = {C_NOTEXTURES,"0"};
 cvar_t		bestscore1 = {C_BESTSCORE1,"0"};
 cvar_t		bestscore2 = {C_BESTSCORE2,"0"};
