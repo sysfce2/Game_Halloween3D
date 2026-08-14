@@ -55,6 +55,11 @@
 
 #define RDV_MAX_PARTIES		256
 
+// Effectif maximum d'une partie. Doit valoir NET_MAX_JOUEURS ; il est
+// redit ici pour que le serveur de rendez-vous, qui ne connait rien du
+// jeu, sache reconnaitre une partie complete.
+#define RDV_PLACES		4
+
 // Nom de la partie, affiche sur la page web.
 #define RDV_NOM_MAX		24
 
@@ -69,7 +74,9 @@ enum
 	RDV_CODE,		// rdv -> hote : voici ton code
 	RDV_JOIN,		// invite -> rdv : je veux ce code
 	RDV_PAIR,		// rdv -> les deux : voici l'autre
-	RDV_ERREUR		// rdv -> demandeur : code inconnu, ou plein
+	RDV_ERREUR,		// rdv -> demandeur : code inconnu, ou plein
+	RDV_AUTO		// invite -> rdv : n'importe quelle partie ou
+				// il reste de la place
 };
 
 // Motifs d'erreur, pour dire au joueur ce qui cloche plutot que
@@ -78,7 +85,8 @@ enum
 {
 	RDV_ERR_INCONNU = 1,
 	RDV_ERR_PLEIN,
-	RDV_ERR_PROTOCOLE
+	RDV_ERR_PROTOCOLE,
+	RDV_ERR_AUCUNE		// aucune partie ouverte, ou toutes pleines
 };
 
 

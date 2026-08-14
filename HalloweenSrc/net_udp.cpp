@@ -516,7 +516,7 @@ static void net_Recoit()
 		// le jeu : c'est indispensable, la box ne fabrique une
 		// correspondance que pour le socket qui a emis. On les trie
 		// donc ici, avant tout le reste.
-		if(e->type >= RDV_HOTE && e->type <= RDV_ERREUR
+		if(e->type >= RDV_HOTE && e->type <= RDV_AUTO
 			&& n >= (int)sizeof(rdv_entete_t))
 		{
 			rdv_pair_t	*r = (rdv_pair_t *)tampon;
@@ -559,6 +559,8 @@ static void net_Recoit()
 					net_Log("code inconnu : %s", net_rdv_code);
 				else if(r->motif == RDV_ERR_PLEIN)
 					net_Log("le rendez-vous est plein");
+				else if(r->motif == RDV_ERR_AUCUNE)
+					net_Log("aucune partie ouverte, ou toutes completes");
 				else
 					net_Log("rendez-vous : version depareillee");
 
@@ -753,10 +755,16 @@ static void net_RdvInterroge()
 		strncpy(q.nom, net_svname.string, RDV_NOM_MAX - 1);
 		q.joueurs = (unsigned char)net_udp_NbJoueurs();
 	}
-	else
+	else if(net_rdv_code[0])
 	{
 		q.type = RDV_JOIN;
 		strncpy(q.code, net_rdv_code, RDV_CODE_LEN);
+	}
+	else
+	{
+		// Sans code : n'importe quelle partie ou il reste de la place.
+		// Le serveur choisit, et repond par le meme RDV_PAIR.
+		q.type = RDV_AUTO;
 	}
 
 	net_Envoie(&q, sizeof(q), &net_rdv_adr);
@@ -1042,11 +1050,13 @@ hBool net_udp_HotePublic()
 }
 
 
+// Rejoindre : par code, ou au hasard des places libres.
+//
+// Un code vide n'est pas une erreur, c'est une demande : « mets moi ou
+// il reste de la place ». C'est ce que veut un joueur qui arrive sans
+// que personne ne lui ait rien communique.
 hBool net_udp_RejointCode(const char *code)
 {
-	if(!code || !*code)
-		return false;
-
 	if(net_udp_ClientOuvre() == false)
 		return false;
 
@@ -1058,7 +1068,11 @@ hBool net_udp_RejointCode(const char *code)
 		return false;
 	}
 
-	strncpy(net_rdv_code, code, RDV_CODE_LEN);
+	if(code && *code)
+		strncpy(net_rdv_code, code, RDV_CODE_LEN);
+	else
+		net_rdv_code[0] = 0;
+
 	net_rdv_code[RDV_CODE_LEN] = 0;
 
 	// On efface l'adresse posee par net_udp_ClientOuvre : c'est le
@@ -1069,7 +1083,10 @@ hBool net_udp_RejointCode(const char *code)
 	net_rdv_attend = true;
 	net_rdv_dernier = 0.0f;
 
-	net_Log("recherche de la partie %s", net_rdv_code);
+	if(net_rdv_code[0])
+		net_Log("recherche de la partie %s", net_rdv_code);
+	else
+		net_Log("recherche d'une partie ouverte");
 
 	return true;
 }

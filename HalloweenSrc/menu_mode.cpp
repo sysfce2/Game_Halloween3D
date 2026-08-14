@@ -51,7 +51,7 @@ static const char	*mode_note[MODE_NB] =
 {
 	"Le manoir, ses creatures et les neuf lettres a rassembler",
 	"Donne un code a partager, jusqu'a 4 joueurs",
-	"Tape le code recu, ou lis-le sur halloween.jmapp.com",
+	"Entree sans code pour prendre une place ou il en reste",
 	"Poser et retirer des blocs, construire ses propres decors",
 	""
 };
@@ -161,7 +161,10 @@ static void mode_Lance(int quoi)
 			break;
 		}
 
-		if(strlen(mode_code) < RDV_CODE_LEN)
+		// Code complet : cette partie la. Code vide : n'importe
+		// laquelle ou il reste de la place. Un code entame a moitie
+		// n'est ni l'un ni l'autre, on attend la suite.
+		if(mode_code[0] && strlen(mode_code) < RDV_CODE_LEN)
 			break;
 
 		editmode.value = 0.0f;
@@ -237,7 +240,9 @@ void mode_Process()
 		snprintf(tampon, sizeof(tampon), "CODE : %s_", mode_code);
 		g_DispCenterString(14, ligne + 3, (char *)tampon);
 		g_DispCenterString(14, ligne + 4,
-			(char *)"tape les 6 caracteres, puis Entree");
+			(char *)"les 6 caracteres puis Entree,");
+		g_DispCenterString(14, ligne + 5,
+			(char *)"ou Entree seule pour une partie au hasard");
 	}
 
 	// --- des qu'on a une place, on quitte le menu pour le monde ---

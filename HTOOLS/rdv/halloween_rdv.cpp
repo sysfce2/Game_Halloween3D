@@ -268,11 +268,14 @@ static void web_Json(char *out, int taille)
 			continue;
 
 		n += snprintf(out + n, taille - n,
-			"%s{\"code\":\"%s\",\"nom\":\"%s\",\"joueurs\":%d}",
+			"%s{\"code\":\"%s\",\"nom\":\"%s\",\"joueurs\":%d,"
+			"\"places\":%d,\"complete\":%s}",
 			premier ? "" : ",",
 			parties[i].code,
 			parties[i].nom[0] ? parties[i].nom : "partie",
-			parties[i].joueurs);
+			parties[i].joueurs,
+			RDV_PLACES,
+			parties[i].joueurs >= RDV_PLACES ? "true" : "false");
 
 		premier = 0;
 	}
@@ -311,6 +314,7 @@ static const char *web_page =
 ".v{display:inline-block;width:.5rem;height:.5rem;border-radius:50%;"
 "background:var(--vert);margin-right:.5rem}"
 ".x{padding:2.5rem .9rem;text-align:center;color:var(--doux)}"
+"tr.f{opacity:.45}tr.f .v{background:var(--doux)}"
 ".m{margin-top:2.75rem;border-top:1px solid var(--trait);padding-top:1.75rem}"
 ".m h2{font-family:'Avenir Next Condensed',Futura,'Trebuchet MS',sans-serif;"
 "font-size:1.45rem;margin:0 0 .9rem;letter-spacing:-.01em}"
@@ -350,9 +354,11 @@ static const char *web_page =
 "var t=document.getElementById('t');"
 "if(!d.parties.length){t.innerHTML='<tr><td colspan=4 class=\"x\">"
 "Aucune partie ouverte pour le moment.</td></tr>';return}"
-"t.innerHTML=d.parties.map(p=>'<tr><td><span class=\"v\"></span>'+p.nom+"
-"'</td><td><code>'+p.code+'</code></td><td>'+p.joueurs+' / 4</td>'+"
-"'<td><button onclick=\"copie(\\''+p.code+'\\')\">copier</button></td></tr>'"
+"t.innerHTML=d.parties.map(p=>'<tr class=\"'+(p.complete?'f':'')+'\">'+"
+"'<td><span class=\"v\"></span>'+p.nom+'</td>'+"
+"'<td><code>'+p.code+'</code></td>'+"
+"'<td>'+p.joueurs+' / '+(p.places||4)+(p.complete?' complete':'')+'</td>'+"
+"'<td>'+(p.complete?'':'<button onclick=\"copie(\\''+p.code+'\\')\">copier</button>')+'</td></tr>'"
 ").join('')}).catch(()=>{})}"
 "maj();setInterval(maj,5000);"
 "</script></body></html>";
@@ -441,6 +447,59 @@ static void web_Ouvre(int port)
 }
 
 
+// Placer un joueur qui ne connait aucun code.
+//
+// On choisit la partie la PLUS REMPLIE parmi celles qui ont encore de
+// la place. Prendre la plus vide disperserait les arrivants sur des
+// parties a un joueur, ou personne ne trouve personne ; en remplissant
+// d'abord, on obtient des parties jouables, et une nouvelle ne s'ouvre
+// que lorsque les precedentes sont completes.
+static void rdv_Auto(const rdv_entete_t *h, const struct sockaddr_in *a)
+{
+	rdv_pair_t	r;
+	int		i, choix = -1;
+
+	for(i = 0; i < RDV_MAX_PARTIES; i++)
+	{
+		if(parties[i].used == 0)
+			continue;
+		if(parties[i].joueurs >= RDV_PLACES)
+			continue;
+
+		// Ne pas le renvoyer chez lui : une partie hebergee par la
+		// meme adresse est vraisemblablement la sienne.
+		if(parties[i].hote.sin_addr.s_addr == a->sin_addr.s_addr
+			&& parties[i].hote.sin_port == a->sin_port)
+			continue;
+
+		if(choix < 0 || parties[i].joueurs > parties[choix].joueurs)
+			choix = i;
+	}
+
+	if(choix < 0)
+	{
+		rdv_Trace(a, "cherche une partie : aucune libre", 0);
+		rdv_Erreur(a, RDV_ERR_AUCUNE);
+		return;
+	}
+
+	memset(&r, 0, sizeof(r));
+	r.e.type = RDV_PAIR;
+	r.e.protocole = RDV_PROTOCOLE;
+	strcpy(r.e.code, parties[choix].code);
+
+	r.ip = a->sin_addr.s_addr;
+	r.port = a->sin_port;
+	rdv_Envoie(&r, sizeof(r), &parties[choix].hote);
+
+	r.ip = parties[choix].hote.sin_addr.s_addr;
+	r.port = parties[choix].hote.sin_port;
+	rdv_Envoie(&r, sizeof(r), a);
+
+	rdv_Trace(a, "place automatiquement dans", parties[choix].code);
+}
+
+
 int main(int argc, char **argv)
 {
 	struct sockaddr_in	local;
@@ -519,6 +578,8 @@ int main(int argc, char **argv)
 						rdv_Hote(e, &de);
 					else if(e->type == RDV_JOIN)
 						rdv_Join(e, &de);
+					else if(e->type == RDV_AUTO)
+						rdv_Auto(e, &de);
 				}
 			}
 		}
