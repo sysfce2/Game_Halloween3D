@@ -528,6 +528,59 @@ static void gl_TeinteArme(int arme, float *r, float *g, float *b)
 }
 
 
+// Centre de la boite englobante d'une arme.
+//
+// L'origine d'un modele n'a aucune raison d'etre en son milieu : elle
+// est la ou l'auteur l'a laissee. Poser un objet a une position revient
+// donc a poser SON ORIGINE, et l'objet pend a cote. C'est ainsi qu'une
+// arme censee flotter au dessus d'une creature se retrouvait dans son
+// dos.
+static void gl_CentreArme(int arme, float out[3])
+{
+	static float	connus[MAX_ENTITIES_TYPE][3];
+	static hBool	mesure[MAX_ENTITIES_TYPE];
+
+	Face_t	*f;
+	float	mn[3] = { 1e30f, 1e30f, 1e30f };
+	float	mx[3] = { -1e30f, -1e30f, -1e30f };
+	int	i, k;
+
+	out[0] = out[1] = out[2] = 0.0f;
+
+	if(arme < 0 || arme >= MAX_ENTITIES_TYPE)
+		return;
+
+	if(mesure[arme] == false)
+	{
+		for(f = gEntitiesLoadedList[arme].FaceList; f; f = f->Next)
+		for(i = 0; i < f->NumberOfVertices; i++)
+		{
+			float	v[3];
+
+			v[0] = f->Vertice[i].X;
+			v[1] = f->Vertice[i].Y;
+			v[2] = f->Vertice[i].Z;
+
+			for(k = 0; k < 3; k++)
+			{
+				if(v[k] < mn[k]) mn[k] = v[k];
+				if(v[k] > mx[k]) mx[k] = v[k];
+			}
+		}
+
+		for(k = 0; k < 3; k++)
+			connus[arme][k] = (mx[k] > mn[k])
+					? ((mn[k] + mx[k]) * 0.5f) : 0.0f;
+
+		mesure[arme] = true;
+	}
+
+	out[0] = connus[arme][0];
+	out[1] = connus[arme][1];
+	out[2] = connus[arme][2];
+}
+
+
 static float gl_MesureArme(int arme, int *axe)
 {
 	static float	connues[MAX_ENTITIES_TYPE];
@@ -640,6 +693,7 @@ void gl_ModeleOrienteRoule(int id, const float pos[3], const float dir[3],
 	// Cette rotation est ecrite en dernier, donc appliquee en premier.
 	{
 		int	axe = 0;
+		float	c[3];
 
 		gl_MesureArme(id, &axe);
 
@@ -647,6 +701,13 @@ void gl_ModeleOrienteRoule(int id, const float pos[3], const float dir[3],
 			glRotatef(-90.0f, 0.0f, 0.0f, 1.0f);
 		else if(axe == 2)
 			glRotatef(90.0f, 0.0f, 1.0f, 0.0f);
+
+		// Et l'on ramene le MILIEU du modele sur l'origine, avant tout
+		// le reste : sans cela l'objet pend a cote du point demande, et
+		// une arme censee flotter au dessus d'une creature se retrouve
+		// dans son dos.
+		gl_CentreArme(id, c);
+		glTranslatef(-c[0], -c[1], -c[2]);
 	}
 
 	{

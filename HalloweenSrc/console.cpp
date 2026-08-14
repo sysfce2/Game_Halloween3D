@@ -194,11 +194,11 @@ cvar_t		armemassuerot = {"armemassuerot", "90", 90.0f, NULL};
 // Reglable : la morbak est basse, la mommie haute, et une valeur
 // unique ne peut pas convenir aux deux sans etre vue.
 cvar_t		armetete = {"armetete", "16", 16.0f, NULL};
-cvar_t		armetetesens = {"armetetesens", "1", 1.0f, NULL};
+cvar_t		armetetesens = {"armetetesens", "-1", -1.0f, NULL};
 
 // Roulis de l'arme posee : coucher son grand axe ne dit rien de la
 // face qui doit regarder le ciel.
-cvar_t		armeteteroll = {"armeteteroll", "90", 90.0f, NULL};
+cvar_t		armeteteroll = {"armeteteroll", "270", 270.0f, NULL};
 cvar_t		notextures = {C_NOTEXTURES,"0"};
 cvar_t		bestscore1 = {C_BESTSCORE1,"0"};
 cvar_t		bestscore2 = {C_BESTSCORE2,"0"};
