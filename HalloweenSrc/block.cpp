@@ -10208,9 +10208,27 @@ static void blk_VueTraceur()
 	if(blk_vue_tir < 0.0f || blk_vue_tir > 0.9f)
 		return;
 
-	// La munition de l'arme, celle du jeu : une fleche pour l'arbalete,
-	// un plomb pour le tromblon.
-	munition = (blk_vue_arme == GUN1) ? FLECHE : SPINE;
+	// La munition de CHAQUE arme, celle du jeu.
+	//
+	// Deux seulement etaient prevues, du temps ou le depla n'avait le
+	// choix qu'entre son tromblon et une arbalete. Un joueur en reseau
+	// peut porter n'importe laquelle des cinq : il faut voir partir la
+	// bombe du lance bombes et la roquette du lance roquettes, sans
+	// quoi on ne sait pas ce qu'on regle.
+	//
+	// La massue ne tire rien : c'est le geste qui compte, et l'animation
+	// d'attaque s'en charge deja.
+	switch(blk_vue_arme)
+	{
+		case GUN1:	munition = FLECHE; break;
+		case GUN2:	munition = BOMBE; break;
+		case GUN4:	munition = ROQUETTE; break;
+		case SABRE:	munition = -1; break;
+		default:	munition = SPINE; break;
+	}
+
+	if(munition < 0)
+		return;
 
 	// La munition part de la gueule, pas de la main.
 	avance = 26.0f + blk_vue_tir * 420.0f;
@@ -10219,7 +10237,7 @@ static void blk_VueTraceur()
 	// se trouve a (longueur - marge) x echelle devant elle, soit 26
 	// unites pour l'une comme pour l'autre arme, l'echelle etant
 	// normalisee sur la longueur.
-	if(blk_vue_tir < 0.12f && blk_vue_arme != GUN1)
+	if(blk_vue_tir < 0.12f && blk_vue_arme != GUN1 && blk_vue_arme != SABRE)
 	{
 		float	r = 3.0f + blk_vue_tir * 90.0f;
 		float	a = 1.0f - blk_vue_tir / 0.12f;
@@ -10598,21 +10616,28 @@ void blk_VueCreatures()
 	glEnable(GL_TEXTURE_2D);
 	glDisable(GL_CULL_FACE);
 
-	blk_VueDessineModele(&blk_vue_origine[i], -45.0f, 1.6f, false);
-
+	// UNE seule creature, au centre.
+	//
+	// La galerie montrait le modele de 2001 a cote de sa conversion,
+	// pour juger la seconde a l'aune du premier. Cette comparaison a
+	// fait son office ; ce qu'on regle ici desormais, ce sont les armes
+	// et les tirs, et deux exemplaires cote a cote n'y aident plus.
 	if(blk_vue_hd_actif && blk_vue_hd_ok[i])
-		blk_VueDessineModele(&blk_vue_hd[i], 45.0f, 1.6f,
+		blk_VueDessineModele(&blk_vue_hd[i], 0.0f, 1.6f,
 			gunhand.value != 0.0f && i == 0);
 	else if(blk_vue_a_blender[i])
-		blk_VueDessineModele(&blk_vue_blender[i], 45.0f, 1.6f,
+		blk_VueDessineModele(&blk_vue_blender[i], 0.0f, 1.6f,
+			gunhand.value != 0.0f && i == 0);
+	else
+		blk_VueDessineModele(&blk_vue_origine[i], 0.0f, 1.6f,
 			gunhand.value != 0.0f && i == 0);
 
 	gCamera = sauve;
 
 	g_DispString(16, (char *)"%s  -  %s", blk_vue_noms[i],
 		blk_vue_anims[blk_vue_anim]);
-	g_DispString(13, (char *)"AVANT : original 2001    APRES : %s",
-		blk_vue_a_blender[i] ? "chaine Blender" : "MANQUANT");
+	g_DispString(13, (char *)"modele : %s",
+		blk_vue_a_blender[i] ? "chaine Blender" : "original 2001");
 	g_DispString(13, (char *)"fleches G/D: creature   H/B: animation");
 	g_DispString(13, (char *)"espace: rotation        echap: sortir");
 	{
