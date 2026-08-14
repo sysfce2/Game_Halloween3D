@@ -118,5 +118,9 @@ hBool	net_udp_HotePublic();
 hBool	net_udp_RejointCode(const char *code);
 const char *net_udp_Code();
 
+// Ce que le joueur doit lire : ou en est la connexion, et pourquoi
+// elle a echoue. Chaine vide hors partie en reseau.
+const char *net_udp_Message();
+
 
 #endif // NET_UDP_INCLUDED

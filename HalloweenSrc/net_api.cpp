@@ -562,58 +562,90 @@ void net_EntreeDifferee()
 void net_DispCode()
 {
 	const char	*code;
+	const char	*mot;
+	int		slot;
+	int		ligne = 2;
 
 	if(net_udp_Actif() == false)
 		return;
 	if(ProgramState != PS_GAME)
 		return;
 
-	if(net_udp_NbJoueurs() > 1)
+	mot = net_udp_Message();
+
+	// Tant qu'on est seul, le code prend toute la place : c'est la
+	// seule chose a faire, le communiquer.
+	if(net_udp_NbJoueurs() <= 1)
 	{
-		g_DispCenterString(14, 2, (char *)"%d joueurs en ligne",
-			net_udp_NbJoueurs());
+		code = net_udp_Code();
+
+		if(code && *code)
+		{
+			char	espace[32];
+			int	i, n = 0;
+
+			for(i = 0; code[i] && n < (int)sizeof(espace) - 3; i++)
+			{
+				espace[n++] = code[i];
+				if(code[i + 1])
+					espace[n++] = ' ';
+			}
+			espace[n] = 0;
+
+			g_DispCenterString(14, ligne++,
+				(char *)"CODE DE LA PARTIE");
+			g_DispCenterString(14, ligne++, (char *)"[  %s  ]",
+				espace);
+		}
+		else if(mot && *mot)
+			g_DispCenterString(14, ligne++, (char *)mot);
+
+		g_DispCenterString(14, ligne++,
+			(char *)"en attente d'un joueur...");
 		return;
 	}
 
-	code = net_udp_Code();
-
-	// Sans code, c'est une partie locale (commande host) : rien a
-	// partager, donc rien a afficher.
-	if(!code || !*code)
-		return;
-
-	// Le code, lisible.
+	// Des qu'on est plusieurs, ce qui compte est QUI est la.
 	//
-	// Six caracteres serres dans une petite police, sur un fond d'herbe
-	// et de ciel : on ne les dechiffre pas. On les espace, ce qui aide
-	// beaucoup a lire une suite sans signification, et on prend une
-	// grande police.
+	// Un simple compteur ne disait pas si le joueur que l'on voit dans
+	// l'herbe est celui qui vient d'entrer ou une araignee de l'IA, ni
+	// qui vient de partir.
 	{
-		char	espace[32];
-		int	i, n = 0;
+		char	tampon[96];
+		int	n = 0;
 
-		for(i = 0; code[i] && n < (int)sizeof(espace) - 3; i++)
+		tampon[0] = 0;
+
+		for(slot = 0; slot < NET_MAX_JOUEURS; slot++)
 		{
-			espace[n++] = code[i];
-			if(code[i + 1])
-				espace[n++] = ' ';
-		}
-		espace[n] = 0;
+			const net_joueur_t	*j = net_udp_Joueur(slot);
+			char			nom[NET_NOM_MAX + 4];
 
-		// UNE SEULE police, encore.
-		//
-		// J'avais mis le code en 28 et le reste en 14 : les lignes se
-		// comptent en hauteur de police, donc « en attente d'un
-		// joueur » est venu se poser SUR le code. Exactement la faute
-		// que je venais de corriger dans le menu, refaite deux ecrans
-		// plus loin.
-		//
-		// Le code ressort par les crochets et l'espacement, pas par la
-		// taille.
-		g_DispCenterString(14, 2, (char *)"CODE DE LA PARTIE");
-		g_DispCenterString(14, 3, (char *)"[  %s  ]", espace);
-		g_DispCenterString(14, 5,
-			(char *)"en attente d'un joueur...");
+			// net_udp_Joueur rend NULL pour SA propre place :
+			// on se nomme donc a part, en premier.
+			if(slot == net_udp_MonSlot())
+			{
+				snprintf(nom, sizeof(nom), "%s", "vous");
+			}
+			else
+			{
+				if(j == NULL)
+					continue;
+
+				snprintf(nom, sizeof(nom), "%s",
+					j->nom[0] ? j->nom : "joueur");
+			}
+
+			if(n)
+				strncat(tampon, "   ",
+					sizeof(tampon) - strlen(tampon) - 1);
+
+			strncat(tampon, nom,
+				sizeof(tampon) - strlen(tampon) - 1);
+			n++;
+		}
+
+		g_DispCenterString(14, ligne++, (char *)tampon);
 	}
 }
 

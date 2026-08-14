@@ -174,6 +174,21 @@ static net_joueur_t	net_vue[NET_MAX_JOUEURS];
 static int		net_arme_locale = 0;
 static int		net_tirs_locaux = 0;
 
+// Ce que le joueur doit lire a l'ecran.
+//
+// Tout ce qui arrivait au reseau ne se disait que dans la console :
+// code inconnu, partie complete, hote muet. Le joueur, lui, restait
+// devant un menu immobile sans savoir s'il devait attendre, retaper son
+// code ou renoncer. Un etat qui ne se voit pas n'existe pas.
+static char		net_message[96] = { 0 };
+
+
+static void net_Dit(const char *m)
+{
+	strncpy(net_message, m, sizeof(net_message) - 1);
+	net_message[sizeof(net_message) - 1] = 0;
+}
+
 static int net_Envoie(const void *data, int taille,
 			const struct sockaddr_in *vers);
 static float net_Horloge();
@@ -539,6 +554,7 @@ static void net_Recoit()
 				pair.sin_addr.s_addr = r->ip;
 				pair.sin_port = r->port;
 
+				net_Dit("hote trouve, connexion...");
 				net_Log("pair annonce : %s:%d",
 					inet_ntoa(pair.sin_addr),
 					(int)ntohs(pair.sin_port));
@@ -556,11 +572,20 @@ static void net_Recoit()
 			else if(e->type == RDV_ERREUR && n >= (int)sizeof(rdv_pair_t))
 			{
 				if(r->motif == RDV_ERR_INCONNU)
+				{
+					net_Dit("ce code ne correspond a aucune partie");
 					net_Log("code inconnu : %s", net_rdv_code);
+				}
 				else if(r->motif == RDV_ERR_PLEIN)
+				{
+					net_Dit("le serveur est sature");
 					net_Log("le rendez-vous est plein");
+				}
 				else if(r->motif == RDV_ERR_AUCUNE)
+				{
+					net_Dit("aucune partie libre pour l'instant");
 					net_Log("aucune partie ouverte, ou toutes completes");
+				}
 				else
 					net_Log("rendez-vous : version depareillee");
 
@@ -622,6 +647,7 @@ static void net_Recoit()
 			{
 				if(net_mon_slot < 0)
 					net_Log("accepte, slot %d", (int)e->slot);
+				net_Dit("connecte");
 				net_mon_slot = (int)e->slot;
 			}
 			else if(e->type == NET_REFUS)
@@ -852,6 +878,7 @@ hBool net_udp_ServeurOuvre()
 	net_ouvert = true;
 	net_mon_slot = 0;
 
+	net_Dit("partie ouverte");
 	net_Log("hote ouvert sur le port %d, %d places",
 		(int)net_port.value, NET_MAX_JOUEURS);
 
@@ -940,6 +967,7 @@ void net_udp_Ferme()
 	net_ouvert = false;
 	net_hote = false;
 	net_mon_slot = -1;
+	net_message[0] = 0;
 }
 
 
@@ -955,6 +983,7 @@ void net_udp_Process()
 	else if(net_mon_slot >= 0
 		&& net_Horloge() - net_places[0].vu > NET_SILENCE_MAX)
 	{
+		net_Dit("l'hote ne repond plus");
 		net_Log("l'hote ne repond plus");
 		net_udp_Ferme();
 		return;
@@ -1084,9 +1113,15 @@ hBool net_udp_RejointCode(const char *code)
 	net_rdv_dernier = 0.0f;
 
 	if(net_rdv_code[0])
+	{
+		net_Dit("recherche de la partie...");
 		net_Log("recherche de la partie %s", net_rdv_code);
+	}
 	else
+	{
+		net_Dit("recherche d'une partie ouverte...");
 		net_Log("recherche d'une partie ouverte");
+	}
 
 	return true;
 }
@@ -1095,4 +1130,10 @@ hBool net_udp_RejointCode(const char *code)
 const char *net_udp_Code()
 {
 	return net_rdv_code;
+}
+
+
+const char *net_udp_Message()
+{
+	return net_message;
 }

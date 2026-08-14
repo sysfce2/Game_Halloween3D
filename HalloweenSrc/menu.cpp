@@ -1,5 +1,6 @@
 
 #include "alloween.h"  //was .cpp ?? by farox
+#include "net_udp.h"
 
 #ifdef H_MAC
 #include "KInput.h"
@@ -74,10 +75,22 @@ void menu_ClickedA_PAUSED()
 		game_UpdateSlot_all();
 		ds_PlaySound(4);
 
+		// Quitter la partie ferme AUSSI la connexion.
+		//
+		// Le socket restait ouvert : l'hote continuait d'annoncer une
+		// partie qu'il avait quittee, elle s'affichait sur le lobby, et
+		// les arrivants etaient envoyes vers un joueur revenu au menu.
+		// Il fallait attendre les trente secondes d'oubli du serveur
+		// pour que la partie fantome disparaisse.
+		if(net_udp_Actif())
+		{
+			m_ConsPrint((char *)"net: on quitte la partie\n");
+			net_udp_Ferme();
+		}
+
 		// HACK
 		if(gIsMultiplayer)
 		{
-			//net_StopMultiplayer();
 			terminator.value = 0;	// HACK : ra3 style mutliplayer mode termine!
 		}
 

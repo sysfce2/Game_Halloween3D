@@ -266,30 +266,45 @@ void mode_Process()
 	if(net_udp_Actif())
 	{
 		const char	*code = net_udp_Code();
+		const char	*mot = net_udp_Message();
+		int		l = 22;
+
+		// D'abord ce qui se passe, ensuite ce qu'il faut en faire.
+		//
+		// L'ecran ne montrait qu'un compteur de joueurs : un code
+		// refuse, un serveur injoignable ou une partie complete se
+		// traduisaient tous par la meme immobilite. Le joueur ne
+		// pouvait pas savoir s'il devait attendre, retaper ou
+		// renoncer.
+		if(mot && *mot)
+			g_DispCenterString(14, l++, (char *)mot);
 
 		if(code && *code)
 		{
 			char	tampon[128];
+			char	espace[32];
+			int	k, n = 0;
 
-			snprintf(tampon, sizeof(tampon), "CODE DE LA PARTIE : %s",
-				code);
-			g_DispCenterString(14, 22, (char *)tampon);
-			g_DispCenterString(14, 23,
-				(char *)"a partager : REJOINDRE UNE PARTIE, puis ce code");
+			for(k = 0; code[k] && n < (int)sizeof(espace) - 3; k++)
+			{
+				espace[n++] = code[k];
+				if(code[k + 1])
+					espace[n++] = ' ';
+			}
+			espace[n] = 0;
+
+			snprintf(tampon, sizeof(tampon), "[  %s  ]", espace);
+			g_DispCenterString(14, l++, (char *)tampon);
 		}
-		else
-			g_DispCenterString(14, 22,
-				(char *)"ouverture de la partie...");
 
 		{
 			char	tampon[64];
 
-			snprintf(tampon, sizeof(tampon), "%d joueur(s) sur 4",
-				net_udp_NbJoueurs());
-			g_DispCenterString(14, 24, (char *)tampon);
+			snprintf(tampon, sizeof(tampon), "%d joueur(s) sur %d",
+				net_udp_NbJoueurs(), NET_MAX_JOUEURS);
+			g_DispCenterString(14, l++, (char *)tampon);
 		}
 	}
-
 	// --- navigation ---
 
 	if(mode_Repos() == false)
