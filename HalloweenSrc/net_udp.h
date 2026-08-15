@@ -117,6 +117,23 @@ void	net_udp_LancePartie();
 // Temps restant et scores, en haut de l'ecran.
 void	net_DrawBandeau();
 
+
+// LA CONVERSATION.
+//
+// Longueur d'une ligne. Quatre-vingt-quinze caracteres tiennent en
+// largeur d'ecran a la police du jeu ; au dela on ne lirait plus.
+#define NET_CHAT_MAX	96
+
+void	net_udp_EnvoieChat(const char *texte);
+
+// Range une ligne recue. Definie dans net_api.cpp, avec l'affichage.
+void	net_chat_Recoit(const char *nom, const char *texte);
+
+// Saisie et affichage, appeles par le jeu.
+void	net_ChatProcess();
+void	net_ChatDraw();
+hBool	net_ChatOuvert();
+
 // Fait entrer dans le monde des que la place en reseau est acquise.
 // A appeler a chaque image.
 void	net_PretProcess();

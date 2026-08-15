@@ -1025,6 +1025,7 @@ void m_RegisterConsoleCmd()
 	Cmd_AddCommand(GOD,m_cons_ChangeGod);
 	Cmd_AddCommand(MUTE,m_cons_Mute);
 	Cmd_AddCommand(STUFF,m_cons_Stuff);
+	Cmd_AddCommand(SAY,m_cons_Say);
 	Cmd_AddCommand(MONSTER,m_cons_ChangeMonster);
 	Cmd_AddCommand(BOMB_SLOWFACTOR,m_cons_ChangeBombslow);
 	Cmd_AddCommand(MUSICVOL,m_cons_ChangeMusicVolume);
@@ -1609,6 +1610,20 @@ void m_cons_ChangeMonster()
 
 	monster.value=(float)!monster.value;
 }
+
+void m_cons_Say()
+{
+	// Le reste de la ligne, tel quel : CmdLineArg porte ce qui suit la
+	// commande, comme pour « join » et « map ».
+	if(CmdLineArg == NULL || CmdLineArg[0] == 0)
+	{
+		m_ConsPrint("say <texte>");
+		return;
+	}
+
+	net_udp_EnvoieChat(CmdLineArg);
+}
+
 
 void m_cons_Stuff()
 {

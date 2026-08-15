@@ -350,6 +350,7 @@ void disp_World()
 		if(en_jeu)
 			net_DrawPseudos();
 			net_DrawBandeau();
+			net_ChatDraw();
 		o_RendCautchFlask();
 		o_RendCautchletters();
 

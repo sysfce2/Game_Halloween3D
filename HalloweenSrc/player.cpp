@@ -106,7 +106,16 @@ void PlayerHurt(pEntity Entity, int dammage)
 	// Le cri de douleur partait AVANT le test : on ne perdait pas de
 	// vie mais on s'entendait souffrir a chaque coup, ce qui donne
 	// l'impression exactement inverse de celle recherchee.
-	if(god.value)
+	// « god » protege des creatures, pas des joueurs.
+	//
+	// Sans cette nuance il n'y avait aucun moyen d'essayer le combat a
+	// deux : les triches sont actives dans le banc d'essai, et god
+	// renvoyait avant tout calcul de degat. Un duel entre invulnerables
+	// n'apprend rien.
+	//
+	// net_TueurEnCours ne vaut zero ou plus que pendant le traitement
+	// d'un coup venu d'un autre joueur.
+	if(god.value && net_TueurEnCours < 0)
 		return;
 
 

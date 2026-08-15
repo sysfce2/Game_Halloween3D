@@ -746,6 +746,10 @@ void net_PretProcess()
 // A appeler depuis la boucle de jeu, ENTRE deux images.
 void net_EntreeDifferee()
 {
+	// La conversation se lit AVANT que le jeu ne consulte le clavier :
+	// voir net_ChatProcess.
+	net_ChatProcess();
+
 	if(net_demande == false)
 		return;
 
@@ -867,6 +871,192 @@ void net_DispCode()
  *	position de la creature a l'ecran, comme le ferait un viseur, et
  *	l'on ecrit en deux dimensions a l'endroit obtenu.
  ************************************************************************/
+
+//======================================================================
+//	LA CONVERSATION
+//======================================================================
+
+// Les dernieres lignes dites, et l'heure a laquelle elles sont arrivees.
+//
+// Un anneau plutot qu'une liste : on ne garde que ce qui est encore
+// lisible a l'ecran, et rien a liberer.
+#define NET_CHAT_LIGNES		6
+#define NET_CHAT_DUREE		12000.0f
+
+static char	net_chat_texte[NET_CHAT_LIGNES][NET_NOM_MAX + NET_CHAT_MAX];
+static float	net_chat_heure[NET_CHAT_LIGNES];
+static int	net_chat_tete = 0;
+
+// La ligne en cours de frappe.
+static hBool	net_chat_ouvert = false;
+static char	net_chat_saisie[NET_CHAT_MAX];
+static float	net_chat_repos = 0.0f;
+
+
+void net_chat_Recoit(const char *nom, const char *texte)
+{
+	if(texte == NULL || texte[0] == 0)
+		return;
+
+	snprintf(net_chat_texte[net_chat_tete], NET_NOM_MAX + NET_CHAT_MAX,
+		"%s: %s", (nom && nom[0]) ? nom : "?", texte);
+
+	net_chat_heure[net_chat_tete] = disp_GetClock();
+	net_chat_tete = (net_chat_tete + 1) % NET_CHAT_LIGNES;
+}
+
+
+hBool net_ChatOuvert()
+{
+	return net_chat_ouvert;
+}
+
+
+// Une touche, une lettre.
+//
+// Meme mecanique que la saisie du nom dans le menu : on interroge l'etat
+// du clavier avec un temps de repos, faute d'une file de caracteres dans
+// ce moteur. La touche morte evite qu'un appui d'un dixieme de seconde
+// n'ecrive six fois la meme lettre.
+static void net_ChatFrappe()
+{
+	int	n = (int)strlen(net_chat_saisie);
+	int	i;
+
+	if(net_chat_repos > 0.0f)
+	{
+		net_chat_repos -= gFrameTime_msec;
+		return;
+	}
+
+	if(IN_IsPressed(SDL_SCANCODE_BACKSPACE) && n > 0)
+	{
+		net_chat_saisie[n - 1] = 0;
+		net_chat_repos = 120.0f;
+		return;
+	}
+
+	if(n >= NET_CHAT_MAX - 1)
+		return;
+
+	if(IN_IsPressed(SDL_SCANCODE_SPACE) && n > 0)
+	{
+		net_chat_saisie[n] = ' ';
+		net_chat_saisie[n + 1] = 0;
+		net_chat_repos = 120.0f;
+		return;
+	}
+
+	for(i = 0; i < 26; i++)
+	if(IN_IsPressed((unsigned short)(SDL_SCANCODE_A + i)))
+	{
+		net_chat_saisie[n] = (char)('A' + i);
+		net_chat_saisie[n + 1] = 0;
+		net_chat_repos = 120.0f;
+		return;
+	}
+
+	for(i = 0; i < 9; i++)
+	if(IN_IsPressed((unsigned short)(SDL_SCANCODE_1 + i)))
+	{
+		net_chat_saisie[n] = (char)('1' + i);
+		net_chat_saisie[n + 1] = 0;
+		net_chat_repos = 120.0f;
+		return;
+	}
+}
+
+
+// A appeler UNE fois par image, AVANT que le jeu ne lise le clavier.
+//
+// L'ordre compte : la ligne ouverte, on efface les touches en sortant,
+// pour que le jeu n'y voie rien. Sans cela on tirerait, sauterait et
+// changerait d'arme en ecrivant — les memes touches servent aux deux.
+void net_ChatProcess()
+{
+	static hBool	t_tenue = false;
+	static hBool	entree_tenue = false;
+
+	if(net_udp_Actif() == false || ProgramState != PS_GAME)
+	{
+		net_chat_ouvert = false;
+		return;
+	}
+
+	if(net_chat_ouvert == false)
+	{
+		// T ouvre la ligne. Sur RELACHEMENT : sinon le T de l'appui
+		// s'ecrirait aussitot dans la ligne qu'il vient d'ouvrir.
+		if(IN_IsPressed(SDL_SCANCODE_T))
+			t_tenue = true;
+		else if(t_tenue)
+		{
+			t_tenue = false;
+			net_chat_ouvert = true;
+			net_chat_saisie[0] = 0;
+			net_chat_repos = 150.0f;
+		}
+		return;
+	}
+
+	if(IN_IsPressed(SDL_SCANCODE_ESCAPE))
+	{
+		net_chat_ouvert = false;
+		net_chat_saisie[0] = 0;
+		IN_OublieTouches();
+		return;
+	}
+
+	if(IN_IsPressed(SDL_SCANCODE_RETURN)
+	|| IN_IsPressed(SDL_SCANCODE_KP_ENTER))
+		entree_tenue = true;
+	else if(entree_tenue)
+	{
+		entree_tenue = false;
+		net_chat_ouvert = false;
+
+		if(net_chat_saisie[0])
+			net_udp_EnvoieChat(net_chat_saisie);
+
+		net_chat_saisie[0] = 0;
+		IN_OublieTouches();
+		return;
+	}
+
+	net_ChatFrappe();
+
+	// Le jeu ne doit RIEN voir de ce qu'on tape.
+	IN_OublieTouches();
+}
+
+
+// En bas a gauche : le haut porte le score, le centre la visee, et le
+// bas droit les munitions.
+void net_ChatDraw()
+{
+	float	maintenant = disp_GetClock();
+	int	i;
+	int	ligne = 20;
+
+	if(net_udp_Actif() == false || ProgramState != PS_GAME)
+		return;
+
+	for(i = 0; i < NET_CHAT_LIGNES; i++)
+	{
+		int	k = (net_chat_tete + i) % NET_CHAT_LIGNES;
+
+		if(net_chat_texte[k][0] == 0)
+			continue;
+		if(maintenant - net_chat_heure[k] > NET_CHAT_DUREE)
+			continue;
+
+		g_DispString(ligne++, (char *)"%s", net_chat_texte[k]);
+	}
+
+	if(net_chat_ouvert)
+		g_DispString(ligne, (char *)"> %s_", net_chat_saisie);
+}
+
 
 // Le bandeau de la partie : temps restant et scores.
 //

@@ -81,7 +81,8 @@ enum
 	NET_ETAT_TOUS,		// hote -> invites : voici tout le monde
 	NET_ADIEU,		// des deux cotes : je m'en vais
 	NET_PERCE,		// vers le pair : ouvre un trou dans ma box
-	NET_MORT		// victime -> hote : untel m'a eu
+	NET_MORT,		// victime -> hote : untel m'a eu
+	NET_CHAT		// une ligne de conversation
 };
 
 // En-tete commun. Le champ protocole en tete permet de refuser
@@ -109,6 +110,19 @@ typedef struct
 	int		tueur;
 
 } net_mort_t;
+
+// Une ligne de conversation.
+//
+// Elle passe TOUJOURS par l'hote, meme entre deux invites : eux ne se
+// connaissent pas, seul l'hote a l'adresse de tout le monde. C'est aussi
+// ce qui garantit que chacun lit les lignes dans le meme ordre.
+typedef struct
+{
+	net_entete_t	e;
+	char		nom[NET_NOM_MAX];
+	char		texte[NET_CHAT_MAX];
+
+} net_chat_t;
 
 typedef struct
 {
@@ -516,6 +530,41 @@ void net_udp_LancePartie()
 
 
 // La victime previent l'hote. Chez l'hote, on se marque soi-meme.
+// Envoie une ligne. L'hote la diffuse, l'invite la lui confie.
+void net_udp_EnvoieChat(const char *texte)
+{
+	net_chat_t	p;
+	int		i;
+
+	if(net_ouvert == false || texte == NULL || texte[0] == 0)
+		return;
+
+	memset(&p, 0, sizeof(p));
+	p.e.type = NET_CHAT;
+	p.e.protocole = NET_PROTOCOLE;
+	p.e.slot = (byte)net_mon_slot;
+	strncpy(p.nom, net_clname.string, NET_NOM_MAX - 1);
+	strncpy(p.texte, texte, NET_CHAT_MAX - 1);
+
+	// On se lit soi-meme tout de suite, sans attendre l'aller-retour :
+	// un texte qui met un tour a s'afficher donne l'impression d'avoir
+	// rate la touche, et l'on retape.
+	net_chat_Recoit(p.nom, p.texte);
+
+	if(net_hote)
+	{
+		for(i = 1; i < NET_MAX_JOUEURS; i++)
+		if(net_places[i].used)
+		{
+			p.e.slot = (byte)i;
+			net_Envoie(&p, sizeof(p), &net_places[i].adr);
+		}
+	}
+	else
+		net_Envoie(&p, sizeof(p), &net_adr_hote);
+}
+
+
 void net_udp_DeclareMort(int tueur)
 {
 	net_mort_t	m;
@@ -699,7 +748,27 @@ static void net_Recoit()
 
 			net_places[slot].vu = net_Horloge();
 
-			if(e->type == NET_MORT
+			if(e->type == NET_CHAT
+				&& n >= (int)sizeof(net_chat_t))
+			{
+				net_chat_t	*c = (net_chat_t *)tampon;
+				int		k;
+
+				c->nom[NET_NOM_MAX - 1] = 0;
+				c->texte[NET_CHAT_MAX - 1] = 0;
+
+				net_chat_Recoit(c->nom, c->texte);
+
+				// L'hote REPASSE la ligne aux autres : deux invites
+				// n'ont aucun moyen de se parler directement.
+				for(k = 1; k < NET_MAX_JOUEURS; k++)
+				if(net_places[k].used && k != slot)
+				{
+					c->e.slot = (byte)k;
+					net_Envoie(c, sizeof(*c), &net_places[k].adr);
+				}
+			}
+			else if(e->type == NET_MORT
 				&& n >= (int)sizeof(net_mort_t))
 			{
 				// C'est la VICTIME qui annonce, pas le tueur.
@@ -750,6 +819,15 @@ static void net_Recoit()
 				net_Log("connexion refusee par l'hote");
 				net_udp_Ferme();
 				return;
+			}
+			else if(e->type == NET_CHAT
+				&& n >= (int)sizeof(net_chat_t))
+			{
+				net_chat_t	*c = (net_chat_t *)tampon;
+
+				c->nom[NET_NOM_MAX - 1] = 0;
+				c->texte[NET_CHAT_MAX - 1] = 0;
+				net_chat_Recoit(c->nom, c->texte);
 			}
 			else if(e->type == NET_ETAT_TOUS
 				&& n >= (int)sizeof(net_etat_tous_t))
