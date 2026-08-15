@@ -63,6 +63,9 @@ void	net_udp_Ferme();
 // lit ce qui est arrive, emet ce qu'il faut, expire les silencieux.
 void	net_udp_Process();
 
+// Oublie le silence accumule pendant un chargement.
+void	net_ReprendSouffle();
+
 hBool	net_udp_Actif();
 int	net_udp_NbJoueurs();
 
@@ -91,6 +94,28 @@ void	net_AvatarsProcess();
 // Vrai si cette entite est le reflet d'un joueur distant. L'IA des
 // monstres doit la laisser tranquille : c'est le reseau qui la pilote.
 hBool	net_EstAvatarDistant(pEntity Ent);
+
+// Tangage du regard d'un avatar, pour incliner son arme.
+float	net_TangageDe(pEntity Ent);
+
+// Marque d'un projectile venu du reseau : NET_ID_TIR + le slot de son
+// auteur. Elle voyage dans id_list, que rien d'autre n'utilise sur une
+// munition.
+#define NET_ID_TIR	910000.0f
+
+// Le joueur local vient de mourir, tue par ce slot. Fait monter le score
+// du tueur, et rien d'autre : la reapparition regarde le jeu.
+void	net_udp_DeclareMort(int tueur);
+
+// Temps restant a la partie, en millisecondes. Negatif si aucune limite
+// n'est en cours.
+float	net_udp_TempsRestant();
+
+// L'hote lance le chronometre en entrant en partie.
+void	net_udp_LancePartie();
+
+// Temps restant et scores, en haut de l'ecran.
+void	net_DrawBandeau();
 
 // Fait entrer dans le monde des que la place en reseau est acquise.
 // A appeler a chaque image.

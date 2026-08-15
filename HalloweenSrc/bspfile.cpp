@@ -1,5 +1,6 @@
 
 #include "alloween.h"
+#include "net_udp.h"
 #ifdef NEW_COLLISION_DETECT
 #include "collision2.h"
 #endif
@@ -25,7 +26,7 @@ int			nbTabFaces;
 pTabFace	gTabFaces = NULL;
 
 
-hBool LoadMap()
+static hBool LoadMap_interne()
 {
 	FILE	*file;
 	char	line[255];
@@ -148,6 +149,32 @@ hBool LoadMap()
 
 	WorldColorR = WorldColorG = WorldColorB = 1;
 	return true;
+}
+
+// Vrai pendant toute la duree d'un chargement de carte.
+//
+// gl_SwapBuffer est traverse par les images dessinees PENDANT le
+// chargement. Tout ce qui s'y greffe tourne donc alors que la liste des
+// entites n'existe pas encore, et « on est en jeu » ne protege de rien :
+// l'etat passe a PS_GAME AVANT que la carte soit lue.
+//
+// L'emballage existe pour que le drapeau retombe quel que soit le
+// chemin de sortie. LoadMap en a cinq, et en oublier un rendrait le jeu
+// sourd au reseau pour de bon.
+hBool	gChargementEnCours = false;
+
+hBool LoadMap()
+{
+	hBool	resultat;
+
+	gChargementEnCours = true;
+	resultat = LoadMap_interne();
+	gChargementEnCours = false;
+
+	// Le reseau a pris du retard, pas un coup de couteau.
+	net_ReprendSouffle();
+
+	return resultat;
 }
 
 void UnloadMap()

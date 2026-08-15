@@ -672,6 +672,23 @@ bool sys_GameEvent(bool filtermouse)
 			break;
 
 			case SDL_MOUSEBUTTONDOWN:
+			// Cliquer reprend la visee, y compris sur la MEME fenetre.
+			//
+			// Le verrou ne sautait que sur FOCUS_GAINED, un evenement qui
+			// ne vient jamais quand la fenetre n'a jamais cesse d'etre au
+			// premier plan : apres Command, on ne pouvait revenir au jeu
+			// qu'en passant par une autre fenetre puis en revenant.
+			//
+			// Ce clic la est AVALE : il sert a reprendre la main, pas a
+			// tirer, et un coup de feu parti en revenant au jeu serait une
+			// surprise desagreable.
+			if(gFenetreActive && gSourisRendue)
+			{
+				gSourisRendue = false;
+				IN_OublieTouches();
+				break;
+			}
+
 			switch(event.button.button)
 			{
 				case SDL_BUTTON_LEFT:
@@ -706,6 +723,15 @@ bool sys_GameEvent(bool filtermouse)
 			break;
 
 			case SDL_MOUSEMOTION:
+			// Souris rendue : on ne la suit plus.
+			//
+			// Quitter le mode relatif arrete les deltas verrouilles, pas
+			// les evenements de deplacement : le pointeur pouvait sortir
+			// de la fenetre pendant que la vue continuait de pivoter avec
+			// lui. Rendre la souris doit rendre AUSSI la visee.
+			if(gSourisRendue || !gFenetreActive)
+				break;
+
 		//	printf("Mouse(%d, %d) (%d, %d)\n",
 		//				event.motion.x,
 		//				event.motion.y,

@@ -694,6 +694,8 @@ hBool game_LoadFileMap()
 hBool game_LoadModels()
 {
 
+
+
 	if(!msk_LoadData(&gModel_depla,"depla"))
 	{
 		game_QuitMessage("loadModelData: depla.ms3d FAILED!");
@@ -2968,4 +2970,37 @@ void game_GameEnded()
 		break;
 	}
 	ProgramState = PS_GAMEOVER;
+}
+
+// Toutes les armes, sans les avoir ramassees.
+//
+// Trois reglages disent deja la meme chose — developer, terminator et
+// maintenant stuff. Les reunir ICI evite d'avoir a se souvenir des deux
+// endroits qui posaient la question, l'un dans le choix d'arme et
+// l'autre dans les munitions : en oublier un donnait les armes sans les
+// balles, ou l'inverse.
+hBool game_ToutArme()
+{
+	return (hBool)(developer.value != 0.0f
+		|| terminator.value != 0.0f
+		|| stuff.value != 0.0f);
+}
+
+
+// Donne les armes et remplit les chargeurs, tout de suite.
+//
+// game_ToutArme suffit a faire defiler les armes et a recharger AU
+// PROCHAIN COUP. Mais tant qu'on n'a pas tire, les compteurs affichent
+// zero et l'on se croit desarme. La distribution est donc immediate.
+void game_DonneTout()
+{
+	game_weapon1 = true;
+	game_weapon2 = true;
+	game_weapon3 = true;
+	game_weapon4 = true;
+
+	game_fleches = 100;
+	game_bombes = 100;
+	game_roquettes = 100;
+	game_bullet = 100;
 }

@@ -44,6 +44,10 @@ hBool	ds_LoadWAVE(char *FolderPath, char *lpzFileName, int nChannel,  hBool soun
 hBool	ds_LoadStreamWAVE(char *lpzFileName);
 hBool	ds_PlayBuffer( void );
 void	ds_AdjustSoundVolumes();
+
+// Volumes effectifs, sourdine comprise.
+float	ds_VolumeSon();
+float	ds_VolumeMusique();
 void	ds_AdjustMusicVolumes();
 hBool	ds_PlaySound(int SoundID);
 hBool	ds_PlaySound3D(int SoundID, vect_t pos, vect_t vel);

@@ -50,6 +50,8 @@ cvar_t		gravity = {GRAVITY,"8.0"};
 cvar_t		drawgun = {DRAWGUN,"1"};
 cvar_t		jumpstep = {CREATURE_JUMPSTEP,"0.25"};
 cvar_t		soundsys = {SOUNDSYSTEM,"1"};
+cvar_t		mute = {MUTE,"0"};
+cvar_t		stuff = {STUFF,"0"};
 cvar_t		respawn = {RESPAWNVAR,"1"};
 cvar_t		god = {GOD,"0"};
 cvar_t		monster = {MONSTER,"1"};
@@ -193,7 +195,7 @@ cvar_t		armemassuerot = {"armemassuerot", "90", 90.0f, NULL};
 // Hauteur de l'arme au dessus des creatures sans main, et son sens.
 // Reglable : la morbak est basse, la mommie haute, et une valeur
 // unique ne peut pas convenir aux deux sans etre vue.
-cvar_t		armetete = {"armetete", "5", 5.0f, NULL};
+cvar_t		armetete = {"armetete", "0", 0.0f, NULL};
 cvar_t		armetetesens = {"armetetesens", "-1", -1.0f, NULL};
 
 // Roulis de l'arme posee : coucher son grand axe ne dit rien de la
@@ -1021,6 +1023,8 @@ void m_RegisterConsoleCmd()
 	Cmd_AddCommand(SOUNDSYSTEM,m_cons_ChangeSound);
 	Cmd_AddCommand(RESPAWNVAR,m_cons_ChangeRespawn);
 	Cmd_AddCommand(GOD,m_cons_ChangeGod);
+	Cmd_AddCommand(MUTE,m_cons_Mute);
+	Cmd_AddCommand(STUFF,m_cons_Stuff);
 	Cmd_AddCommand(MONSTER,m_cons_ChangeMonster);
 	Cmd_AddCommand(BOMB_SLOWFACTOR,m_cons_ChangeBombslow);
 	Cmd_AddCommand(MUSICVOL,m_cons_ChangeMusicVolume);
@@ -1089,6 +1093,8 @@ void m_RegisterConsoleVar()
 	Cvar_RegisterVariable(&airacc);
 	Cvar_RegisterVariable(&airslow);
 	Cvar_RegisterVariable(&soundsys);
+	Cvar_RegisterVariable(&mute);
+	Cvar_RegisterVariable(&stuff);
 	Cvar_RegisterVariable(&respawn);
 	Cvar_RegisterVariable(&god);
 	Cvar_RegisterVariable(&monster);
@@ -1602,6 +1608,41 @@ void m_cons_ChangeMonster()
 		m_ConsPrint("Monster ON");
 
 	monster.value=(float)!monster.value;
+}
+
+void m_cons_Stuff()
+{
+	if(stuff.value)
+		m_ConsPrint("Stuff OFF");
+	else
+		m_ConsPrint("Stuff ON");
+
+	stuff.value = (float)!stuff.value;
+
+	// Les armes sont DONNEES, pas seulement debloquees.
+	//
+	// game_ToutArme suffit a les faire defiler et a remplir les
+	// chargeurs, mais les drapeaux de possession servent ailleurs — a
+	// l'affichage des icones notamment. On les pose donc pour de bon,
+	// sinon on tient une arme que le jeu se croit en droit d'ignorer.
+	if(stuff.value)
+		game_DonneTout();
+}
+
+void m_cons_Mute()
+{
+	if(mute.value)
+		m_ConsPrint("Mute OFF");
+	else
+		m_ConsPrint("Mute ON");
+
+	mute.value = (float)!mute.value;
+
+	// La musique JOUE deja : son volume a ete pose au lancement du
+	// morceau et ne sera pas relu tout seul. Sans ce rappel, la
+	// sourdine ne prenait effet qu'au morceau suivant.
+	ds_AdjustMusicVolumes();
+	ds_AdjustSoundVolumes();
 }
 
 void m_cons_ChangeGod()
@@ -2170,6 +2211,13 @@ void m_cons_LoadConfigFromFile()
 		ds_AdjustSoundVolumes();
 	}
 
+	// Retombe a zero a chaque demarrage.
+	//
+	// Ne plus l'ecrire ne suffit pas : les configurations deja posees
+	// sur les machines contiennent la ligne, et continueraient de le
+	// rallumer. On l'eteint donc apres lecture, quoi qu'on ait lu.
+	god.value = 0.0f;
+
 	m_ConsPrint("\n%s config file has been loaded.",path);
 }
 
@@ -2250,7 +2298,9 @@ hBool cons_SaveConfig(char *path)
 	fprintf(file, "%s %s %f\r\n", jumpstep.name, jumpstep.string, jumpstep.value);
 	fprintf(file, "%s %s %f\r\n", soundsys.name, soundsys.string, soundsys.value);
 	fprintf(file, "%s %s %f\r\n", respawn.name, respawn.string, respawn.value);
-	fprintf(file, "%s %s %f\r\n", god.name, god.string, god.value);
+	// « god » n'est PAS enregistre : c'est une triche, pas un reglage.
+	// L'ecrire ici le rendait permanent — active une fois, il revenait
+	// a chaque lancement sans que rien ne le dise.
 	fprintf(file, "%s %s %f\r\n", monster.name, monster.string, monster.value);
 	fprintf(file, "%s %s %f\r\n", bombslow.name, bombslow.string, bombslow.value);
 	fprintf(file, "%s %s %f\r\n", musicvol.name, musicvol.string, musicvol.value);

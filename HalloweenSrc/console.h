@@ -108,6 +108,8 @@
 #define	SOUNDSYSTEM			"soundsys"
 #define	RESPAWNVAR			"respawn"
 #define	GOD					"god"
+#define	MUTE				"mute"
+#define	STUFF				"stuff"
 #define	MONSTER				"monster"
 #define	BOMB_SLOWFACTOR		"bombslow"
 #define	MUSICVOL			"musicvol"
@@ -246,6 +248,8 @@ void	m_cons_ChangeAirAcc();
 void	m_cons_ChangeAirSlow();
 void	m_cons_ChangeSound();
 void	m_cons_ChangeGod();
+void	m_cons_Mute();
+void	m_cons_Stuff();
 void	m_cons_ChangeMonster();
 void	m_cons_ChangeRespawn();
 void	m_cons_ChangeBombslow();

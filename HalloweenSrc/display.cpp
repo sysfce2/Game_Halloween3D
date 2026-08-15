@@ -349,6 +349,7 @@ void disp_World()
 		// Et les pseudos, pour distinguer un joueur d'un monstre.
 		if(en_jeu)
 			net_DrawPseudos();
+			net_DrawBandeau();
 		o_RendCautchFlask();
 		o_RendCautchletters();
 

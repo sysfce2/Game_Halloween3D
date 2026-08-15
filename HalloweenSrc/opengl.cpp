@@ -852,6 +852,54 @@ void gl_ArmeSurOs(Model *model, pEntity Ent, const char *os, int arme,
 }
 
 
+// L'arme des creatures SANS MAIN, posee au dessus de la tete.
+//
+// Elle etait dessinee ici comme une entite ordinaire, avec des angles
+// d'Euler, tandis que la galerie passait par gl_ModeleOrienteRoule. Or
+// cette routine ne fait pas que tourner : elle corrige l'axe propre au
+// modele et ramene le milieu de la boite englobante sur le point vise.
+// Aucun reglage d'angle ne pouvait donc rattraper l'ecart — la massue
+// sortait couchee en travers de l'araignee alors qu'elle etait droite
+// dans la galerie.
+//
+// Les deux passent maintenant par ICI. La galerie cesse d'etre un
+// apercu qui ressemble au jeu pour en devenir un qui lui est identique
+// par construction.
+//
+// A l'appel, la matrice porte deja le repere de la creature : position,
+// cap et echelle. C'est vrai dans gl_DrawEntity comme dans la galerie,
+// et c'est ce qui rend le meme code valable des deux cotes.
+//
+//   pique  : inclinaison du canon, positif vers le haut
+//   baisse : abaissement, pour le balancement du coup
+void gl_ArmeSurTete(pEntity Ent, int arme, float pique, float baisse)
+{
+	float	pos[3] = { 0.0f, 0.0f, 0.0f };
+	float	dir[3] = { 0.0f, 0.0f, 1.0f };
+	float	l;
+
+	if(!Ent || arme <= 0)
+		return;
+
+	l = gl_LongueurArme(arme);
+
+	pos[1] = o_HauteurArmeTete(Ent->entity_id) - baisse;
+
+	// « pique » est un ANGLE, en degres, pas une pente.
+	//
+	// Je le versais tel quel dans le vecteur de direction, dont une
+	// composante vaut au plus un : vingt degres de regard donnaient un
+	// vecteur vingt fois plus haut que long, et l'arme se dressait a la
+	// verticale au dessus de la creature. Il faut en prendre le sinus.
+	dir[0] = 0.0f;
+	dir[1] = Sin(pique);
+	dir[2] = Cos(pique) * armetetesens.value;
+
+	gl_ModeleOrienteRoule(arme, pos, dir,
+		(l > 0.1f) ? (30.0f / l) : 1.0f, armeteteroll.value);
+}
+
+
 void gl_RenderEntity(pEntity Entity, pEntity PlayerEnt, float R, float G, float B)
 {
 	Face_t	*pCurr;
@@ -898,21 +946,29 @@ void gl_RenderEntity(pEntity Entity, pEntity PlayerEnt, float R, float G, float 
 	else if(Entity->entity_id == MORBAK)
 	{
 		msk_draw(&gModel_morbak, Entity,timing, R, G, B);
+		gl_ArmeSurTete(Entity, Entity->mst_arme,
+			net_TangageDe(Entity) * netarmetang.value, 0.0f);
 		return;
 	}
 	else if(Entity->entity_id == ZEBAT)
 	{
 		msk_draw(&gModel_zebat, Entity,timing, R, G, B);
+		gl_ArmeSurTete(Entity, Entity->mst_arme,
+			net_TangageDe(Entity) * netarmetang.value, 0.0f);
 		return;
 	}
 	else if(Entity->entity_id == SUBZERAT)
 	{
 		msk_draw(&gModel_subzerat, Entity,timing, R, G, B);
+		gl_ArmeSurTete(Entity, Entity->mst_arme,
+			net_TangageDe(Entity) * netarmetang.value, 0.0f);
 		return;
 	}
 	else if(Entity->entity_id == ZEMUMMY)
 	{
 		msk_draw(&gModel_zemummy, Entity,timing, R, G, B);
+		gl_ArmeSurTete(Entity, Entity->mst_arme,
+			net_TangageDe(Entity) * netarmetang.value, 0.0f);
 		return;
 	}
 	else if(Entity->entity_id == FANTOME)
@@ -922,6 +978,8 @@ void gl_RenderEntity(pEntity Entity, pEntity PlayerEnt, float R, float G, float 
 		msk_spectre = true;
 		msk_draw(&gModel_fantome, Entity,timing, R, G, B);
 		msk_spectre = false;
+		gl_ArmeSurTete(Entity, Entity->mst_arme,
+			net_TangageDe(Entity) * netarmetang.value, 0.0f);
 		return;
 	}
 //	else if(Entity->entity_id == FIOLE1 ||

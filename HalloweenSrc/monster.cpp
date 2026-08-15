@@ -1227,6 +1227,12 @@ pEntity UpdateMonster(pEntity PlayerEnt, pEntity MonsterEnt)
 				&& blk_nuit < 0.42f)
 				portee = 0.0f;
 
+			// Sous « god » non plus il ne nous voit pas. Le rendre
+			// seulement inoffensif laisserait cinq spectres nous fondre
+			// dessus sans effet, ce qui est plus etrange qu'une attaque.
+			if(god.value)
+				portee = 0.0f;
+
 			if(dist_joueur < portee)
 			{
 				cible_x = PlayerEnt->ent_anim.Pos.X;
@@ -1678,7 +1684,15 @@ matrix_mode:
 		else
 			m_dist = 200.0f;
 
-		if(Player_Monster_Distance < m_dist)
+		// « god » : elles nous ignorent, elles ne se contentent pas
+		// de rater. Ce bloc porte a la fois le fait de se tourner vers
+		// le joueur et celui de lui tirer dessus — les deux tombent
+		// ensemble, et les creatures continuent leur ronde.
+		//
+		// La distance elle meme n'a pas ete touchee : elle sert AUSSI a
+		// la solidite du monstre et aux coups de massue du joueur. La
+		// gonfler nous aurait fait traverser les monstres et desarmes.
+		if(god.value == 0.0f && Player_Monster_Distance < m_dist)
 		{
 			dir.X = MonsterEnt->ent_anim.Pos.X - PlayerEnt->ent_anim.Pos.X;
 			dir.Y = MonsterEnt->ent_anim.Pos.Y - PlayerEnt->ent_anim.Pos.Y;

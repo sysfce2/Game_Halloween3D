@@ -6669,7 +6669,13 @@ void blk_DrawCiel()
 			// Les deux ambiances se croisent au meme rythme que le
 			// ciel : c'est la SEULE valeur qui commande le cycle,
 			// donc image et son ne peuvent pas se desaccorder.
-			mp_VolumeBase(musicvol.value / 100.0f);
+			// La sourdine passe AUSSI par ici.
+			//
+			// Le manoir a sa propre musique, fondue entre jour et nuit
+			// par mp_VolumeBase — un chemin qui ignore le volume de
+			// canal. Couper le son laissait donc l'ambiance jouer, ce qui
+			// est precisement ce qu'on entend le plus.
+			mp_VolumeBase(ds_VolumeMusique() / 100.0f);
 			mp_Fondu(c);
 		}
 	}
@@ -10115,6 +10121,14 @@ static const char *blk_vue_noms[BLK_VUE_NB] =
 	"depla", "morbak", "zebat", "subzerat", "zemummy", "fantome"
 };
 
+// Les memes, vues du moteur. La galerie travaille par NOM de modele, le
+// jeu par identifiant d'entite : sans cette correspondance, la hauteur
+// reglee ici ne pouvait pas etre celle appliquee la bas.
+static const int blk_vue_ids[BLK_VUE_NB] =
+{
+	DEPLA, MORBAK, ZEBAT, SUBZERAT, ZEMUMMY, FANTOME
+};
+
 static const char *blk_vue_anims[4] =
 {
 	"attente", "course", "attaque", "mort"
@@ -10408,36 +10422,31 @@ static void blk_VueDessineModele(Model *m, float x, float taille, hBool arme)
 		// les autres : c'est ce qui dit a quoi l'on a affaire avant de
 		// s'en approcher. Faute de main ou l'accrocher, on la pose au
 		// dessus, ou elle se lit comme un attribut.
-		float	pos[3] = { 0.0f, 0.0f, 0.0f };
-		float	dir[3] = { 0.0f, 0.0f, 1.0f };
-		float	l = gl_LongueurArme(blk_vue_arme);
-
-		// Hauteur et sens reglables.
+		// LA MEME routine que le jeu, pas une copie qui lui ressemble.
 		//
-		// Trente-quatre unites conviennent a un depla debout, pas a une
-		// araignee au ras du sol : l'arme flottait tres au dessus
-		// d'elle. Et le sens depend de l'orientation du modele, que ces
-		// creatures ne partagent pas toutes.
-		pos[1] = armetete.value;
-		dir[2] = armetetesens.value;
+		// Cette galerie sert a regler ce qu'on verra en partie : le jour
+		// ou les deux dessins divergent, elle ment. Ils partagent donc le
+		// code, et le reglage vaut par construction.
+		float	pique = 0.0f;
+		float	baisse = 0.0f;
 
 		// Le BALANCEMENT du coup.
 		//
 		// Une creature sans main ne peut pas armer son bras : son arme
 		// restait donc parfaitement immobile pendant l'attaque, ce qui
 		// se voit surtout avec la massue, dont le coup EST le geste.
-		// On la fait plonger vers l'avant puis revenir, sur la duree du
-		// tir.
 		if(blk_vue_tir >= 0.0f && blk_vue_tir < 0.5f)
 		{
 			float	k = (float)sin(blk_vue_tir / 0.5f * 3.14159f);
 
-			dir[1] = -k * 1.6f;
-			pos[1] -= k * 6.0f;
+			// En DEGRES, comme le tangage du regard : c'est la meme
+			// entree, elle doit avoir la meme unite des deux cotes.
+			pique = -k * 58.0f;
+			baisse = k * 6.0f;
 		}
 
-		gl_ModeleOrienteRoule(blk_vue_arme, pos, dir,
-			(l > 0.1f) ? (30.0f / l) : 1.0f, armeteteroll.value);
+		blk_vue_ent.entity_id = blk_vue_ids[blk_vue_creature];
+		gl_ArmeSurTete(&blk_vue_ent, blk_vue_arme, pique, baisse);
 
 		// Le tir vaut pour elles aussi : c'est ce qui permet de juger
 		// une munition sur une creature qui n'a pas de main.
@@ -10590,7 +10599,7 @@ static void blk_VueEntrees()
 				|| ib < 0)
 			{
 				blk_vue_tir_pos[0] = 0.0f;
-				blk_vue_tir_pos[1] = armetete.value;
+				blk_vue_tir_pos[1] = o_HauteurArmeTete(blk_vue_ids[blk_vue_creature]);
 				blk_vue_tir_pos[2] = 0.0f;
 
 				// Le projectile part a l'OPPOSE de l'axe couche.
@@ -10749,7 +10758,7 @@ void blk_VueCreatures()
 		g_DispString(13, (char *)"R: roulis %d   F: sens %s   G/B: hauteur %d",
 			(int)armeteteroll.value,
 			armetetesens.value < 0.0f ? "avant" : "arriere",
-			(int)armetete.value);
+			(int)o_HauteurArmeTete(blk_vue_ids[blk_vue_creature]));
 	}
 	if(blk_VueEstSpectre())
 		g_DispString(13, (char *)"V: spectre -> %s",

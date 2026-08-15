@@ -1,6 +1,7 @@
 
 #include "alloween.h"
 #include "net_udp.h"
+#include "bspfile.h"
 
 
 
@@ -272,6 +273,27 @@ hBool net_EstAvatarDistant(pEntity Ent)
 }
 
 
+// Le tangage du regard d'un avatar reseau, en degres.
+//
+// Zero pour tout le reste : une creature du jeu ne leve pas son arme
+// vers le ciel. Le rendu en a besoin pour incliner l'arme posee sur la
+// tete, et il ne connait rien du reseau — d'ou cet acces par l'entite.
+float net_TangageDe(pEntity Ent)
+{
+	int	slot;
+
+	if(net_EstAvatarDistant(Ent) == false)
+		return 0.0f;
+
+	slot = (int)(Ent->ent_anim.id_list - NET_ID_AVATAR);
+
+	if(slot < 0 || slot >= NET_MAX_JOUEURS)
+		return 0.0f;
+
+	return net_tangage[slot];
+}
+
+
 // Le projectile que lance une arme donnee. Meme table que le tir local,
 // dans input.cpp : si l'une change, l'autre doit suivre.
 static int net_ProjectileDeArme(int arme)
@@ -302,8 +324,9 @@ static hBool net_RejoueTirs(const net_joueur_t *j, pEntity Avatar)
 	if(!Avatar || j->slot < 0 || j->slot >= NET_MAX_JOUEURS)
 		return false;
 
-	// Premiere vue de ce joueur : on prend son compteur comme reference
-	// sans rien rejouer, sinon on tirerait tout son historique.
+	// La PREMIERE vue d'un joueur ne rejoue rien : son compteur porte
+	// tous les coups tires avant notre arrivee, et les faire partir
+	// d'un coup n'aurait aucun sens.
 	if(net_tirs_vus[j->slot] == 0 && j->tirs > 0)
 	{
 		net_tirs_vus[j->slot] = j->tirs;
@@ -327,23 +350,48 @@ static hBool net_RejoueTirs(const net_joueur_t *j, pEntity Avatar)
 
 	// Le projectile part de l'ARME, pas du nombril.
 	//
-	// phy_TirOrigine est le mecanisme prevu par le moteur pour cela :
-	// le depla s'en sert deja pour tirer depuis la gueule de son
-	// tromblon plutot que depuis son centre. On lui donne la position
-	// de l'arme portee, qui est justement placee la ou il faut.
+	// L'arme n'est plus une entite qu'on pourrait interroger : elle est
+	// dessinee au dessus de la tete, a une hauteur que le rendu et la
+	// galerie tirent tous deux de o_HauteurArmeTete. On prend la meme,
+	// sans quoi le trait partirait d'ailleurs que l'arme qu'on voit.
+	if(Avatar->entity_id != DEPLA)
 	{
-		pEntity	Arme = o_FindEntityFromID(NET_ID_ARME
-					+ (float)j->slot);
-
-		if(Arme)
-		{
-			phy_TirOrigine = Arme->ent_anim.Pos;
-			phy_TirOrigineValide = true;
-		}
+		phy_TirOrigine = Avatar->ent_anim.Pos;
+		phy_TirOrigine.Y += o_HauteurArmeTete(Avatar->entity_id);
+		phy_TirOrigineValide = true;
 	}
 
 	for(k = 0; k < manques; k++)
+	{
+		// La cadence a DEJA ete imposee chez le tireur.
+		//
+		// Launch refuse de partir tant que ReloadTime n'est pas retombe.
+		// Or un avatar distant est ecarte de tout traitement, GunProcess
+		// compris — et c'est GunProcess qui fait redescendre ce compteur.
+		// Il restait donc arme a vie apres le premier coup : le premier
+		// tir passait, tous les suivants disparaissaient sans un mot.
+		//
+		// Ce n'est pas a nous de reguler ici. Le compteur reseau dit
+		// qu'un coup est parti ; il doit partir.
+		Avatar->ReloadTime = 0.0f;
+
+		// L'ELEVATION du tir, le temps du coup.
+		//
+		// La vitesse du projectile se calcule a partir de Rot.X de son
+		// tireur. Or on force ce Rot.X a zero sur les avatars, et pour
+		// une bonne raison : sinon leur corps se coucherait quand le
+		// joueur regarde le ciel. Les tirs partaient donc toujours a
+		// l'horizontale, quoi que vise leur auteur.
+		//
+		// On le pose juste pour Launch et on le retire aussitot. Rien ne
+		// dessine entre les deux, le corps ne le verra pas.
+		// De QUI vient ce tir. Voir NET_ID_TIR.
+		phy_TirAuteur = NET_ID_TIR + (float)j->slot;
+
+		Avatar->ent_anim.Rot.X = net_TangageDe(Avatar);
 		Launch(Avatar, id, 1.0f);
+		Avatar->ent_anim.Rot.X = 0.0f;
+	}
 
 	return true;
 }
@@ -379,155 +427,25 @@ static int net_EntiteDeArme(int arme)
 static void net_PoseArme(int slot, const net_joueur_t *j, pEntity Avatar)
 {
 	float	id = NET_ID_ARME + (float)slot;
+	pEntity	vieille = o_FindEntityFromID(id);
 
-	// LE DEPLA passe par le mecanisme du moteur.
+	// L'arme n'est plus une ENTITE, elle est dessinee.
 	//
-	// gl_ArmeSurOs accroche deja une arme du jeu a la main droite du
-	// depla, correctement posee et suivant l'animation : c'est ainsi
-	// qu'il porte son tromblon. Lui greffer une entite de plus a cote
-	// revenait a refaire, moins bien, un travail deja fait. D'ou le
-	// manche qui traversait le corps.
+	// Une entite posee a cote de la creature devait etre placee,
+	// tournee, mise a l'echelle et nettoyee a la main — quatre choses
+	// que gl_ArmeSurTete fait deja, et mieux, puisqu'elle corrige aussi
+	// l'axe propre au modele et le recentre sur sa boite englobante.
+	// C'est ce que la galerie faisait depuis le debut ; le jeu, lui,
+	// bricolait des angles d'Euler et sortait la massue en travers.
 	//
-	// On se contente donc de LUI DIRE quelle arme tenir, et elle change
-	// au meme endroit du bras quand le joueur change d'arme.
-	if(Avatar->entity_id == DEPLA)
-	{
-		pEntity	vieille = o_FindEntityFromID(id);
+	// Ne reste ici qu'a DIRE quelle arme, comme pour le depla. Un seul
+	// chemin desormais, donc plus d'ecart possible entre les deux.
+	if(vieille)
+		o_RemoveEntityFromList(vieille);
 
-		if(vieille)
-			o_RemoveEntityFromList(vieille);
-
-		Avatar->mst_arme = net_EntiteDeArme(j->arme);
-
-		if(Avatar->mst_arme < 0)
-			Avatar->mst_arme = 0;
-
-		return;
-	}
-	pEntity	Arme;
-	int	voulue = net_EntiteDeArme(j->arme);
-	vect_t	decal;
-	float	sin_y, cos_y;
-
-	// UNE SEULE arme par joueur.
-	//
-	// o_FindEntityFromID rend toujours le PREMIER porteur de cet
-	// identifiant : un doublon glisse derriere lui resterait invisible
-	// a la recherche, immobile, et s'accumulerait. On parcourt donc la
-	// liste entiere plutot que de se fier a la recherche.
-	{
-		pEntity	Ent, suivant;
-		int	vus = 0;
-
-		for(Ent = gEntitiesList; Ent; Ent = suivant)
-		{
-			suivant = Ent->Next;
-
-			if(Ent->ent_anim.id_list != id)
-				continue;
-			if(Ent->player_holded)
-				continue;
-
-			vus++;
-
-			if(vus > 1)
-			{
-				o_RemoveEntityFromList(Ent);
-				m_ConsPrint((char *)"net: arme en double retiree "
-					"(slot %d)\n", slot);
-			}
-		}
-	}
-
-	Arme = o_FindEntityFromID(id);
-
-	// Arme changee : on jette l'ancienne plutot que d'essayer de la
-	// transformer.
-	if(Arme && Arme->entity_id != voulue)
-	{
-		o_RemoveEntityFromList(Arme);
-		Arme = NULL;
-	}
-
-	if(voulue < 0)
-	{
-		if(Arme)
-			o_RemoveEntityFromList(Arme);
-		return;
-	}
-
-	if(!Arme)
-	{
-		ANIMENTITY	anim;
-
-		o_ClearAnimFields(&anim);
-		anim.id_list = id;
-		anim.Pos = Avatar->ent_anim.Pos;
-
-		o_AddEntityToList(voulue, -1, anim, false);
-
-		Arme = o_FindEntityFromID(id);
-
-		if(!Arme)
-			return;
-	}
-
-	decal.X = 0.0f;
-	decal.Y = Avatar->Radius.Y + armetete.value;
-	decal.Z = 0.0f;
-
-	// Calage fin, a l'oeil.
-	//
-	// La position d'un os donne le point d'accroche, pas la pose de
-	// l'objet : un manche se tient par son milieu, un canon pointe vers
-	// l'avant, et chaque modele a son propre repere. Cela ne se calcule
-	// pas, cela se regarde. D'ou ces reglages, sur le modele de gunhand*
-	// qui existe deja pour l'arme tenue en vue subjective.
-	decal.X += netarmex.value;
-	decal.Y += netarmey.value;
-	decal.Z += netarmez.value;
-
-	// Le decalage est exprime dans le repere de la creature : il faut
-	// le faire tourner avec elle, sinon l'arme reste plantee au nord
-	// pendant que son porteur se retourne.
-	sin_y = Sin(Avatar->ent_anim.Rot.Y);
-	cos_y = Cos(Avatar->ent_anim.Rot.Y);
-
-	Arme->ent_anim.Pos.X = Avatar->ent_anim.Pos.X
-			+ decal.X * cos_y + decal.Z * sin_y;
-	Arme->ent_anim.Pos.Y = Avatar->ent_anim.Pos.Y + decal.Y;
-	Arme->ent_anim.Pos.Z = Avatar->ent_anim.Pos.Z
-			- decal.X * sin_y + decal.Z * cos_y;
-
-	// Le cap, plus le tangage du regard.
-	//
-	// C'est le moteur lui meme qui donne la correspondance : dans
-	// Launch, un projectile part avec Rot.Y + 90 et Rot.Z = -Rot.X. Le
-	// decalage de quatre-vingt-dix degres fait passer l'elevation de
-	// l'axe X a l'axe Z ; on suit la meme regle plutot que d'en deviner
-	// une autre.
-	Arme->ent_anim.Rot.Y = Avatar->ent_anim.Rot.Y + netarmerot.value;
-	Arme->ent_anim.Rot.X = 0.0f;
-	Arme->ent_anim.Rot.Z = net_tangage[slot] * netarmetang.value;
-
-	// Echelle en FRACTION de la longueur de l'arme, jamais en unites
-	// absolues : c'est ce qui fait qu'un meme reglage vaut pour la
-	// massue comme pour l'arbalete. Sans cela la massue sortait grande
-	// comme un arbre au dessus de la morbak, exactement comme elle
-	// l'etait dans la main du depla.
-	{
-		float	l = gl_LongueurArme(Arme->entity_id);
-		float	e = netarmesize.value * ((l > 0.1f) ? (30.0f / l) : 1.0f);
-
-		Arme->ent_anim.Siz.X = e;
-		Arme->ent_anim.Siz.Y = e;
-		Arme->ent_anim.Siz.Z = e;
-	}
-	Arme->ent_anim.Rot_Vel.Y = 0.0f;
-	Arme->ent_anim.Pos_Vel.X = 0.0f;
-	Arme->ent_anim.Pos_Vel.Y = 0.0f;
-	Arme->ent_anim.Pos_Vel.Z = 0.0f;
-	Arme->IsGravity = false;
+	// Les mains vides restent vides : le negatif dit le vide, zero
+	// disant seulement « pas encore choisi ».
+	Avatar->mst_arme = net_EntiteDeArme(j->arme);
 }
 
 
@@ -554,7 +472,7 @@ void net_AvatarsProcess()
 	// par les images dessinees pendant le chargement des textures : on
 	// y touchait la liste des entites avant qu'elle existe. C'est le
 	// meme piege que le champ d'herbe, seme sur une grille encore vide.
-	if(ProgramState != PS_GAME)
+	if(ProgramState != PS_GAME || gChargementEnCours)
 		return;
 
 	for(slot = 0; slot < NET_MAX_JOUEURS; slot++)
@@ -747,6 +665,13 @@ hBool net_EntreEnPartie()
 		&& ProgramState != PS_BOOTMAP)
 		return false;
 
+	// Le chronometre part ICI, pas a l'ouverture du port.
+	//
+	// Entre l'ouverture et l'entree dans le manoir il s'ecoule le temps
+	// d'un chargement, et l'hote aurait deja mange une minute avant que
+	// quiconque ait pose un pied dans la carte.
+	net_udp_LancePartie();
+
 	m_ConsPrint((char *)"net: entree en partie sur le manoir\n");
 
 	game_CheckMapCompleted();
@@ -848,7 +773,7 @@ void net_DispCode()
 
 	if(net_udp_Actif() == false)
 		return;
-	if(ProgramState != PS_GAME)
+	if(ProgramState != PS_GAME || gChargementEnCours)
 		return;
 
 	mot = net_udp_Message();
@@ -943,6 +868,42 @@ void net_DispCode()
  *	l'on ecrit en deux dimensions a l'endroit obtenu.
  ************************************************************************/
 
+// Le bandeau de la partie : temps restant et scores.
+//
+// En haut a droite, la ou rien ne se passe : la vie et les munitions
+// tiennent le bas de l'ecran, la visee tient le centre.
+void net_DrawBandeau()
+{
+	float	reste;
+	int	min, sec;
+	int	slot;
+	int	ligne = 1;
+
+	if(net_udp_Actif() == false || ProgramState != PS_GAME)
+		return;
+
+	reste = net_udp_TempsRestant();
+
+	if(reste >= 0.0f)
+	{
+		min = (int)(reste / 60000.0f);
+		sec = (int)(reste / 1000.0f) % 60;
+
+		g_DispString(ligne++, (char *)"%d:%02d", min, sec);
+	}
+
+	for(slot = 0; slot < NET_MAX_JOUEURS; slot++)
+	{
+		const net_joueur_t	*j = net_udp_Joueur(slot);
+
+		if(j == NULL)
+			continue;
+
+		g_DispString(ligne++, (char *)"%s %d", j->nom, j->score);
+	}
+}
+
+
 void net_DrawPseudos()
 {
 	GLdouble	mv[16], pr[16];
@@ -951,7 +912,7 @@ void net_DrawPseudos()
 
 	if(net_udp_Actif() == false)
 		return;
-	if(ProgramState != PS_GAME)
+	if(ProgramState != PS_GAME || gChargementEnCours)
 		return;
 
 	// Les matrices TELLES QU'ELLES SONT au moment du rendu 3D. Les

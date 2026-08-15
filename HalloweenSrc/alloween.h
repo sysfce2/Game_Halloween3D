@@ -285,6 +285,19 @@ extern	cvar_t	airslow;
 extern	cvar_t	soundsys;
 extern	cvar_t	respawn;
 extern	cvar_t	god;
+extern	cvar_t	mute;
+extern	cvar_t	stuff;
+
+// Vrai quand toutes les armes sont donnees d'office.
+hBool	game_ToutArme();
+void	game_DonneTout();
+
+// Marque portee par le prochain projectile lance : NET_ID_TIR + slot
+// pour un tir venu du reseau, zero pour tout le reste.
+extern	float	phy_TirAuteur;
+
+// Slot de l'auteur du coup en cours de traitement, -1 hors reseau.
+extern	int	net_TueurEnCours;
 extern	cvar_t	monster;
 extern	cvar_t	bombslow;
 extern	cvar_t	musicvol;

@@ -242,8 +242,29 @@ hBool ds_LoadStreamWAVE( char *lpzFileName)
 	sprintf(path,"%s%s%s",SYSDIR,MUSDIR,tmp);
 	m_ConsPrint("ds_LoadStreamWAVE %s\n",path);
 
-	return au_PlayMP3(path,(int)musicvol.value);
+	return au_PlayMP3(path,(int)ds_VolumeMusique());
 }
+
+// La SOURDINE.
+//
+// Elle n'eteint pas le systeme sonore : couper soundsys arreterait la
+// machinerie et laisserait la musique en cours, en plus de perdre les
+// sons 3D deja places. On ramene les VOLUMES a zero, ce qui vaut pour
+// tout ce qui passe par ici — et tout passe par ici.
+//
+// Les reglages du joueur ne sont pas touches : ils reviennent intacts
+// en coupant la sourdine, ce qu'une remise a zero des cvars aurait
+// detruit.
+float ds_VolumeSon()
+{
+	return mute.value ? 0.0f : soundvol.value;
+}
+
+float ds_VolumeMusique()
+{
+	return mute.value ? 0.0f : musicvol.value;
+}
+
 
 void ds_AdjustSoundVolumes()
 {
@@ -255,7 +276,7 @@ void ds_AdjustMusicVolumes()
 	if(gIsServer && net_dedicated.value)
 		return;
 
-	au_SetChannelVol((int)musicvol.value);
+	au_SetChannelVol((int)ds_VolumeMusique());
 }
 
 hBool ds_PlaySound(int SoundID)
@@ -273,7 +294,7 @@ hBool ds_PlaySound(int SoundID)
 	// fichiers : le reglage reste visible et modifiable en jeu.
 	if(SoundID == 19 || SoundID == 22 || SoundID == 30)
 	{
-		int	v = (int)(soundvol.value * orageson.value);
+		int	v = (int)(ds_VolumeSon() * orageson.value);
 
 		if(v < 0)
 			v = 0;
@@ -282,7 +303,7 @@ hBool ds_PlaySound(int SoundID)
 		return true;
 	}
 
-	au_PlaySound(SoundID,(int)soundvol.value);
+	au_PlaySound(SoundID,(int)ds_VolumeSon());
 	return true;
 }
 
@@ -303,7 +324,7 @@ hBool ds_PlaySound3D(int SoundID, vect_t pos, vect_t vel)
 				return true;
 
 			au_PlaySound3D(SoundID, pos,
-				(int)(soundvol.value * monstreson.value));
+				(int)(ds_VolumeSon() * monstreson.value));
 			return true;
 		}
 	}
@@ -314,7 +335,7 @@ hBool ds_PlaySound3D(int SoundID, vect_t pos, vect_t vel)
 	if(soundsys.value == 0)
 		return true;
 
-	au_PlaySound3D(SoundID, pos, (int)soundvol.value);
+	au_PlaySound3D(SoundID, pos, (int)ds_VolumeSon());
 	return true;
 }
 
@@ -323,7 +344,7 @@ hBool ds_PlayBuffer( void )
 	if(gIsServer && net_dedicated.value)
 		return true;
 
-	au_UpdateSound3D((int)soundvol.value);
+	au_UpdateSound3D((int)ds_VolumeSon());
 	au_UpdateMP3();
 	return true;
 }

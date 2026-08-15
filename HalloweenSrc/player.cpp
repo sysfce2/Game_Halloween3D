@@ -3,6 +3,7 @@
 #ifdef NEW_COLLISION_DETECT
 #include "collision2.h"
 #endif
+#include "net_udp.h"
 
 
 float	gPlayerGunRecul;
@@ -11,6 +12,9 @@ float	gPlayerWalkTime;
 hBool	gPlayerWalk;
 hBool	IsLaunchPossible=true;
 int		gPlayerHasGun=-1;
+// Le slot de qui nous a touche, le temps d'un PlayerHurt. Voir la
+// boucle des projectiles reseau.
+int		net_TueurEnCours = -1;
 pFace	Gun1LaunchedFaceList;
 pFace	Gun3FaceList;
 
@@ -97,10 +101,16 @@ void PlayerHurt(pEntity Entity, int dammage)
 		ProgramState == PS_WIN)
 		return;
 	
-	ds_PlaySound(11);
-	
+	// Invulnerable, donc muet.
+	//
+	// Le cri de douleur partait AVANT le test : on ne perdait pas de
+	// vie mais on s'entendait souffrir a chaque coup, ce qui donne
+	// l'impression exactement inverse de celle recherchee.
 	if(god.value)
 		return;
+
+
+	ds_PlaySound(11);
 
 	if(gIsMultiplayer && Entity->entity_id == MORBAK)
 	{
@@ -137,6 +147,26 @@ void PlayerHurt(pEntity Entity, int dammage)
 		}
 
 		//net_SendClientHurt(Entity->health);
+		return;
+	}
+
+	// MOURIR EN RESEAU n'est pas mourir.
+	//
+	// La mort du solo arrete la partie : ecran de fin, score, retour au
+	// menu. En reseau elle ne doit qu'interrompre — le tueur marque un
+	// point, la victime repart, la partie continue. On court-circuite
+	// donc tout ce qui suit.
+	//
+	// Place ICI et pas plus haut : c'est a partir de cette ligne que le
+	// chemin est celui du joueur LOCAL, les autres etant deja partis par
+	// la branche MORBAK.
+	if(net_udp_Actif() && game_heart - dammage <= 0)
+	{
+		net_udp_DeclareMort(net_TueurEnCours);
+
+		ds_PlaySound(11);
+		game_heart = 100;
+		PlayerResetStartPos(PERSO);
 		return;
 	}
 
@@ -234,6 +264,38 @@ void EnnemyDammage(pEntity PlayerEnt)
 			}
 			else
 				PlayerEnt->Time_msec -= gFrameTime_msec;
+			continue;
+		}
+
+		// LES TIRS DES AUTRES JOUEURS.
+		//
+		// Ils portent la marque de leur auteur, posee au lancement. Les
+		// tests voisins reconnaissent leur tireur a son TYPE d'entite, ce
+		// qui ne pouvait pas servir ici : tous les invites portent la meme
+		// morbak, et un point doit revenir a quelqu'un.
+		//
+		// L'explosion, elle, blesse deja par le test EXPLOSION plus haut :
+		// seuls les coups AU BUT passent par ici.
+		if(pTemp->ent_anim.id_list >= NET_ID_TIR
+		&& pTemp->ent_anim.id_list < NET_ID_TIR + 64.0f)
+		if(pTemp->entity_id == FLECHE || pTemp->entity_id == SPINE
+		|| pTemp->entity_id == BOMBE || pTemp->entity_id == ROQUETTE)
+		if(CollideEntity(PlayerEnt,pTemp,0.5f))
+		{
+			int	degat = 34;
+
+			// La roquette emporte tout, le reste entame.
+			if(pTemp->entity_id == ROQUETTE)
+				degat = 100;
+
+			net_TueurEnCours = (int)(pTemp->ent_anim.id_list - NET_ID_TIR);
+
+			fx_ColorScreen(100,0.5f,1,0.2f,0.2f,false);
+			PlayerHurt(PlayerEnt, degat);
+
+			net_TueurEnCours = -1;
+
+			o_RemoveEntityFromList(pTemp);
 			continue;
 		}
 
@@ -494,7 +556,7 @@ void PickupItems(pEntity PlayerEnt)
 			break;
 
 			case PUMPKIN:
-			if(gMapIntro)
+			if(gMapIntro && net_udp_Actif() == false)
 			{
 				Ent = o_FindEntityFromID(RespawnEnt->ent_anim.id_list);
 				if(o_FindEntity2(PUMPKIN, 2) == NULL)
@@ -578,7 +640,7 @@ void PickupItems(pEntity PlayerEnt)
 
 			case H:
 			ds_PlaySound(1);
-			if(gMapIntro)
+			if(gMapIntro && net_udp_Actif() == false)
 			{
 				game_LoadMap(0);
 			}
@@ -592,7 +654,7 @@ void PickupItems(pEntity PlayerEnt)
 
 			case A:
 			ds_PlaySound(1);
-			if(gMapIntro)
+			if(gMapIntro && net_udp_Actif() == false)
 			{
 				game_LoadMap(1);
 			}
@@ -606,7 +668,7 @@ void PickupItems(pEntity PlayerEnt)
 
 			case L:
 			ds_PlaySound(1);
-			if(gMapIntro)
+			if(gMapIntro && net_udp_Actif() == false)
 			{
 				Ent = o_FindEntityFromID(RespawnEnt->ent_anim.id_list);
 				if(o_FindEntity2(L, 2) == NULL)
@@ -642,7 +704,7 @@ void PickupItems(pEntity PlayerEnt)
 
 			case O:
 			ds_PlaySound(1);
-			if(gMapIntro)
+			if(gMapIntro && net_udp_Actif() == false)
 			{
 				game_LoadMap(4);
 			}
@@ -656,7 +718,7 @@ void PickupItems(pEntity PlayerEnt)
 
 			case W:
 			ds_PlaySound(1);
-			if(gMapIntro)
+			if(gMapIntro && net_udp_Actif() == false)
 			{
 				game_LoadMap(5);
 			}
@@ -670,7 +732,7 @@ void PickupItems(pEntity PlayerEnt)
 
 			case E:
 			ds_PlaySound(1);
-			if(gMapIntro)
+			if(gMapIntro && net_udp_Actif() == false)
 			{
 				Ent = o_FindEntityFromID(RespawnEnt->ent_anim.id_list);
 				if(o_FindEntity2(E, 2) == NULL)
@@ -706,7 +768,7 @@ void PickupItems(pEntity PlayerEnt)
 
 			case N:
 			ds_PlaySound(1);
-			if(gMapIntro)
+			if(gMapIntro && net_udp_Actif() == false)
 			{
 				game_LoadMap(8);
 			}

@@ -879,6 +879,12 @@ int o_ArmeDeCreature(pEntity Ent)
 	if(!Ent || Ent->entity_id != DEPLA)
 		return 0;
 
+	// Negatif : cette creature ne porte RIEN, et ce n'est pas un oubli.
+	// Zero dit « pas encore tire au sort », ce qui n'est pas la meme
+	// chose et rendait une arme a qui n'en avait pas.
+	if(Ent->mst_arme < 0)
+		return 0;
+
 	if(Ent->mst_arme == 0)
 	{
 		long	graine = (long)(Ent->ent_anim.id_list * 7.0f)
@@ -889,6 +895,34 @@ int o_ArmeDeCreature(pEntity Ent)
 	}
 
 	return Ent->mst_arme;
+}
+
+
+// Hauteur de l'arme portee au dessus de la tete, creature par creature.
+//
+// Une valeur unique ne pouvait pas convenir, et trois series d'essais
+// l'ont montre : une chauve-souris rasante et une mommie dressee ne
+// portent pas leur arme au meme endroit. Ces chiffres ont ete regles a
+// l'oeil dans la galerie, ou ils se mesurent depuis l'origine du modele.
+//
+// armetete s'AJOUTE a cette base au lieu de la remplacer : G et B de la
+// galerie restent donc utilisables pour affiner, et le reglage vaut pour
+// la creature affichee sans effacer les autres.
+float o_HauteurArmeTete(int entity_id)
+{
+	float	base;
+
+	switch(entity_id)
+	{
+		case MORBAK:		base =  5.0f; break;
+		case ZEBAT:		base = -9.0f; break;
+		case SUBZERAT:		base =  7.0f; break;
+		case ZEMUMMY:		base = 13.0f; break;
+		case FANTOME:		base =  7.0f; break;
+		default:		base =  5.0f; break;
+	}
+
+	return base + armetete.value;
 }
 
 

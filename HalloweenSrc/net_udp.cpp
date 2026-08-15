@@ -80,7 +80,8 @@ enum
 	NET_ETAT_UN,		// invite -> hote : voici mon avatar
 	NET_ETAT_TOUS,		// hote -> invites : voici tout le monde
 	NET_ADIEU,		// des deux cotes : je m'en vais
-	NET_PERCE		// vers le pair : ouvre un trou dans ma box
+	NET_PERCE,		// vers le pair : ouvre un trou dans ma box
+	NET_MORT		// victime -> hote : untel m'a eu
 };
 
 // En-tete commun. Le champ protocole en tete permet de refuser
@@ -101,6 +102,13 @@ typedef struct
 	char		motdepasse[NET_NOM_MAX];
 
 } net_hello_t;
+
+typedef struct
+{
+	net_entete_t	e;
+	int		tueur;
+
+} net_mort_t;
 
 typedef struct
 {
@@ -144,6 +152,13 @@ typedef struct
 	// de plus par paquet, vingt fois par seconde : negligeable devant
 	// ce que coute d'ignorer qui l'on affronte.
 	char		nom[NET_MAX_JOUEURS][NET_NOM_MAX];
+
+	// Le temps qui reste, decide par l'HOTE.
+	//
+	// Chacun pourrait compter de son cote depuis le debut, mais deux
+	// horloges qui partent a deux instants differents ne finissent pas
+	// ensemble. Une seule fait foi, les autres la lisent.
+	int		reste_ms;
 
 } net_etat_tous_t;
 
@@ -460,6 +475,74 @@ static void net_HoteHello(const net_hello_t *h, const struct sockaddr_in *adr)
 }
 
 
+// Debut de la partie, chez l'hote. Zero tant qu'aucune n'a commence.
+static float	net_debut_partie = 0.0f;
+
+// Duree d'une partie. Dix minutes, comme demande.
+#define NET_DUREE_PARTIE	600000.0f
+
+// Temps restant, en millisecondes.
+//
+// Chez l'hote il se CALCULE ; chez l'invite il est LU dans le dernier
+// etat recu. Une seule horloge fait foi — deux qui partiraient a deux
+// instants differents ne finiraient pas ensemble.
+static float	net_reste_recu = -1.0f;
+
+float net_udp_TempsRestant()
+{
+	float	reste;
+
+	if(net_ouvert == false)
+		return -1.0f;
+
+	if(net_hote == false)
+		return net_reste_recu;
+
+	if(net_debut_partie <= 0.0f)
+		return -1.0f;
+
+	reste = NET_DUREE_PARTIE - (net_Horloge() - net_debut_partie);
+
+	return (reste > 0.0f) ? reste : 0.0f;
+}
+
+
+// L'hote lance le chronometre en entrant en partie.
+void net_udp_LancePartie()
+{
+	if(net_hote)
+		net_debut_partie = net_Horloge();
+}
+
+
+// La victime previent l'hote. Chez l'hote, on se marque soi-meme.
+void net_udp_DeclareMort(int tueur)
+{
+	net_mort_t	m;
+
+	if(net_ouvert == false)
+		return;
+	if(tueur < 0 || tueur >= NET_MAX_JOUEURS)
+		return;
+	if(tueur == net_mon_slot)
+		return;
+
+	if(net_hote)
+	{
+		net_udp_Marque(tueur, 1);
+		return;
+	}
+
+	memset(&m, 0, sizeof(m));
+	m.e.type = NET_MORT;
+	m.e.protocole = NET_PROTOCOLE;
+	m.e.slot = (byte)net_mon_slot;
+	m.tueur = tueur;
+
+	net_Envoie(&m, sizeof(m), &net_adr_hote);
+}
+
+
 static void net_HoteDiffuse()
 {
 	net_etat_tous_t	p;
@@ -469,6 +552,7 @@ static void net_HoteDiffuse()
 	p.e.type = NET_ETAT_TOUS;
 	p.e.protocole = NET_PROTOCOLE;
 	p.e.nb = (byte)net_udp_NbJoueurs();
+	p.reste_ms = (int)net_udp_TempsRestant();
 
 	for(i = 0; i < NET_MAX_JOUEURS; i++)
 	if(net_places[i].used)
@@ -615,7 +699,18 @@ static void net_Recoit()
 
 			net_places[slot].vu = net_Horloge();
 
-			if(e->type == NET_ADIEU)
+			if(e->type == NET_MORT
+				&& n >= (int)sizeof(net_mort_t))
+			{
+				// C'est la VICTIME qui annonce, pas le tueur.
+				//
+				// Chacun est seul juge des coups qu'il encaisse : sa
+				// position chez lui fait foi, celle qu'on interpole
+				// n'est qu'une approximation. Et se declarer tueur
+				// serait une porte ouverte a qui voudrait tricher.
+				net_udp_Marque(((net_mort_t *)tampon)->tueur, 1);
+			}
+			else if(e->type == NET_ADIEU)
 			{
 				net_Log("%s quitte la partie",
 					net_places[slot].nom);
@@ -659,6 +754,7 @@ static void net_Recoit()
 			else if(e->type == NET_ETAT_TOUS
 				&& n >= (int)sizeof(net_etat_tous_t))
 			{
+				net_reste_recu = (float)((net_etat_tous_t *)tampon)->reste_ms;
 				net_etat_tous_t	*p = (net_etat_tous_t *)tampon;
 				int		i;
 
@@ -726,6 +822,13 @@ static void net_RelieAvatar(net_avatar_t *a)
 	a->rz = Ent->ent_anim.Rot.Z;
 	a->vie = (int)Ent->Monster_Life;
 	a->vivant = 1;
+	// L'arme portee se lit MAINTENANT, pas au dernier coup de feu.
+	//
+	// net_arme_locale n'etait renseignee que par net_udp_DeclareTir :
+	// tant que le joueur ne tirait pas, les autres voyaient la valeur
+	// initiale, zero. D'ou une massue ramassee qui n'apparaissait chez
+	// personne, et un changement d'arme qui ne se voyait pas.
+	net_arme_locale = gPlayerHasGun;
 	a->arme = net_arme_locale;
 	a->tirs = net_tirs_locaux;
 
@@ -743,6 +846,7 @@ void net_udp_DeclareTir(int arme)
 
 	net_arme_locale = arme;
 	net_tirs_locaux++;
+
 }
 
 
@@ -995,6 +1099,24 @@ void net_udp_Ferme()
 	net_rdv_attend = false;
 }
 
+
+// A appeler apres une operation longue et bloquante, un chargement de
+// carte typiquement.
+//
+// Pendant ce temps la, personne ne pompe le reseau : les horodatages
+// vieillissent alors que rien n'est casse. En sortant, chacun regardait
+// le silence accumule et concluait que l'autre etait mort. Le delai est
+// cense mesurer une liaison rompue, pas notre propre occupation.
+void net_ReprendSouffle()
+{
+	int	i;
+
+	if(net_ouvert == false)
+		return;
+
+	for(i = 0; i < NET_MAX_JOUEURS; i++)
+		net_places[i].vu = net_Horloge();
+}
 
 void net_udp_Process()
 {

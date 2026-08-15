@@ -766,6 +766,7 @@ no_physic:
 // de la gueule de son arme. Elle est consommee par le tir qui suit, pour
 // qu'aucun autre n'en herite par megarde.
 vect_t	phy_TirOrigine;
+float	phy_TirAuteur = 0.0f;
 hBool	phy_TirOrigineValide = false;
 
 
@@ -824,7 +825,7 @@ void Launch(pEntity CreatureEnt, int id, float Speed)
 
 	if(CreatureEnt->entity_id == PERSO)
 	{
-		if(developer.value || terminator.value)
+		if(game_ToutArme())
 		{
 			game_fleches = 100;
 			game_bombes = 100;
@@ -928,6 +929,19 @@ void Launch(pEntity CreatureEnt, int id, float Speed)
 
 	CreatureEnt->ReloadTime=ReloadValue;
 	o_ClearAnimFields(&anim);
+
+	// L'AUTEUR du tir, marque une fois pour toutes.
+	//
+	// Le moteur ne retient de son tireur que le TYPE d'entite, ce qui
+	// ne distingue pas deux invites : ils portent la meme morbak. Sans
+	// marque, un tir mortel ne saurait a qui crediter le point.
+	//
+	// Pose ICI, apres l'effacement et avant le choix du projectile, elle
+	// vaut pour les neuf sortes de munitions d'un coup — les marquer une
+	// par une reviendrait a en oublier une.
+	anim.id_list = phy_TirAuteur;
+	phy_TirAuteur = 0.0f;
+
 	if(CreatureEnt->entity_id != PERSO)
 	{
 		if(phy_TirOrigineValide)

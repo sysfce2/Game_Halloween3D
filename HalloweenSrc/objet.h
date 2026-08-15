@@ -179,6 +179,7 @@ void		o_RemoveEntityFromList_Pos(vect_t pos);
 void		o_RemoveEntityFromList_ID(float id);
 void		o_RemoveEntityFromList(pEntity remove);
 int		o_ArmeDeCreature(pEntity Ent);
+float		o_HauteurArmeTete(int entity_id);
 void		o_ClearAnimFields(ANIMENTITY *anim);
 void		o_UpdateEntities();
 hBool		o_IsVisible(pEntity Ent);

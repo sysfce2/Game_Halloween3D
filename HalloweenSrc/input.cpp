@@ -1696,7 +1696,7 @@ static int IN_ArmeVoisine(int sens)
 	hBool	tout;
 
 	arme = gPlayerHasGun;
-	tout = (developer.value != 0.0f || terminator.value != 0.0f);
+	tout = game_ToutArme();
 
 	for(i = 0; i < 5; i++)
 	{

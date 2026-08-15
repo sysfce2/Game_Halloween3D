@@ -23,10 +23,23 @@
 #
 # Options
 #
-#   -g N   taille des fenetres : 5 = 960x540, 6 = 640x360 (defaut)
+#   -g N   taille des fenetres. Sans cette option, la plus grande qui
+#          tient deux fois de front sur l'ecran est choisie toute
+#          seule : 0=1280x720 1=1600x900 2=1920x1080 3=2560x1440
+#          4=3840x2160 5=960x540 6=640x360
 #   -p     passe par le serveur de rendez-vous plutot que localhost.
 #          Utile pour verifier la chaine complete, sachant que la
 #          connexion elle meme echouera sur une seule machine.
+#   -n     sans les triches.
+#
+# Les triches sont ACTIVES par defaut ici, et c'est voulu : on vient
+# mettre au point le rendu et le reseau, pas jouer. Mourir sous une
+# araignee, chercher des munitions ou reecouter la meme ambiance a
+# chaque relance ne dit rien sur ce qu'on essaie de regarder.
+#
+#   god    plus de degats, et les creatures nous ignorent
+#   mute   silence
+#   stuff  toutes les armes, munitions pleines
 
 set -e
 
@@ -34,16 +47,74 @@ ICI=$(cd "$(dirname "$0")/.." && pwd)
 JEU="$ICI/HalloweenSrc/project_mac/build/Debug/Halloween 3D.app/Contents/MacOS/Halloween 3D"
 JOURNAUX="${TMPDIR:-/tmp}/halloween-duo"
 
-MODE=6
+MODE=""
 RDV=0
+TRICHE=1
 
 while [ $# -gt 0 ]; do
 	case "$1" in
 		-g) MODE="$2"; shift 2 ;;
 		-p) RDV=1; shift ;;
-		*)  echo "usage: $0 [-g 5|6] [-p]"; exit 1 ;;
+		-n) TRICHE=0; shift ;;
+		*)  echo "usage: $0 [-g 0..6] [-p] [-n]"; exit 1 ;;
 	esac
 done
+
+# La meme table que ScreenX[] / ScreenY[] de main_sdl.cpp. Elle etait
+# reduite a « 5 ou 640 » ici, ce qui bloquait le duo en timbre-poste
+# sur un ecran large.
+taille_du_mode()				# $1 = mode -> « largeur hauteur »
+{
+	case "$1" in
+		0) echo "1280 720"  ;;
+		1) echo "1600 900"  ;;
+		2) echo "1920 1080" ;;
+		3) echo "2560 1440" ;;
+		4) echo "3840 2160" ;;
+		5) echo "960 540"   ;;
+		6) echo "640 360"   ;;
+		*) echo ""          ;;
+	esac
+}
+
+# L'ecran est mesure AVANT de lancer, pas apres : c'est lui qui decide
+# de la taille des fenetres, et la taille se donne au lancement.
+BUREAU=$(osascript -e 'tell application "Finder" to get bounds of window of desktop' 2>/dev/null)
+LARGEUR=$(echo "$BUREAU" | awk -F', *' '{print $3}')
+HAUTEUR=$(echo "$BUREAU" | awk -F', *' '{print $4}')
+[ -z "$LARGEUR" ] && LARGEUR=1440
+[ -z "$HAUTEUR" ] && HAUTEUR=900
+
+BANDEAU=140					# barre de menus + titre + un peu d'air
+
+if [ -z "$MODE" ]; then
+	# Du plus grand au plus petit, on garde le premier qui tient deux
+	# fois cote a cote sans se recouvrir.
+	#
+	# Le 15 % en plus n'est pas de la prudence : deux fenetres qui
+	# effleurent les bords de l'ecran ne laissent plus de quoi les
+	# attraper pour passer de l'une a l'autre, et c'est justement ce
+	# qu'on vient faire ici.
+	for M in 4 3 2 1 0 5 6; do
+		set -- $(taille_du_mode "$M")
+		if [ $(( 2 * $1 * 115 / 100 + 30 )) -le "$LARGEUR" ] && [ $(( $2 + BANDEAU )) -le "$HAUTEUR" ]; then
+			MODE="$M"
+			break
+		fi
+	done
+	[ -z "$MODE" ] && MODE=6
+fi
+
+set -- $(taille_du_mode "$MODE")
+LF="$1"
+HF="$2"
+
+if [ -z "$LF" ]; then
+	echo "mode video inconnu : $MODE (attendu 0 a 6)"
+	exit 1
+fi
+
+echo "--> ecran ${LARGEUR}x${HAUTEUR}, fenetres en ${LF}x${HF} (mode $MODE)"
 
 if [ ! -x "$JEU" ]; then
 	echo "Le jeu n'est pas compile :"
@@ -60,6 +131,13 @@ echo "--> on ferme ce qui traine"
 pkill -f "Halloween 3D" 2>/dev/null || true
 sleep 2
 
+if [ "$TRICHE" = "1" ]; then
+	TRICHES="+god +mute +stuff"
+	echo "--> triches : god, mute, stuff"
+else
+	TRICHES=""
+fi
+
 if [ "$RDV" = "1" ]; then
 	CMD_HOTE="+hostnet"
 	echo "--> hote, annonce au serveur de rendez-vous"
@@ -68,7 +146,7 @@ else
 	echo "--> hote, en ecoute directe"
 fi
 
-"$JEU" -fenetre -videomode "$MODE" "$CMD_HOTE" > "$JOURNAUX/hote.log" 2>&1 &
+"$JEU" -fenetre -videomode "$MODE" $TRICHES "$CMD_HOTE" > "$JOURNAUX/hote.log" 2>&1 &
 
 # L'invite attend que l'hote ait pris son port et charge le manoir.
 # Se connecter avant ne casse rien — l'invite reessaie toutes les
@@ -90,23 +168,24 @@ else
 fi
 
 echo "--> invite, $CMD_INVITE"
-"$JEU" -fenetre -videomode "$MODE" "$CMD_INVITE" > "$JOURNAUX/invite.log" 2>&1 &
+"$JEU" -fenetre -videomode "$MODE" $TRICHES "$CMD_INVITE" > "$JOURNAUX/invite.log" 2>&1 &
 
 sleep 9
 
-# Cote a cote, sans recouvrement. La largeur de l'ecran est lue plutot
-# que supposee : deux fenetres de 960 ne tiennent pas sur un portable.
-LARGEUR=$(osascript -e 'tell application "Finder" to get item 3 of (get bounds of window of desktop)')
-[ "$MODE" = "5" ] && LF=960 || LF=640
+# Cote a cote, sans recouvrement. Largeur d'ecran et taille de fenetre
+# sont deja connues : elles ont servi a choisir le mode plus haut.
 MARGE=$(( (LARGEUR - 2 * LF) / 3 ))
 [ "$MARGE" -lt 10 ] && MARGE=10
+
+HAUT=$(( (HAUTEUR - BANDEAU - HF) / 2 + 40 ))
+[ "$HAUT" -lt 40 ] && HAUT=40
 
 osascript <<EOF > /dev/null 2>&1
 tell application "System Events"
 	set i to 0
 	repeat with p in (every process whose name contains "Halloween")
 		repeat with w in (every window of p)
-			set position of w to {$MARGE + i * ($LF + $MARGE), 200}
+			set position of w to {$MARGE + i * ($LF + $MARGE), $HAUT}
 			set i to i + 1
 		end repeat
 	end repeat
