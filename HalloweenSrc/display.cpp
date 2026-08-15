@@ -1,5 +1,6 @@
 
 #include "alloween.cpp"
+#include "net_udp.h"
 #include "display.h"
 
 #ifdef H_MAC
@@ -56,6 +57,7 @@ int		txid_VIDEOCONFIG2=0;
 int		txid_SOUNDCONFIG2=0;
 int		txid_CLOCK=0;
 int		txid_BOMBE=0;
+int		txid_ROQUETTE=0;
 int		txid_BULLET=0;
 int		txid_BUTTON=0;
 int		txid_BUTTON_P=0;
@@ -131,6 +133,10 @@ float	gTotalTime_msec;
 float	gFPSshowed;
 Fnt_t	NormalFont, NiceFont;
 hBool	gForceNoDepthTest = false;
+
+// Vrai le temps de dessiner une lettre de HALLOWEEN : gl_RenderFace_ENV
+// bascule alors en rendu spectral, translucide et additif.
+hBool	gLettreSpectre = false;
 float	gFadingTime;
 int		gFadingDir;
 
@@ -154,7 +160,7 @@ void disp_InitMillisecond( void )
 { 
 #ifdef H_WINDOWS
 	QueryPerformanceFrequency(&_unitsPerSecond );  
-	// unitsPerSecond = N unit�s par secondes
+	// unitsPerSecond = N unit�s par secondes
 #endif
 }
 
@@ -219,24 +225,64 @@ void disp_GetFrameTime()
 	}
 }
 
+// Compteur d'images discret, pour l'ecran de presentation.
+//
+// g_DispString ne peut pas etre attenue : fontDrawString lit gAlphaFont
+// puis ecrase aussitot la couleur avec la valeur du fondu. On passe donc
+// directement par disp_StringFont, seul endroit ou la teinte survit.
+static void disp_FPSDiscret()
+{
+	Color_t	col;
+	char	txt[32];
+	int	taille = gFontSize;
+
+	sprintf(txt, "%d FPS", (int)gFPSshowed);
+
+	col.R = col.G = col.B = 0.40f * (1.0f - gFadingTime);
+	col.A = 1.0f;
+
+	gFontSize = 9;
+	// En haut a DROITE. L'ecran fait 640 de large dans ce repere, et
+	// « 000 FPS » en corps 9 en occupe une soixantaine.
+	disp_StringFont(col, 572, 466, 0, 0, txt);
+	gFontSize = taille;
+}
+
+
 void disp_World()
 {
 	float	s_WorldColorR;
 	float	s_WorldColorG;
 	float	s_WorldColorB;
 
+	// Joue-t-on vraiment, ou la scene n'est-elle qu'un decor derriere un
+	// menu ? Tout ce qui releve du jeu — barre d'etat, bandeau
+	// d'edition, compteurs — se tait dans le second cas.
+	hBool	en_jeu = (ProgramState == PS_GAME
+			|| ProgramState == PS_DIE
+			|| ProgramState == PS_WIN
+			|| ProgramState == PS_ENDSCORE
+			|| ProgramState == PS_PAUSEDGAME);
+
+	// Quand le menu est pose sur la map centrale, le monde est rendu
+	// derriere lui — dans TOUS ses ecrans, pas seulement le premier :
+	// un sous-menu sur fond noir casserait net l'effet.
 	if(ProgramState == PS_GAME ||
 		ProgramState == PS_DIE ||
 		ProgramState == PS_WIN ||
 		ProgramState == PS_ENDSCORE ||
-		ProgramState == PS_PAUSEDGAME)
+		ProgramState == PS_PAUSEDGAME ||
+		game_MenuSurMap())
 	{
 		s_WorldColorR = WorldColorR;
 		s_WorldColorG = WorldColorG;
 		s_WorldColorB = WorldColorB;
 		
 		// HACK
-		if(gMapIntro && MapDataFormat == MAP_POLYGONS)
+		// Le manoir est deja sombre par ses matieres : l'assombrir
+		// encore le rendait illisible.
+		if(gMapIntro && MapDataFormat == MAP_POLYGONS
+			&& manoir.value == 0.0f)
 		{
 			WorldColorR *= 0.700f; // *= plutot que =
 			WorldColorG *= 0.700f;
@@ -244,20 +290,92 @@ void disp_World()
 		}
 
 
+		// Le ciel procedural passe en premier : il tient lieu de fond,
+		// sans profondeur, et toute la scene se dessine par dessus.
+		blk_DrawCiel();
+
+		// La porte de la map centrale bat sur son gond : elle vit dans
+		// les polygones de la map, pas dans une brosse scriptee.
+		blk_PorteHantee();
 		fx_DrawParticule(gCamera.Pos);
 		if(MapDataFormat == MAP_BSP)
 		{
 			frustrum_ExtractPlanes(gFrustrumPlanes);
 		}
-		bsp_DrawMap(&gCamera);
-		ab_Draw(gCamera.Pos);
+		// En mode cubise le decor statique est remplace par la grille
+		// de blocs. On saute donc son rendu ici plutot que de couper
+		// draw_face, qui masquerait aussi les entites. ab_Draw juste
+		// apres continue d'afficher portes, plateformes et lave.
+		// On ne saute le decor d'origine que s'il est reellement
+		// remplace par une grille de blocs. La map hub n'est pas un
+		// BSP et n'est jamais cubisee : la sauter n'affichait plus
+		// rien du tout, juste le ciel et du noir.
+		// Le decor d'origine s'efface des qu'une grille de blocs le
+		// remplace — la map cubisee, ou la map centrale rebatie en
+		// manoir.
+		if(blockonly.value == 0.0f || blk_IsReady() == false
+			|| (MapDataFormat != MAP_BSP && manoir.value == 0.0f))
+			bsp_DrawMap(&gCamera);
+		// Et ses PORTES s'en vont avec lui.
+		//
+		// On les gardait quand le decor d'origine s'efface, pour ne pas
+		// perdre la porte possedee. Mais une porte d'eglise suspendue au
+		// milieu d'un manoir de cubes, sans le mur qui la portait, ne se
+		// lit plus comme une porte : elle se lit comme un oubli.
+		//
+		// L'effet lui meme n'est pas retire, seulement son dessin dans la
+		// map cubisee : blk_PorteDraw sert toujours ailleurs.
+
+		blk_Draw();		// couche de blocs, a la place du decor BSP
+		// Le champ d'herbe de la map centrale, seme sur ses propres
+		// polygones de sol.
+		blk_DrawHerbe();
+		// La brume APRES l'herbe : elle doit la noyer, pas l'inverse.
+		blk_DrawBrume();
+		// Les lavis de facade avant la foudre : un eclair doit
+		// pouvoir les eclipser.
+		blk_DrawLavis();
+		blk_DrawFoudre();
+		if(en_jeu)
+			blk_DispHUD();
+		// Portes, plateformes et decor mobile : meme eclairage que les
+		// murs, sinon ils gardent un rendu plat qui jure avec eux.
+		{
+			hBool	stylise = blk_CelBegin();
+
+			ab_Draw(gCamera.Pos);
+
+			if(stylise)
+				blk_CelEnd();
+		}
 		o_RenderEntitiesList();
+		// Le cerclage APRES les creatures : il doit se lire par dessus
+		// elles, pas etre recouvert par la premiere qui passe.
+		if(en_jeu)
+			blk_DrawCible();
+		// Et les pseudos, pour distinguer un joueur d'un monstre.
+		// Les accolades ne sont PAS decoratives ici : sans elles le
+		// « if » ne couvrait que la premiere ligne, et le bandeau comme
+		// la conversation se dessinaient jusque dans les menus.
+		if(en_jeu)
+		{
+			net_DrawPseudos();
+			net_DrawBandeau();
+			net_ChatDraw();
+			net_DrawFin();
+		}
 		o_RendCautchFlask();
 		o_RendCautchletters();
-		DrawGameStatutBar();
+
+		if(en_jeu)
+			DrawGameStatutBar();
+
+		// Le code de la partie, tant qu'on attend du monde.
+		if(en_jeu)
+			net_DispCode();
 
 		// HACK
-		if(developer.value)
+		if(developer.value && en_jeu)
 		{
 		//	g_DispString(14,"gNumberOfMonsters: %d",gNumberOfMonsters);
 			g_DispString(14,"gFrameTime_msec: %f",gFrameTime_msec);
@@ -266,7 +384,16 @@ void disp_World()
 		}
 			
 		if(draw_fps.value)
-			g_DispString(14,"%d FPS",(int)gFPSshowed);
+		{
+			// Derriere le menu, le compteur reste, mais discret :
+			// petit corps, cale dans le coin.
+			// Le MEME coin dans les deux cas.
+			//
+			// En jeu il partait a gauche en grand, ailleurs en petit a
+			// droite : le regard le cherchait a chaque changement
+			// d'ecran. Et a gauche il se battait avec le chronometre.
+			disp_FPSDiscret();
+		}
                         
 		// hack
 		//g_DispString(14,"%d MEM",(int)gMemoryUsage);
@@ -532,6 +659,54 @@ void disp_DrawSprite_2(int id_texture, int sx, int sy, int sw, int sh, hBool tr)
 	ortho.Y = 600;
 	color.R = color.G = color.B = 1;
 	disp_Sprite2D(id_texture, ortho, pos, siz, false, color, tr);
+}
+
+// Rectangle plein, repere 640x480, origine en bas a gauche : le meme que
+// celui du texte, pour qu'un bandeau et le libelle qu'il encadre se
+// calculent avec les memes nombres.
+//
+// Le fondu est applique ici comme il l'est dans disp_Sprite2D et dans
+// fontDrawString : sans lui, le menu resterait allume pendant que tout le
+// reste s'eteint.
+void disp_DrawRect(int x, int y, int w, int h, float R, float G, float B, float A)
+{
+	Render_t	rend;
+	float		f = 1.0f - gFadingTime;
+
+	rend.is_texture = false;
+	rend.nvert = 4;
+	rend.begin_mode = GL_QUADS;
+	rend.is_blend = true;
+	rend.blend_src_mode = GL_SRC_ALPHA;
+	rend.blend_dst_mode = GL_ONE_MINUS_SRC_ALPHA;
+	rend.is_color = true;
+	rend.color.R = R * f;
+	rend.color.G = G * f;
+	rend.color.B = B * f;
+	rend.color.A = A;
+	rend.is_depthtest = false;
+	rend.is_depthmask = true;
+	rend.is_draw2D = true;
+	rend.ortho_w = 640;
+	rend.ortho_h = 480;
+
+	rend.xyz[0][0] = (float)x;
+	rend.xyz[0][1] = (float)y;
+	rend.xyz[0][2] = 0;
+
+	rend.xyz[1][0] = (float)x;
+	rend.xyz[1][1] = (float)(y + h);
+	rend.xyz[1][2] = 0;
+
+	rend.xyz[2][0] = (float)(x + w);
+	rend.xyz[2][1] = (float)(y + h);
+	rend.xyz[2][2] = 0;
+
+	rend.xyz[3][0] = (float)(x + w);
+	rend.xyz[3][1] = (float)y;
+	rend.xyz[3][2] = 0;
+
+	gl_RenderPoly(rend);
 }
 
 void disp_DrawLine(int x1, int y1, int x2, int y2, float size, int color)

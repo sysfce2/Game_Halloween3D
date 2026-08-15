@@ -2,6 +2,59 @@
 #include "alloween.cpp"
 
 
+// Distance d'un point au SEGMENT parcouru pendant l'image.
+//
+// Un projectile rapide franchit plusieurs dizaines d'unites par image :
+// le tester a sa position, comme le fait CollideEntity, revient a ne
+// regarder que deux points de sa course et a ignorer tout ce qu'il y a
+// entre les deux. Il traverse alors sa cible sans la voir. On mesure
+// donc la distance a la course entiere.
+static float o_DistanceSegment(vect_t a, vect_t b, vect_t p)
+{
+	vect_t	ab, ap, proche;
+	float	l2, t;
+
+	ab.X = b.X - a.X;	ab.Y = b.Y - a.Y;	ab.Z = b.Z - a.Z;
+	ap.X = p.X - a.X;	ap.Y = p.Y - a.Y;	ap.Z = p.Z - a.Z;
+
+	l2 = ab.X * ab.X + ab.Y * ab.Y + ab.Z * ab.Z;
+
+	if(l2 < 0.0001f)
+		t = 0.0f;
+	else
+	{
+		t = (ap.X * ab.X + ap.Y * ab.Y + ap.Z * ab.Z) / l2;
+		if(t < 0.0f)	t = 0.0f;
+		if(t > 1.0f)	t = 1.0f;
+	}
+
+	proche.X = a.X + ab.X * t - p.X;
+	proche.Y = a.Y + ab.Y * t - p.Y;
+	proche.Z = a.Z + ab.Z * t - p.Z;
+
+	return (float)sqrt(proche.X * proche.X + proche.Y * proche.Y
+			+ proche.Z * proche.Z);
+}
+
+// Rayon de collision d'une entite, en une seule valeur.
+static float o_RayonEntite(pEntity Ent)
+{
+	vect_t	r;
+
+	r.X = Ent->Radius.X * Ent->ent_anim.Siz.X;
+	r.Y = Ent->Radius.Y * Ent->ent_anim.Siz.Y;
+	r.Z = Ent->Radius.Z * Ent->ent_anim.Siz.Z;
+
+	return (float)Norme(r);
+}
+
+static hBool o_EstUneCreature(int id)
+{
+	return (id == DEPLA || id == MORBAK || id == ZEBAT
+		|| id == SUBZERAT || id == ZEMUMMY || id == FANTOME);
+}
+
+
 pEntity ExplosionProcess(pEntity ExplosionEnt)
 {
 	if(!ExplosionEnt)
@@ -40,6 +93,178 @@ pEntity BombProcess(pEntity BombEnt, pEntity PlayerEnt)
 
 	if(!BombEnt)
 		return NULL;
+	// La roquette explose au premier contact.
+	//
+	// Elle emprunte le trajet de la bombe — meme lancement, meme
+	// gravite — mais rien de son compte a rebours ni de ses rebonds :
+	// des qu'elle touche quoi que ce soit, elle part. C'est cette
+	// difference, et elle seule, qui en fait une autre arme.
+	if(BombEnt->entity_id == ROQUETTE)
+	{
+		pEntity	Cible;
+		hBool	touche = false;
+
+		// Elle meurt de vieillesse, et surtout elle S'ARME.
+		//
+		// Au depart elle nait dans le joueur : contact immediat, donc
+		// explosion a bout portant des la premiere image. Un delai
+		// d'armement — le temps qu'elle quitte le canon — regle le
+		// probleme, et c'est d'ailleurs ce que fait une vraie roquette.
+		if(!BombEnt->Timing)
+		{
+			BombEnt->Timing = true;
+			BombEnt->Time_msec = 6000.0f;
+			BombEnt->fxTime_msec = 0.0f;
+		}
+
+		BombEnt->fxTime_msec += gFrameTime_msec;
+
+		// La trainee de fumee : c'est elle qui la distingue d'une
+		// bombe au premier coup d'oeil, bien plus qu'une couleur.
+		if(BombEnt->fxTime_msec > 110.0f)
+		{
+			ANIMENTITY	fum;
+
+			o_ClearAnimFields(&fum);
+			fum.Pos = BombEnt->ent_anim.Pos;
+			fum.Siz_Vel.X = 0.016f;
+			fum.Siz_Vel.Y = 0.016f;
+			fum.Siz_Vel.Z = 0.016f;
+			o_AddEntityToList(SMOKE, -1, fum, false);
+		}
+
+		// Le trajet de l'image, et ce qu'il rencontre.
+		//
+		// La roquette se deplace ELLE MEME, par une trace balayee.
+		// Avant, elle etait poussee par l'integration generique de
+		// o_ProcessEntities — qui ne trace rien — et son contact avec
+		// le decor etait lu dans IsBounce. Or IsBounce est mis a vrai
+		// a la NAISSANCE de toute entite (objet.cpp) et rien ne le
+		// remettait a faux pour elle : la roquette se croyait donc au
+		// contact des la fin de son delai d'armement et explosait en
+		// plein vol, systematiquement, apres 260 ms de course. Elle
+		// n'atteignait jamais sa cible ; seul son souffle touchait,
+		// quand la creature se trouvait par chance dans les parages.
+		{
+			vect_t	Depart, Arrivee;
+			CTRACE	tr;
+
+			Depart = BombEnt->ent_anim.Pos;
+			Arrivee.X = Depart.X + BombEnt->ent_anim.Pos_Vel.X * gFrameTime_msec;
+			Arrivee.Y = Depart.Y + BombEnt->ent_anim.Pos_Vel.Y * gFrameTime_msec;
+			Arrivee.Z = Depart.Z + BombEnt->ent_anim.Pos_Vel.Z * gFrameTime_msec;
+
+			blk_move_projectile = true;
+			HMove(&Depart, &Arrivee, &tr);
+
+			// Les creatures, testees sur la COURSE et non sur la seule
+			// position d'arrivee : a 0,75 unite par milliseconde elle
+			// franchit une bonne douzaine d'unites par image, de quoi
+			// enjamber une creature entiere entre deux tests.
+			for(Cible = gEntitiesList; Cible; Cible = Cible->Next)
+			{
+				float	marge;
+
+				if(!o_EstUneCreature(Cible->entity_id))
+					continue;
+				if(Cible->Monster_Life <= 0.0f)
+					continue;
+
+				marge = o_RayonEntite(Cible) + o_RayonEntite(BombEnt);
+
+				if(o_DistanceSegment(BombEnt->ent_anim.Pos, Arrivee,
+					Cible->ent_anim.Pos) < marge)
+				{
+					touche = true;
+					break;
+				}
+			}
+
+			// Le decor. Le delai d'armement reste necessaire : la
+			// roquette nait dans le joueur, donc au contact.
+			if(tr.col && BombEnt->fxTime_msec > 200.0f)
+			{
+				BombEnt->ent_anim.Pos = tr.impact;
+				touche = true;
+			}
+			else
+				BombEnt->ent_anim.Pos = Arrivee;
+		}
+
+		BombEnt->Time_msec -= gFrameTime_msec;
+
+		if(BombEnt->Time_msec <= 0.0f)
+			touche = true;
+
+		if(touche)
+		{
+			ANIMENTITY	anim2;
+			pEntity		Joueur = o_FindEntity(PERSO);
+			pEntity		Suivant;
+			int		diff = (int)difficulty.value;
+
+			if(Joueur)
+			{
+				float	d = m_Distance(BombEnt->ent_anim.Pos,
+						Joueur->ent_anim.Pos) * 0.01f;
+
+				cam_EarthQuake_Launch(1.6f / (d + 1.0f));
+			}
+
+			fx_Particule(BombEnt->ent_anim.Pos, 28, GLYELLOW);
+			fx_Particule(BombEnt->ent_anim.Pos, 14, GLRED);
+
+			o_ClearAnimFields(&anim2);
+			anim2.Pos = BombEnt->ent_anim.Pos;
+			// La boule de feu grandit avec le temps : c'est sa
+			// VITESSE de croissance qui fixe sa taille finale, pas
+			// un rayon. A 0,030 elle avalait la moitie d'une piece.
+			anim2.Siz_Vel.X = 0.016f;
+			anim2.Siz_Vel.Y = 0.016f;
+			anim2.Siz_Vel.Z = 0.016f;
+			o_AddEntityToList(EXPLOSION, BombEnt->parent_id, anim2, false);
+
+			ds_PlaySound3D(14, BombEnt->ent_anim.Pos,
+				BombEnt->ent_anim.Pos);
+
+			// Le cratere : plus large que celui d'une bombe.
+			blk_Cratere(BombEnt->ent_anim.Pos, 26.0f);
+
+			// Les creatures prises dans le souffle.
+			for(Cible = gEntitiesList; Cible; Cible = Suivant)
+			{
+				float	d;
+
+				Suivant = Cible->Next;
+
+				if(Cible->entity_id != DEPLA
+					&& Cible->entity_id != MORBAK
+					&& Cible->entity_id != ZEBAT
+					&& Cible->entity_id != SUBZERAT
+					&& Cible->entity_id != ZEMUMMY
+					&& Cible->entity_id != FANTOME)
+					continue;
+
+				d = m_Distance(BombEnt->ent_anim.Pos,
+					Cible->ent_anim.Pos);
+
+				if(d > 52.0f)
+					continue;
+
+				// Degat degressif : au centre elle tue, au bord elle
+				// entame. Un souffle uniforme rendrait la visee
+				// inutile.
+				Cible->Monster_Life -= WeaponDammage[2][diff]
+					* (1.0f - d / 52.0f) * 2.5f;
+			}
+
+			o_RemoveEntityFromList(BombEnt);
+			return NULL;
+		}
+
+		return BombEnt;
+	}
+
 	if(BombEnt->entity_id != BOMBE)
 		return BombEnt;
 
@@ -92,7 +317,7 @@ pEntity BombProcess(pEntity BombEnt, pEntity PlayerEnt)
 			}
 		}
 
-		// souffle de l'explosion sur les entit�es
+		// souffle de l'explosion sur les entit�es
 		for(pEnt=gEntitiesList ; pEnt ; pEnt=pEnt->Next)
 		{
 			if(pEnt->entity_id == PERSO		||
@@ -149,6 +374,9 @@ pEntity BombProcess(pEntity BombEnt, pEntity PlayerEnt)
 		anim.Siz_Vel.Z = 0.04f;
 		anim.Rot.Y = PlayerEnt->ent_anim.Rot.Y + 90.0f;
 		o_AddEntityToList(EXPLOSION,BombEnt->parent_id,anim,false);
+
+		// La charge creuse la grille : sol, murs, plafonds.
+		blk_Cratere(BombEnt->ent_anim.Pos, 46.0f);
 		ds_PlaySound3D(14,BombEnt->ent_anim.Pos,BombEnt->ent_anim.Pos_Vel);
 
 		o_RemoveEntityFromList(BombEnt);
@@ -156,6 +384,19 @@ pEntity BombProcess(pEntity BombEnt, pEntity PlayerEnt)
 	}
 
 	ab_OnEventActivate(BombEnt->ent_anim.Pos,3);	// hack
+
+	// Trainee de la bombe, pour la meme raison que la fleche.
+	{
+		static float	fumee = 0.0f;
+
+		fumee += gFrameTime_msec;
+
+		if(fumee > 50.0f)
+		{
+			fumee = 0.0f;
+			fx_Particule(BombEnt->ent_anim.Pos, 4, GLYELLOW);
+		}
+	}
 
 	//	GRAVITY
 	factor = gravity.value * gFrameTime_msec * 0.00005f;
@@ -170,6 +411,7 @@ pEntity BombProcess(pEntity BombEnt, pEntity PlayerEnt)
 	Dest.Y = Start.Y + BombEnt->ent_anim.Pos_Vel.Y * gFrameTime_msec;
 	Dest.Z = Start.Z + BombEnt->ent_anim.Pos_Vel.Z * gFrameTime_msec;
 
+	blk_move_projectile = true;
 	HMove(&Start,&Dest,&ctrace);
 
 	if(BombEnt->IsBounce)
@@ -198,6 +440,19 @@ cl_noremove_ent:
 			// HACK : pour stopper les oscillations infimes en Y
 			BombEnt->ent_anim.Pos.X = ctrace.impact.X;
 			BombEnt->ent_anim.Pos.Z = ctrace.impact.Z;
+
+			// Mais ne rien corriger en Y laisse une bombe posee
+			// continuer sa descente image apres image : elle finit par
+			// traverser le sol. On la repose donc sur le point de
+			// contact quand elle touche une surface tournee vers le
+			// haut en descendant — ce qui ne rearme pas les
+			// oscillations, la vitesse verticale etant annulee.
+			if(ctrace.Plan.VecteurNormal.Y > 0.5f
+				&& BombEnt->ent_anim.Pos_Vel.Y <= 0.0f)
+			{
+				BombEnt->ent_anim.Pos.Y = ctrace.impact.Y;
+				BombEnt->ent_anim.Pos_Vel.Y = 0.0f;
+			}
 		}
 
 		if( BombEnt->IsBounce && BombEnt->ent_anim.Pos_Vel.Y < 0 && BombEnt->ent_anim.Pos_Vel.Y >= -0.08f)
@@ -306,6 +561,7 @@ pEntity GibProcess(pEntity GibEnt, pEntity PlayerEnt)
 	Dest.Y = Start.Y + GibEnt->ent_anim.Pos_Vel.Y * gFrameTime_msec;
 	Dest.Z = Start.Z + GibEnt->ent_anim.Pos_Vel.Z * gFrameTime_msec;
 
+	blk_move_projectile = true;
 	HMove(&Start,&Dest,&ctrace);
 
 	if(GibEnt->IsBounce)
@@ -525,6 +781,23 @@ pEntity GunProcess(pEntity GunEnt)
 
 pEntity FlecheProcess(pEntity PlayerEnt, pEntity FlecheEnt)
 {
+	// Trainee de la fleche. Sans elle on ne voit pas ou part le tir :
+	// le projectile est fin, rapide, et rien ne le suit des yeux. On
+	// seme donc quelques particules le long de sa course, espacees
+	// dans le temps pour ne pas noyer l'ecran.
+	if(FlecheEnt)
+	{
+		static float	fumee = 0.0f;
+
+		fumee += gFrameTime_msec;
+
+		if(fumee > 40.0f)
+		{
+			fumee = 0.0f;
+			fx_Particule(FlecheEnt->ent_anim.Pos, 3, GLYELLOW);
+		}
+	}
+
 	vect_t		Start, Dest;
 	CTRACE		ctrace;
 //	ANIMENTITY	anim;
@@ -568,7 +841,7 @@ pEntity FlecheProcess(pEntity PlayerEnt, pEntity FlecheEnt)
 		if(!FlecheEnt->Timing)
 		{
 			FlecheEnt->Timing = true;
-			FlecheEnt->Time_msec = 1100.0f;
+			FlecheEnt->Time_msec = 1700.0f;
 			FlecheEnt->Blending = true;
 		}
 		FlecheEnt->Time_msec -= gFrameTime_msec;
@@ -577,7 +850,16 @@ pEntity FlecheProcess(pEntity PlayerEnt, pEntity FlecheEnt)
 			o_RemoveEntityFromList(FlecheEnt);
 			return NULL;
 		}
-		FlecheEnt->BlendVal = FlecheEnt->Time_msec/3000.0f;
+		// Opacite de la toile.
+		//
+		// Elle valait duree/3000 : nee a 1100, elle ne depassait donc
+		// jamais 0,37 et ne faisait que decroitre — une soie a peine
+		// visible, qu'on prenait en pleine figure sans la voir venir.
+		// Elle est maintenant franche le temps qu'on la lise, puis
+		// s'efface sur la fin.
+		FlecheEnt->BlendVal = FlecheEnt->Time_msec / 800.0f;
+		if(FlecheEnt->BlendVal > 1.0f)
+			FlecheEnt->BlendVal = 1.0f;
 	}
 	else
 	{
@@ -624,6 +906,7 @@ pEntity FlecheProcess(pEntity PlayerEnt, pEntity FlecheEnt)
 	Dest.Y = Start.Y + (FlecheEnt->ent_anim.Pos_Vel.Y * gFrameTime_msec);
 	Dest.Z = Start.Z + (FlecheEnt->ent_anim.Pos_Vel.Z * gFrameTime_msec);
 
+	blk_move_projectile = true;
 	HMove(&Start,&Dest,&ctrace);
 
 	if(!ctrace.col)	

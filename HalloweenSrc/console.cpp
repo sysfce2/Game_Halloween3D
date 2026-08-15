@@ -1,5 +1,6 @@
 
 #include "alloween.cpp"
+#include "net_udp.h"
 
 
 #ifdef H_WINDOWS
@@ -49,12 +50,18 @@ cvar_t		gravity = {GRAVITY,"8.0"};
 cvar_t		drawgun = {DRAWGUN,"1"};
 cvar_t		jumpstep = {CREATURE_JUMPSTEP,"0.25"};
 cvar_t		soundsys = {SOUNDSYSTEM,"1"};
+cvar_t		mute = {MUTE,"0"};
+cvar_t		stuff = {STUFF,"0"};
 cvar_t		respawn = {RESPAWNVAR,"1"};
 cvar_t		god = {GOD,"0"};
 cvar_t		monster = {MONSTER,"1"};
 cvar_t		bombslow = {BOMB_SLOWFACTOR,"0.3"};
 cvar_t		musicvol = {MUSICVOL,"50.0"};
 cvar_t		soundvol = {SOUNDVOL,"50.0"};
+// Part du volume des effets reservee au tonnerre.
+cvar_t		orageson = {ORAGESON,"0.35",0.35f};
+// Part du volume des effets reservee aux cris de monstres.
+cvar_t		monstreson = {MONSTRESON,"0.45",0.45f};
 cvar_t		autoswitch = {AUTOSWITCH,"1"};
 cvar_t		fullscreen = {FULLSCREEN,"0"};
 cvar_t		colordepth = {COLORDEPTH,"16"}; // 32
@@ -79,36 +86,80 @@ cvar_t		fogmode = {C_FOGMODE,"2"};
 cvar_t		fogdensity = {C_FOGDENSITY,"0.0002f"};
 
 #ifdef H_MAC
-cvar_t		gamekey_up = {GAMEKEY_UP,"50"};
-cvar_t		gamekey_down = {GAMEKEY_DOWN,"43"};
-cvar_t		gamekey_left = {GAMEKEY_LEFT,"41"};
-cvar_t		gamekey_right = {GAMEKEY_RIGHT,"28"};
-cvar_t		gamekey_jump = {GAMEKEY_JUMP,"102"};
-cvar_t		gamekey_attack = {GAMEKEY_ATTACK,"101"};
-cvar_t		gamekey_axe = {GAMEKEY_AXE,"52"};
-cvar_t		gamekey_arbalet = {GAMEKEY_ARBALET,"53"};
-cvar_t		gamekey_bombgun = {GAMEKEY_BOMBGUN,"54"};
-cvar_t		gamekey_tromblon = {GAMEKEY_TROMBLON,"55"};
-cvar_t		gamekey_crouch = {GAMEKEY_CROUCH,"25"};
-cvar_t		gamekey_action = {GAMEKEY_ACTION,"42"};
-cvar_t		gamekey_run = {GAMEKEY_RUN,"4"};
+// Mapping par defaut, dans la table du moteur.
+//
+// Le Mac n'utilise NI SDL NI les scancodes : il lit le clavier par
+// KInput et indexe KeysInput avec EKeyboardLayout (KInput.h). Dans cette
+// table :
+//
+//   0 gauche  1 haut  2 bas  3 droite  4 espace  5 maj-g  9 ctrl-g
+//   25 A  26 B  27 C  28 D  29 E ... 41 Q  42 R  43 S  47 W  50 Z
+//   52..55 = 1 2 3 4
+//   101 102 103 = boutons de SOURIS A, B, C
+//
+// D'ou deux pieges ou je suis tombe : les scancodes SDL n'ont aucun sens
+// ici — 224 designait F12 et non Ctrl — et 101 n'est pas la touche
+// « Application » mais le bouton gauche de la souris. L'attaque etait
+// donc correctement reglee des l'origine.
+//
+// Clavier QWERTY : W A S D pour se deplacer, Q pour tirer.
+//
+// Dans la table du moteur, les lettres commencent a 25 pour A : W vaut
+// donc 25+22 = 47, A 25, S 43, D 28, Q 41.
+cvar_t		gamekey_up = {GAMEKEY_UP,"47"};		// W
+cvar_t		gamekey_down = {GAMEKEY_DOWN,"43"};	// S
+cvar_t		gamekey_left = {GAMEKEY_LEFT,"25"};	// A
+cvar_t		gamekey_right = {GAMEKEY_RIGHT,"28"};	// D
+cvar_t		gamekey_jump = {GAMEKEY_JUMP,"4"};	// espace
+cvar_t		gamekey_attack = {GAMEKEY_ATTACK,"41"};	// Q
+cvar_t		gamekey_axe = {GAMEKEY_AXE,"52"};	// 1
+cvar_t		gamekey_arbalet = {GAMEKEY_ARBALET,"53"};// 2
+cvar_t		gamekey_bombgun = {GAMEKEY_BOMBGUN,"54"};// 3
+cvar_t		gamekey_tromblon = {GAMEKEY_TROMBLON,"55"};// 4
+cvar_t		gamekey_crouch = {GAMEKEY_CROUCH,"27"};	// C
+cvar_t		gamekey_action = {GAMEKEY_ACTION,"29"};	// E
+cvar_t		gamekey_run = {GAMEKEY_RUN,"5"};	// maj gauche
 cvar_t		player_rvel = {PRVEL,"0.05"};
 #else
-cvar_t		gamekey_up = {GAMEKEY_UP,"200"};
-cvar_t		gamekey_down = {GAMEKEY_DOWN,"208"};
-cvar_t		gamekey_left = {GAMEKEY_LEFT,"203"};
-cvar_t		gamekey_right = {GAMEKEY_RIGHT,"205"};
-cvar_t		gamekey_jump = {GAMEKEY_JUMP,"257"};
-cvar_t		gamekey_attack = {GAMEKEY_ATTACK,"256"};
-cvar_t		gamekey_axe = {GAMEKEY_AXE,"2"};
-cvar_t		gamekey_arbalet = {GAMEKEY_ARBALET,"3"};
-cvar_t		gamekey_bombgun = {GAMEKEY_BOMBGUN,"4"};
-cvar_t		gamekey_tromblon = {GAMEKEY_TROMBLON,"5"};
-cvar_t		gamekey_crouch = {GAMEKEY_CROUCH,"54"}; // 157
-cvar_t		gamekey_action = {GAMEKEY_ACTION,"28"};
-cvar_t		gamekey_run = {GAMEKEY_RUN,"54"};
+// C'EST CE BLOC QUI EST COMPILE, pas celui du dessus.
+//
+// H_MAC n'est pas defini dans ce fichier — le journal le prouve : les
+// variables s'enregistrent a 200 et 256, valeurs d'ici. La table est
+// donc celle des SCANCODES SDL2, et non EKeyboardLayout.
+//
+//   W 26  A 4  S 22  D 7  Q 20  espace 44  C 6  E 8  maj-g 225
+//   1..4 = 30 31 32 33
+cvar_t		gamekey_up = {GAMEKEY_UP,"26"};		// W
+cvar_t		gamekey_down = {GAMEKEY_DOWN,"22"};	// S
+cvar_t		gamekey_left = {GAMEKEY_LEFT,"4"};	// A
+cvar_t		gamekey_right = {GAMEKEY_RIGHT,"7"};	// D
+cvar_t		gamekey_jump = {GAMEKEY_JUMP,"44"};	// espace
+cvar_t		gamekey_attack = {GAMEKEY_ATTACK,"20"};	// Q
+cvar_t		gamekey_axe = {GAMEKEY_AXE,"30"};	// 1
+cvar_t		gamekey_arbalet = {GAMEKEY_ARBALET,"31"};// 2
+cvar_t		gamekey_bombgun = {GAMEKEY_BOMBGUN,"32"};// 3
+cvar_t		gamekey_tromblon = {GAMEKEY_TROMBLON,"33"};// 4
+cvar_t		gamekey_roquette = {GAMEKEY_ROQUETTE,"34"};// 5
+cvar_t		gamekey_crouch = {GAMEKEY_CROUCH,"6"};	// C
+cvar_t		gamekey_action = {GAMEKEY_ACTION,"8"};	// E
+cvar_t		gamekey_run = {GAMEKEY_RUN,"225"};	// maj gauche
 cvar_t		player_rvel = {PRVEL,"0.10"};
 #endif
+
+/*
+ *	Le numero de jeu de touches.
+ *
+ *	gGameIdKeys contient des scancodes SDL. Les versions d'avant y
+ *	rangeaient des codes DirectInput : une configuration ecrite alors
+ *	donne des touches valides mais fausses (avancer sur E, attaquer sur
+ *	une touche qui n'existe pas), et aucun controle de validite ne peut
+ *	les distinguer d'un choix delibere.
+ *
+ *	Ce numero le dit, lui. Un fichier qui ne porte pas le numero courant
+ *	voit ses touches remises aux valeurs d'usine, une fois. A
+ *	incrementer si la table des codes change encore.
+ */
+cvar_t		gk_version = {"gk_version","0"};
 
 cvar_t		map_letter = {"mapletter","0"};
 cvar_t		kill_depla = {"killdepla","0"};
@@ -135,6 +186,36 @@ cvar_t		net_svname = {C_NETSERVERNAME, "HalloweenServer"};
 cvar_t		net_password = {C_NETPASSWORD, "SALEDEP"};
 cvar_t		net_gametype = {C_NETGAMETYPE, "0"};
 cvar_t		net_dedicated = {C_NETDEDICATED, "0"};
+// Serveur de rendez-vous : il ne fait que mettre les joueurs en
+// relation, le jeu circule ensuite en direct.
+cvar_t		net_rdvip = {C_NETRDVIP, "halloween.jmapp.com"};
+cvar_t		net_rdvport = {C_NETRDVPORT, "24660"};
+
+// Calage de l'arme portee par un joueur distant.
+//
+// Reglable en jeu, comme gunhand* l'est pour l'arme tenue en vue
+// subjective : la bonne position d'un objet greffe sur un squelette ne
+// se calcule pas, elle se voit. On tape � netarmez 12 � et l'on
+// regarde.
+cvar_t		netarmex = {"netarmex", "0", 0.0f, NULL};
+cvar_t		netarmey = {"netarmey", "0", 0.0f, NULL};
+cvar_t		netarmez = {"netarmez", "0", 0.0f, NULL};
+cvar_t		netarmerot = {"netarmerot", "90", 90.0f, NULL};
+cvar_t		netarmetang = {"netarmetang", "-1", -1.0f, NULL};
+cvar_t		netarmesize = {"netarmesize", "1", 1.0f, NULL};
+
+// Roulis propre a la massue, qui ne se tient pas comme un fusil.
+cvar_t		armemassuerot = {"armemassuerot", "90", 90.0f, NULL};
+
+// Hauteur de l'arme au dessus des creatures sans main, et son sens.
+// Reglable : la morbak est basse, la mommie haute, et une valeur
+// unique ne peut pas convenir aux deux sans etre vue.
+cvar_t		armetete = {"armetete", "0", 0.0f, NULL};
+cvar_t		armetetesens = {"armetetesens", "-1", -1.0f, NULL};
+
+// Roulis de l'arme posee : coucher son grand axe ne dit rien de la
+// face qui doit regarder le ciel.
+cvar_t		armeteteroll = {"armeteteroll", "270", 270.0f, NULL};
 cvar_t		notextures = {C_NOTEXTURES,"0"};
 cvar_t		bestscore1 = {C_BESTSCORE1,"0"};
 cvar_t		bestscore2 = {C_BESTSCORE2,"0"};
@@ -423,14 +504,37 @@ void m_ConsPrint(char *Text, ...)
 {
 	int 	str = 0;
 	va_list	msg;
-
-	if(!ConsoleBuffer)
-		return;
+	char	*buffer;
 
 	va_start(msg, Text);
-	char *buffer;
 	vasprintf(&buffer, Text, msg);
 	va_end(msg);
+
+	if(!buffer)
+		return;
+
+	// Double du message sur la sortie d'erreur.
+	//
+	// Le jeu ecrivait deja sur stdout, mais redirige vers un fichier
+	// celui-ci est entierement tamponne : rien n'en sortait avant que le
+	// programme ne se termine, et les compteurs de chargement restaient
+	// invisibles pendant qu'on jouait. stderr ne tamponne pas.
+	//
+	// fputs et non printf : un message contenant un % etait pris pour un
+	// format et lisait des arguments qui n'existent pas.
+	fputs(buffer, stderr);
+	if(buffer[0] && buffer[strlen(buffer) - 1] != '\n')
+		fputc('\n', stderr);
+
+	// Le tampon de la console n'existe pas encore au tout debut du
+	// demarrage. Le message est alors perdu pour l'affichage — mais il
+	// vient d'etre trace ci-dessus, ce qui est justement le moment ou
+	// l'on en a le plus besoin.
+	if(!ConsoleBuffer)
+	{
+		free(buffer);
+		return;
+	}
 
 	while(ConsoleBuffer[str]!='\0')
 	{
@@ -467,18 +571,6 @@ void m_ConsPrint(char *Text, ...)
 		SendMessage(richy, EM_SCROLLCARET, 0, 0);
 		SendMessage(richy, EM_SETBKGNDCOLOR, 0, RGB(120,120,120));
 	}
-#endif
-
-#ifdef H_LINUX
-	printf("%s", buffer );
-#endif
-
-#ifdef H_MAC
-	printf(buffer);
-#endif
-
-#ifdef _DEBUG
-	printf(buffer);
 #endif
 
 	free( buffer );
@@ -520,7 +612,13 @@ hBool m_ConsoleFindText(char *cmdtext)
 
 	if(ConsoleBuffer[str] != '\0')
 	{
-		strcpy(cmdtext, &ConsoleBuffer[str]);
+		// Copie BORNEE : la destination est un tableau de pile de 255
+		// octets chez tous les appelants. Une ligne de console plus
+		// longue — ce qui arrive des qu'une suite de messages sans
+		// retour a la ligne s'empile — ecrasait la pile, et le
+		// protecteur abattait le jeu au moment ou l'on validait.
+		strncpy(cmdtext, &ConsoleBuffer[str], 254);
+		cmdtext[254] = '\0';
 		return true;
 	}
 	else
@@ -630,7 +728,8 @@ void m_ConsoleFindCommand(char *cmdtext)
 				if(cmdtext[str+A_strlen(var->name)]==' ' &&
 					cmdtext[str+A_strlen(var->name)+1]!='\0')
 				{
-					sscanf(&cmdtext[str+A_strlen(var->name)]," %s", tab); // &tab
+					// %s borne : tab ne fait que 255 octets.
+					sscanf(&cmdtext[str+A_strlen(var->name)]," %254s", tab);
 					if(tab[0] < '0' || tab[0] > '9')
 					{
 						strcpy(var->string,tab);
@@ -913,6 +1012,10 @@ void m_RegisterConsoleCmd()
 {
 	Cmd_AddCommand(VERSION,m_cons_Version);
 	Cmd_AddCommand(MAP,m_cons_map);
+	Cmd_AddCommand(SVSTART,m_cons_host);
+	Cmd_AddCommand(CLJOIN,m_cons_join);
+	Cmd_AddCommand(SVHOSTNET,m_cons_hostnet);
+	Cmd_AddCommand(CLJOINCODE,m_cons_joincode);
 	Cmd_AddCommand(DRAWFACE,m_cons_DrawFace);
 	Cmd_AddCommand(DRAWTRIS,m_cons_DrawTris);
 	Cmd_AddCommand(DRAWGUN,m_cons_DrawGun);
@@ -935,6 +1038,9 @@ void m_RegisterConsoleCmd()
 	Cmd_AddCommand(SOUNDSYSTEM,m_cons_ChangeSound);
 	Cmd_AddCommand(RESPAWNVAR,m_cons_ChangeRespawn);
 	Cmd_AddCommand(GOD,m_cons_ChangeGod);
+	Cmd_AddCommand(MUTE,m_cons_Mute);
+	Cmd_AddCommand(STUFF,m_cons_Stuff);
+	Cmd_AddCommand(SAY,m_cons_Say);
 	Cmd_AddCommand(MONSTER,m_cons_ChangeMonster);
 	Cmd_AddCommand(BOMB_SLOWFACTOR,m_cons_ChangeBombslow);
 	Cmd_AddCommand(MUSICVOL,m_cons_ChangeMusicVolume);
@@ -1003,12 +1109,16 @@ void m_RegisterConsoleVar()
 	Cvar_RegisterVariable(&airacc);
 	Cvar_RegisterVariable(&airslow);
 	Cvar_RegisterVariable(&soundsys);
+	Cvar_RegisterVariable(&mute);
+	Cvar_RegisterVariable(&stuff);
 	Cvar_RegisterVariable(&respawn);
 	Cvar_RegisterVariable(&god);
 	Cvar_RegisterVariable(&monster);
 	Cvar_RegisterVariable(&bombslow);
 	Cvar_RegisterVariable(&musicvol);
 	Cvar_RegisterVariable(&soundvol);
+	Cvar_RegisterVariable(&orageson);
+	Cvar_RegisterVariable(&monstreson);
 	Cvar_RegisterVariable(&autoswitch);
 	Cvar_RegisterVariable(&bms);
 	Cvar_RegisterVariable(&bmd);
@@ -1027,6 +1137,7 @@ void m_RegisterConsoleVar()
 	Cvar_RegisterVariable(&play);
 	Cvar_RegisterVariable(&stopplay);
 	Cvar_RegisterVariable(&noscript);
+	Cvar_RegisterVariable(&gk_version);
 	Cvar_RegisterVariable(&gamekey_up);
 	Cvar_RegisterVariable(&gamekey_down);
 	Cvar_RegisterVariable(&gamekey_left);
@@ -1037,6 +1148,7 @@ void m_RegisterConsoleVar()
 	Cvar_RegisterVariable(&gamekey_arbalet);
 	Cvar_RegisterVariable(&gamekey_bombgun);
 	Cvar_RegisterVariable(&gamekey_tromblon);
+	Cvar_RegisterVariable(&gamekey_roquette);
 	Cvar_RegisterVariable(&gamekey_crouch);
 	Cvar_RegisterVariable(&gamekey_action);
 	Cvar_RegisterVariable(&gamekey_run);
@@ -1059,6 +1171,18 @@ void m_RegisterConsoleVar()
 	Cvar_RegisterVariable(&terminator);
 	Cvar_RegisterVariable(&net_port);
 	Cvar_RegisterVariable(&net_ip);
+	Cvar_RegisterVariable(&net_rdvip);
+	Cvar_RegisterVariable(&net_rdvport);
+	Cvar_RegisterVariable(&netarmex);
+	Cvar_RegisterVariable(&netarmey);
+	Cvar_RegisterVariable(&netarmez);
+	Cvar_RegisterVariable(&netarmerot);
+	Cvar_RegisterVariable(&netarmetang);
+	Cvar_RegisterVariable(&netarmesize);
+	Cvar_RegisterVariable(&armemassuerot);
+	Cvar_RegisterVariable(&armetete);
+	Cvar_RegisterVariable(&armetetesens);
+	Cvar_RegisterVariable(&armeteteroll);
 	Cvar_RegisterVariable(&net_mapid);
 	Cvar_RegisterVariable(&net_clname);
 	Cvar_RegisterVariable(&net_svname);
@@ -1503,6 +1627,55 @@ void m_cons_ChangeMonster()
 	monster.value=(float)!monster.value;
 }
 
+void m_cons_Say()
+{
+	// Le reste de la ligne, tel quel : CmdLineArg porte ce qui suit la
+	// commande, comme pour « join » et « map ».
+	if(CmdLineArg == NULL || CmdLineArg[0] == 0)
+	{
+		m_ConsPrint("say <texte>");
+		return;
+	}
+
+	net_udp_EnvoieChat(CmdLineArg);
+}
+
+
+void m_cons_Stuff()
+{
+	if(stuff.value)
+		m_ConsPrint("Stuff OFF");
+	else
+		m_ConsPrint("Stuff ON");
+
+	stuff.value = (float)!stuff.value;
+
+	// Les armes sont DONNEES, pas seulement debloquees.
+	//
+	// game_ToutArme suffit a les faire defiler et a remplir les
+	// chargeurs, mais les drapeaux de possession servent ailleurs — a
+	// l'affichage des icones notamment. On les pose donc pour de bon,
+	// sinon on tient une arme que le jeu se croit en droit d'ignorer.
+	if(stuff.value)
+		game_DonneTout();
+}
+
+void m_cons_Mute()
+{
+	if(mute.value)
+		m_ConsPrint("Mute OFF");
+	else
+		m_ConsPrint("Mute ON");
+
+	mute.value = (float)!mute.value;
+
+	// La musique JOUE deja : son volume a ete pose au lancement du
+	// morceau et ne sera pas relu tout seul. Sans ce rappel, la
+	// sourdine ne prenait effet qu'au morceau suivant.
+	ds_AdjustMusicVolumes();
+	ds_AdjustSoundVolumes();
+}
+
 void m_cons_ChangeGod()
 {
 	if(god.value)
@@ -1762,6 +1935,64 @@ void m_cons_DrawCell()
 	draw_cell.value=(float)!draw_cell.value;	
 }
 
+// Ouvrir une partie, et en rejoindre une.
+//
+// Deux commandes plutot que le detour par les menus : c'est ainsi qu'on
+// peut lancer deux instances sur la meme machine et voir si elles se
+// parlent, ce qui est le seul essai possible avant d'avoir deux
+// machines sous la main.
+//
+//   host          ouvre la partie sur le port de net_port
+//   join <hote>   rejoint, � join localhost � pour un essai local
+// Ces commandes n'ouvrent QUE le socket.
+//
+// Elles armaient aussi gIsMultiplayer et gIsServer, deux drapeaux que
+// tout le moteur consulte : les poser depuis l'ecran de presentation
+// faisait entrer le jeu dans une machine a etats multijoueur restee
+// inachevee, et il s'arretait a l'image suivante. La couche reseau n'a
+// pas besoin d'eux pour annoncer une partie et attendre du monde ;
+// c'est au menu, quand il existera, de basculer le jeu en multijoueur
+// une fois quelqu'un connecte.
+void m_cons_host()
+{
+	net_udp_ServeurOuvre();
+}
+
+
+void m_cons_join()
+{
+	if(CmdLineArg != NULL)
+	{
+		strncpy(net_ip.string, CmdLineArg, sizeof(net_ip.string) - 1);
+		net_ip.string[sizeof(net_ip.string) - 1] = 0;
+	}
+
+	net_udp_ClientOuvre();
+}
+
+
+// Les memes, en passant par le serveur de rendez-vous.
+//
+//   hostnet          ouvre et annonce ; le code s'affiche dans la console
+//   joincode <code>  rejoint la partie portant ce code
+void m_cons_hostnet()
+{
+	net_udp_HotePublic();
+}
+
+
+void m_cons_joincode()
+{
+	if(CmdLineArg == NULL)
+	{
+		m_ConsPrint("joincode <code de la partie>");
+		return;
+	}
+
+	net_udp_RejointCode(CmdLineArg);
+}
+
+
 void m_cons_map()
 {
 	char	path[255];
@@ -1795,12 +2026,37 @@ void m_cons_map()
 	path[pos+0]='.';
 	path[pos+1]='\0';
 
-	fs_RenameFileExtension(path,"map");
+	// La valeur de RETOUR porte le nom corrige : la fonction travaille
+	// sur un tampon a elle et ne touche pas a « path ». L'ignorer
+	// laissait « h1m1. », sans extension, et le chargement echouait.
+	strcpy(path, fs_RenameFileExtension(path, "map"));
+
 	strcpy(savepath,mapfile.string);
 	strcpy(mapfile.string,path);
 
 	UnloadMap();
 	LoadMap();
+
+	// Les memes suites qu'un chargement normal.
+	//
+	// game_LoadMap enchaine sur ces deux appels ; la commande console,
+	// elle, s'arretait a LoadMap. Consequence mesurable : blockonly
+	// restait a 1 apres un passage par le manoir — « morbak: blockonly 1
+	// manoir 1 » sur h1m1, un BSP sans le moindre bloc — donc collisions
+	// contre une grille vide, murs traverses et monstres tombant hors du
+	// monde. Et le hub se retrouvait desert, faute de peuplement.
+	blk_ManoirHante();
+	blk_PeuplerHub();
+
+	blk_LacheFantomes();
+
+	// On entre dans la map chargee.
+	//
+	// La commande se contentait de lire le fichier et laissait l'etat du
+	// programme ou il etait : lancee depuis le menu, elle chargeait bien
+	// la map mais rendait la main au menu, et il fallait ensuite passer
+	// par « start game » — lequel rechargeait autre chose.
+	ProgramState = PS_GAME;
 }
 
 void m_cons_SaveConfigToFile()
@@ -1833,7 +2089,7 @@ void m_cons_SaveConfigToFile()
 	}
 	while(pos<255);
 	path[pos] = 0;
-    fs_RenameFileExtension(path, "cfg");
+    strcpy(path, fs_RenameFileExtension(path, "cfg"));
 	sprintf(fullpath,"%s%s",SYSDIR,path);
 	cons_SaveConfig(fullpath);
 	m_ConsPrint("\n%s config file has been saved.",path);
@@ -1910,7 +2166,7 @@ void m_cons_LoadConfigFromFile()
 	old_map_complete = map_complete.value;
 	old_difficulty = difficulty.value;
 
-	fs_RenameFileExtension(path,"cfg");
+	strcpy(path, fs_RenameFileExtension(path, "cfg"));
 	sprintf(fullpath,"%s%s",SYSDIR,path);
 
 	if(!cons_LoadConfig((char*)fullpath))
@@ -1986,6 +2242,13 @@ void m_cons_LoadConfigFromFile()
 		ds_AdjustSoundVolumes();
 	}
 
+	// Retombe a zero a chaque demarrage.
+	//
+	// Ne plus l'ecrire ne suffit pas : les configurations deja posees
+	// sur les machines contiennent la ligne, et continueraient de le
+	// rallumer. On l'eteint donc apres lecture, quoi qu'on ait lu.
+	god.value = 0.0f;
+
 	m_ConsPrint("\n%s config file has been loaded.",path);
 }
 
@@ -1994,7 +2257,19 @@ hBool cons_SaveConfig(char *path)
 	FILE	*file;
 	cvar_t	*var;
 	char	*p;
-	
+	char	ecrivable[400];
+
+	// Les reglages vont dans le dossier de l'utilisateur, PAS dans celui
+	// du jeu.
+	//
+	// Sous macOS le dossier du jeu est a l'interieur de l'application, et
+	// l'application tourne en bac a sable : fopen y renvoyait NULL sans
+	// que rien ne le dise. Le nom du joueur, le volume, les touches, tout
+	// etait perdu au lancement suivant. Et quand bien meme : chaque
+	// compilation recopie distrib/system par dessus.
+	sys_CheminUtilisateur(ecrivable, sizeof(ecrivable), CONFIG);
+	path = ecrivable;
+
 #ifdef H_MAC
 	// SANDBOXED --------------------------------
 	char * pDoc = KMiscTools::currentDocHomePath;
@@ -2066,7 +2341,9 @@ hBool cons_SaveConfig(char *path)
 	fprintf(file, "%s %s %f\r\n", jumpstep.name, jumpstep.string, jumpstep.value);
 	fprintf(file, "%s %s %f\r\n", soundsys.name, soundsys.string, soundsys.value);
 	fprintf(file, "%s %s %f\r\n", respawn.name, respawn.string, respawn.value);
-	fprintf(file, "%s %s %f\r\n", god.name, god.string, god.value);
+	// « god » n'est PAS enregistre : c'est une triche, pas un reglage.
+	// L'ecrire ici le rendait permanent — active une fois, il revenait
+	// a chaque lancement sans que rien ne le dise.
 	fprintf(file, "%s %s %f\r\n", monster.name, monster.string, monster.value);
 	fprintf(file, "%s %s %f\r\n", bombslow.name, bombslow.string, bombslow.value);
 	fprintf(file, "%s %s %f\r\n", musicvol.name, musicvol.string, musicvol.value);
@@ -2151,8 +2428,24 @@ hBool cons_LoadConfig(char *path)
 		return false;
 	}
 	m_ConsPrint("Loading config file: %s\n", path);
-	
-	
+
+	// D'abord les reglages de l'utilisateur, ensuite ceux livres avec le
+	// jeu. La premiere fois il n'y a que les seconds ; ensuite ce sont
+	// les premiers qui font foi.
+	{
+		char	ecrivable[400];
+		FILE	*essai;
+
+		sys_CheminUtilisateur(ecrivable, sizeof(ecrivable), CONFIG);
+
+		essai = fopen(ecrivable, "rb");
+		if(essai)
+		{
+			fclose(essai);
+			path = ecrivable;
+		}
+	}
+
 #ifdef H_MAC
 	// SANDBOXED --------------------------------
 	char * pDoc = KMiscTools::currentDocHomePath;

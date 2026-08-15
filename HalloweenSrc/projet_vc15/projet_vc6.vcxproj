@@ -47,15 +47,15 @@
     <OutDir>./</OutDir>
     <IntDir>.\temp_obj\</IntDir>
     <LinkIncremental>true</LinkIncremental>
-    <IncludePath>../coldet/;../misc/;../jpeg-6b/;$(IncludePath)</IncludePath>
-    <LibraryPath>../misc/;$(LibraryPath)</LibraryPath>
+    <IncludePath>$(SDL2DIR)\include;$(SDL2MIXERDIR)\include;../misc/;../jpeg-6b/;$(IncludePath)</IncludePath>
+    <LibraryPath>$(SDL2DIR)\lib\$(PlatformShortName);$(SDL2MIXERDIR)\lib\$(PlatformShortName);../misc/;$(LibraryPath)</LibraryPath>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
     <OutDir>./</OutDir>
     <IntDir>.\temp_obj\</IntDir>
     <LinkIncremental>false</LinkIncremental>
-    <IncludePath>../coldet/;../misc/;$(IncludePath)</IncludePath>
-    <LibraryPath>../misc/;$(LibraryPath)</LibraryPath>
+    <IncludePath>$(SDL2DIR)\include;$(SDL2MIXERDIR)\include;../misc/;$(IncludePath)</IncludePath>
+    <LibraryPath>$(SDL2DIR)\lib\$(PlatformShortName);$(SDL2MIXERDIR)\lib\$(PlatformShortName);../misc/;$(LibraryPath)</LibraryPath>
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <Midl>
@@ -86,7 +86,7 @@
       <Culture>0x0409</Culture>
     </ResourceCompile>
     <Link>
-      <AdditionalDependencies>opengl32.lib;glu32.lib;dxguid.lib;dinput8.lib;bass.lib;winmm.lib;odbc32.lib;odbccp32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>opengl32.lib;glu32.lib;SDL2.lib;SDL2main.lib;winmm.lib;odbc32.lib;odbccp32.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <OutputFile>Halloween.exe</OutputFile>
       <SuppressStartupBanner>true</SuppressStartupBanner>
       <IgnoreSpecificDefaultLibraries>libc.lib;libcmt.lib;%(IgnoreSpecificDefaultLibraries)</IgnoreSpecificDefaultLibraries>
@@ -100,6 +100,11 @@
       <SuppressStartupBanner>true</SuppressStartupBanner>
       <OutputFile>projet_vc6.bsc</OutputFile>
     </Bscmake>
+    <PostBuildEvent>
+      <Command>if exist "$(SDL2DIR)\lib\$(PlatformShortName)\SDL2.dll" copy /Y "$(SDL2DIR)\lib\$(PlatformShortName)\SDL2.dll" "$(OutDir)"
+if exist "$(SDL2MIXERDIR)\lib\$(PlatformShortName)\SDL2_mixer.dll" copy /Y "$(SDL2MIXERDIR)\lib\$(PlatformShortName)\*.dll" "$(OutDir)"</Command>
+      <Message>Copie des DLL SDL a cote de l'executable</Message>
+    </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
     <Midl>
@@ -130,7 +135,7 @@
       <Culture>0x0409</Culture>
     </ResourceCompile>
     <Link>
-      <AdditionalDependencies>opengl32.lib;glu32.lib;dxguid.lib;dinput8.lib;bass.lib;winmm.lib;odbc32.lib;odbccp32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>opengl32.lib;glu32.lib;SDL2.lib;SDL2main.lib;winmm.lib;odbc32.lib;odbccp32.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <OutputFile>Halloween.exe</OutputFile>
       <SuppressStartupBanner>true</SuppressStartupBanner>
       <ProgramDatabaseFile>.\../../../Halloween999.pdb</ProgramDatabaseFile>
@@ -142,9 +147,16 @@
       <SuppressStartupBanner>true</SuppressStartupBanner>
       <OutputFile>.\../../../projet_vc6.bsc</OutputFile>
     </Bscmake>
+    <PostBuildEvent>
+      <Command>if exist "$(SDL2DIR)\lib\$(PlatformShortName)\SDL2.dll" copy /Y "$(SDL2DIR)\lib\$(PlatformShortName)\SDL2.dll" "$(OutDir)"
+if exist "$(SDL2MIXERDIR)\lib\$(PlatformShortName)\SDL2_mixer.dll" copy /Y "$(SDL2MIXERDIR)\lib\$(PlatformShortName)\*.dll" "$(OutDir)"</Command>
+      <Message>Copie des DLL SDL a cote de l'executable</Message>
+    </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="..\alloween.cpp" />
+    <ClCompile Include="..\audio_sdl.cpp" />
+    <ClCompile Include="..\block.cpp" />
     <ClCompile Include="..\bspfile.cpp" />
     <ClCompile Include="..\bsptree.cpp" />
     <ClCompile Include="..\camera.cpp" />
@@ -159,20 +171,23 @@
     <ClCompile Include="..\frustrum.cpp" />
     <ClCompile Include="..\game.cpp" />
     <ClCompile Include="..\gameover.cpp" />
-    <ClCompile Include="..\halloween.cpp" />
+    <ClCompile Include="..\gfx.cpp" />
     <ClCompile Include="..\image.cpp" />
-    <ClCompile Include="..\imageloader_win.cpp" />
-    <ClCompile Include="..\input_win.cpp" />
+    <ClCompile Include="..\input.cpp" />
     <ClCompile Include="..\interface.cpp" />
     <ClCompile Include="..\jpeg.cpp" />
-    <ClCompile Include="..\libbass.cpp" />
     <ClCompile Include="..\liste.cpp" />
+    <ClCompile Include="..\main_sdl.cpp" />
     <ClCompile Include="..\maths.cpp" />
     <ClCompile Include="..\menu.cpp" />
+    <ClCompile Include="..\menu_mode.cpp" />
     <ClCompile Include="..\menu_init.cpp" />
     <ClCompile Include="..\menu_sel.cpp" />
     <ClCompile Include="..\monster.cpp" />
     <ClCompile Include="..\mskmodel.cpp" />
+    <ClCompile Include="..\musicplayer_sdl.cpp" />
+    <ClCompile Include="..\net_udp.cpp" />
+    <ClCompile Include="..\net_api.cpp" />
     <ClCompile Include="..\objet.cpp" />
     <ClCompile Include="..\objet_proc.cpp" />
     <ClCompile Include="..\opengl.cpp" />
@@ -208,11 +223,9 @@
     <ClInclude Include="..\gameover.h" />
     <ClInclude Include="..\halloween.h" />
     <ClInclude Include="..\image.h" />
-    <ClInclude Include="..\imageloader_win.h" />
-    <ClInclude Include="..\input_win.h" />
     <ClInclude Include="..\interface.h" />
     <ClInclude Include="..\jpeg.h" />
-    <ClInclude Include="..\libbass.h" />
+    <ClInclude Include="..\audio_sdl.h" />
     <ClInclude Include="..\liste.h" />
     <ClInclude Include="..\maths.h" />
     <ClInclude Include="..\menu.h" />

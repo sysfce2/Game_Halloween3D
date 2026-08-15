@@ -1,5 +1,6 @@
 
 #include "alloween.h"  //was .cpp ?? by farox
+#include "net_udp.h"
 
 #ifdef H_MAC
 #include "KInput.h"
@@ -74,10 +75,22 @@ void menu_ClickedA_PAUSED()
 		game_UpdateSlot_all();
 		ds_PlaySound(4);
 
+		// Quitter la partie ferme AUSSI la connexion.
+		//
+		// Le socket restait ouvert : l'hote continuait d'annoncer une
+		// partie qu'il avait quittee, elle s'affichait sur le lobby, et
+		// les arrivants etaient envoyes vers un joueur revenu au menu.
+		// Il fallait attendre les trente secondes d'oubli du serveur
+		// pour que la partie fantome disparaisse.
+		if(net_udp_Actif())
+		{
+			m_ConsPrint((char *)"net: on quitte la partie\n");
+			net_udp_Ferme();
+		}
+
 		// HACK
 		if(gIsMultiplayer)
 		{
-			//net_StopMultiplayer();
 			terminator.value = 0;	// HACK : ra3 style mutliplayer mode termine!
 		}
 
@@ -156,9 +169,12 @@ void menu_ClickedA_PRES()
 
 	if(MenuType[0].Activated)
 	{
+		// � START GAME � ouvre le choix du mode plutot que de filer
+		// droit en solo : c'est la seule porte du menu, et il y a
+		// desormais trois facons de jouer.
 		ds_PlaySound(4);
-		menu_InitConfig_SETSLOTGAME();
-		ProgramState=PS_SETSLOTGAME;
+		mode_Init();
+		ProgramState = PS_MODEJEU;
 		return;
 	}
 
@@ -426,11 +442,11 @@ void menu_ClickedA_CONFIG_VIDEO()
 		if(new_videomode > 0)
 			new_videomode--;
 		else
-			new_videomode=6;
+			new_videomode=4;
 	}
 	else if(MenuType[2].Activated)
 	{
-		if(new_videomode < 6)
+		if(new_videomode < 4)
 			new_videomode++;
 		else
 			new_videomode=0;
@@ -494,18 +510,17 @@ void menu_ClickedA_CONFIG_VIDEO()
 		videomode.value = (float)new_videomode;
 		colordepth.value = (float)new_colordepth;
 
-		ds_PlaySound(4);
-		sys_killVID();
-		if(!sys_setVID())
+		ds_PlaySound(MC_SON_VALIDE);
+
+		// La fenetre est redimensionnee, pas refaite : voir
+		// sys_AppliqueVideo. La refaire detruisait le contexte OpenGL,
+		// donc toutes les textures et tous les nuanceurs, et le manoir
+		// revenait en aplat orange.
+		if(!sys_AppliqueVideo())
 		{
 			ProgramState = PS_QUIT;
 			return;
 		}
-	#ifdef H_MAC
-		KInput::hidePointer();
-	#endif
-		gl_SetFog();
-		im_ReloadTextures();
 	}
 }
 
@@ -621,19 +636,19 @@ void DrawGameConfig_INPUT()
 #endif
 
 #ifdef H_LINUX
-	g_Disp(16,14,25,"Walk Forward [%s]", SDL_GetKeyName((SDLKey) KeysInput[gGameIdKeys[0]].keysym ) );
-	g_Disp(16,15,25,"Walk Backward [%s]", SDL_GetKeyName((SDLKey) KeysInput[gGameIdKeys[1]].keysym ));
-	g_Disp(16,16,25,"Step Left [%s]", SDL_GetKeyName((SDLKey) KeysInput[gGameIdKeys[2]].keysym ));
-	g_Disp(16,17,25,"Step Right [%s]", SDL_GetKeyName((SDLKey) KeysInput[gGameIdKeys[3]].keysym ));
-	g_Disp(16,18,25,"Jump [%s]", SDL_GetKeyName((SDLKey) KeysInput[gGameIdKeys[4]].keysym ));
-	g_Disp(16,19,25,"Crouch [%s]", SDL_GetKeyName((SDLKey) KeysInput[gGameIdKeys[5]].keysym ));
-	g_Disp(16,20,25,"Attack [%s]", SDL_GetKeyName((SDLKey) KeysInput[gGameIdKeys[6]].keysym ));
-	g_Disp(16,21,25,"Axe [%s]", SDL_GetKeyName((SDLKey) KeysInput[gGameIdKeys[7]].keysym ));
-	g_Disp(16,22,25,"Crossbow [%s]", SDL_GetKeyName((SDLKey) KeysInput[gGameIdKeys[8]].keysym ));
-	g_Disp(16,23,25,"BombGun [%s]", SDL_GetKeyName((SDLKey) KeysInput[gGameIdKeys[9]].keysym ));
-	g_Disp(16,24,25,"Tromblon [%s]", SDL_GetKeyName((SDLKey) KeysInput[gGameIdKeys[10]].keysym ));
-	g_Disp(16,25,25,"Action [%s]", SDL_GetKeyName((SDLKey) KeysInput[gGameIdKeys[11]].keysym ));
-	g_Disp(16,26,25,"Run [%s]", SDL_GetKeyName((SDLKey) KeysInput[gGameIdKeys[12]].keysym ));
+	g_Disp(16,14,25,"Walk Forward [%s]", SDL_GetKeyName((SDL_Keycode) KeysInput[gGameIdKeys[0]].keysym ) );
+	g_Disp(16,15,25,"Walk Backward [%s]", SDL_GetKeyName((SDL_Keycode) KeysInput[gGameIdKeys[1]].keysym ));
+	g_Disp(16,16,25,"Step Left [%s]", SDL_GetKeyName((SDL_Keycode) KeysInput[gGameIdKeys[2]].keysym ));
+	g_Disp(16,17,25,"Step Right [%s]", SDL_GetKeyName((SDL_Keycode) KeysInput[gGameIdKeys[3]].keysym ));
+	g_Disp(16,18,25,"Jump [%s]", SDL_GetKeyName((SDL_Keycode) KeysInput[gGameIdKeys[4]].keysym ));
+	g_Disp(16,19,25,"Crouch [%s]", SDL_GetKeyName((SDL_Keycode) KeysInput[gGameIdKeys[5]].keysym ));
+	g_Disp(16,20,25,"Attack [%s]", SDL_GetKeyName((SDL_Keycode) KeysInput[gGameIdKeys[6]].keysym ));
+	g_Disp(16,21,25,"Axe [%s]", SDL_GetKeyName((SDL_Keycode) KeysInput[gGameIdKeys[7]].keysym ));
+	g_Disp(16,22,25,"Crossbow [%s]", SDL_GetKeyName((SDL_Keycode) KeysInput[gGameIdKeys[8]].keysym ));
+	g_Disp(16,23,25,"BombGun [%s]", SDL_GetKeyName((SDL_Keycode) KeysInput[gGameIdKeys[9]].keysym ));
+	g_Disp(16,24,25,"Tromblon [%s]", SDL_GetKeyName((SDL_Keycode) KeysInput[gGameIdKeys[10]].keysym ));
+	g_Disp(16,25,25,"Action [%s]", SDL_GetKeyName((SDL_Keycode) KeysInput[gGameIdKeys[11]].keysym ));
+	g_Disp(16,26,25,"Run [%s]", SDL_GetKeyName((SDL_Keycode) KeysInput[gGameIdKeys[12]].keysym ));
 #endif	
 
 //	g_Disp(16,27,25,"+ Insult monsters [NUMPAD_2]");
@@ -673,6 +688,14 @@ void menu_ClickedA_CONFIG_INPUT()
 	//	ds_PlaySound(4);
 		menu_InitConfig();
 		ProgramState = PS_CONFIG;
+	}
+	else if(MenuType[17].Activated)
+	{
+		// Se teste AVANT la boucle des touches : celle ci va de
+		// l'emplacement 4 a 16, et un test place apres n'aurait jamais
+		// ete atteint si les numeros venaient a se croiser.
+		ds_PlaySound(MC_SON_VALIDE);
+		IN_ToucheDefaut();
 	}
 	else
 	{
@@ -762,8 +785,7 @@ void DrawGameConfig_SelectMAP()
 	//	g_DispString(14,"gTotalTime_msec: %f",gTotalTime_msec);
 	//	g_DispString(14,"clock: %f",(float)disp_GetClock());
 
-	menu_drawslot(0);
-	menu_drawslot(1);
+	mc_BarreDraw(0, 1, (char *)"PLAY");
 	disp_DrawSprite(txid_CURSOR, (int)cursor_x-16, (int)cursor_y-16, 32, 32, true);
 }
 
@@ -823,8 +845,7 @@ void DrawGameConfig_StartMAP_goals()
 	{
 		if(gIsServer)
 		{
-			text_Disp(30,"TOURNAMENT",2,342,0,0,0,true);
-			text_Disp(30,"TOURNAMENT",0,340,255,255,255,true);
+			mc_Titre(60, 520, 340, (char *)"TOURNAMENT");
 		}
 		else
 		{
@@ -833,9 +854,9 @@ void DrawGameConfig_StartMAP_goals()
 		return;
 	}
 
-	// affiche les textes
-	text_Disp(30,"YOU HAVE TO KILL",2,342,0,0,0,true);
-	text_Disp(30,"YOU HAVE TO KILL",0,340,255,255,255,true);
+	// Le titre et la note du bas passent par le kit : c'est ce qui
+	// rattache cet ecran peint au reste des menus.
+	mc_Titre(60, 520, 340, (char *)"YOU HAVE TO KILL");
 
 	// affiche les icones des objectifs
 	n_goal = MapGoals[0][diff][game_MapID];
@@ -846,23 +867,20 @@ void DrawGameConfig_StartMAP_goals()
 		{
 			// hack
 			sprintf(str,"you found all letters");
-			text_Disp(14,str,0+2,50+2,0,0,0,true);
-			text_Disp(14,str,0,50+0,255,255,255,true);
+			mc_Aide(50, (char *)str);
 		}
 		else
 		{
 			AllGoalCleared = false;
 			sprintf(str,"-find and pickup all the letters-");
-			text_Disp(14,str,0+2,50+2,0,0,0,true);
-			text_Disp(14,str,0,50+0,255,255,255,true);
+			mc_Aide(50, (char *)str);
 		}
 	}
 	else
 	{
 		// hack
 		sprintf(str,"-no letters to pickup here-");
-		text_Disp(14,str,0+2,50+2,0,0,0,true);
-		text_Disp(14,str,0,50+0,255,255,255,true);
+		mc_Aide(50, (char *)str);
 	}
 
 	// calcul le centrage des N icones de goals en largeur
@@ -1056,10 +1074,9 @@ void DrawGameConfig_StartMAP()
 
 	// affiche le fond et les boutons
 	disp_DrawSprite_2(txid_LOADINGMAP,0,0,800,600,false);
-	for(i=0 ; i<2 ; i++)
-		menu_drawslot(i);
 
 	DrawGameConfig_StartMAP_goals();
+	mc_BarreDraw(0, 1, (char *)"PLAY");
 	disp_DrawSprite(txid_CURSOR,(int)cursor_x-16,(int)cursor_y-16,32,32,true);
 }
 
@@ -1217,7 +1234,7 @@ void menu_ClickedA_BEGINGAME()
 	if(MenuType[0].Activated)
 	{
 		ds_PlaySound(4);
-		sprintf(fullpath,"%s%sgame%d.svg",SYSDIR,SVGDIR,gGameSlotToProcess);
+		sys_CheminSlot(fullpath, sizeof(fullpath), gGameSlotToProcess);
 		
 		#ifdef H_MAC
 		sprintf(fullpath, "%s/game%d.svg", KMiscTools::currentDocHomePath, gGameSlotToProcess);
@@ -1238,7 +1255,7 @@ void menu_ClickedA_BEGINGAME()
 	else if(MenuType[1].Activated)
 	{
 		ds_PlaySound(4);
-		sprintf(fullpath,"%s%sgame%d.svg",SYSDIR,SVGDIR,gGameSlotToProcess);
+		sys_CheminSlot(fullpath, sizeof(fullpath), gGameSlotToProcess);
 		
 		#ifdef H_MAC
 		sprintf(fullpath, "%s/game%d.svg", KMiscTools::currentDocHomePath, gGameSlotToProcess);
@@ -1259,7 +1276,7 @@ void menu_ClickedA_BEGINGAME()
 	else if(MenuType[2].Activated)
 	{
 		ds_PlaySound(4);
-		sprintf(fullpath,"%s%sgame%d.svg",SYSDIR,SVGDIR,gGameSlotToProcess);
+		sys_CheminSlot(fullpath, sizeof(fullpath), gGameSlotToProcess);
 		
 		#ifdef H_MAC
 		sprintf(fullpath, "%s/game%d.svg", KMiscTools::currentDocHomePath, gGameSlotToProcess);
@@ -1280,7 +1297,7 @@ void menu_ClickedA_BEGINGAME()
 	else if(MenuType[3].Activated)
 	{
 		ds_PlaySound(4);
-		sprintf(fullpath,"%s%sgame%d.svg",SYSDIR,SVGDIR,gGameSlotToProcess);
+		sys_CheminSlot(fullpath, sizeof(fullpath), gGameSlotToProcess);
 		#ifdef H_MAC
 		sprintf(fullpath, "%s/game%d.svg", KMiscTools::currentDocHomePath, gGameSlotToProcess);
 		file = fopen(p,"w");
@@ -1296,7 +1313,7 @@ void menu_ClickedB_BEGINGAME()
 	char	fullpath[255];
 
 	ds_PlaySound(4);
-	sprintf(fullpath,"%s%sgame%d.svg",SYSDIR,SVGDIR,gGameSlotToProcess);
+	sys_CheminSlot(fullpath, sizeof(fullpath), gGameSlotToProcess);
 	#ifdef H_MAC
 	sprintf(fullpath, "%s/game%d.svg", KMiscTools::currentDocHomePath, gGameSlotToProcess);
 	#endif
@@ -1342,7 +1359,7 @@ void menu_ClickedA_YESNO()
 	if(MenuType[0].Activated)
 	{
 		ds_PlaySound(4);
-		sprintf(fullpath,"%s%sgame%d.svg",SYSDIR,SVGDIR,gGameSlotToProcess);
+		sys_CheminSlot(fullpath, sizeof(fullpath), gGameSlotToProcess);
 		
 		#ifdef H_MAC
 		sprintf(fullpath, "%s/game%d.svg", KMiscTools::currentDocHomePath, gGameSlotToProcess);
@@ -1394,7 +1411,7 @@ void menu_ClickedA_SETSLOTGAME()
 	{
 		ds_PlaySound(4);
 		gameslot.value = 1;
-		sprintf(fullpath,"%s%sgame1.svg",SYSDIR,SVGDIR);
+		sys_CheminSlot(fullpath, sizeof(fullpath), 1);
 		
 		#ifdef H_MAC
 		sprintf(fullpath, "%s/game1.svg", KMiscTools::currentDocHomePath);
@@ -1434,7 +1451,7 @@ void menu_ClickedA_SETSLOTGAME()
 	{
 		ds_PlaySound(4);
 		gameslot.value = 2;
-		sprintf(fullpath,"%s%sgame2.svg",SYSDIR,SVGDIR);
+		sys_CheminSlot(fullpath, sizeof(fullpath), 2);
 		
 		#ifdef H_MAC
 		sprintf(fullpath, "%s/game2.svg", KMiscTools::currentDocHomePath);
@@ -1474,7 +1491,7 @@ void menu_ClickedA_SETSLOTGAME()
 	{
 		ds_PlaySound(4);
 		gameslot.value = 3;
-		sprintf(fullpath,"%s%sgame3.svg",SYSDIR,SVGDIR);
+		sys_CheminSlot(fullpath, sizeof(fullpath), 3);
 		
 		#ifdef H_MAC
 		sprintf(fullpath, "%s/game3.svg", KMiscTools::currentDocHomePath);
@@ -1514,7 +1531,7 @@ void menu_ClickedA_SETSLOTGAME()
 	{
 		ds_PlaySound(4);
 		gameslot.value = 4;
-		sprintf(fullpath,"%s%sgame4.svg",SYSDIR,SVGDIR);
+		sys_CheminSlot(fullpath, sizeof(fullpath), 4);
 		
 		#ifdef H_MAC
 		sprintf(fullpath, "%s/game4.svg", KMiscTools::currentDocHomePath);
@@ -1553,7 +1570,7 @@ void menu_ClickedA_SETSLOTGAME()
 	else if(MenuType[4].Activated)
 	{
 		ds_PlaySound(4);
-		sprintf(fullpath,"%s%sgame1.svg",SYSDIR,SVGDIR);
+		sys_CheminSlot(fullpath, sizeof(fullpath), 1);
 
 		#ifdef H_MAC
 		sprintf(fullpath, "%s/game1.svg", KMiscTools::currentDocHomePath);
@@ -1574,7 +1591,7 @@ void menu_ClickedA_SETSLOTGAME()
 	else if(MenuType[5].Activated)
 	{
 		ds_PlaySound(4);
-		sprintf(fullpath,"%s%sgame2.svg",SYSDIR,SVGDIR);
+		sys_CheminSlot(fullpath, sizeof(fullpath), 2);
 		
 		#ifdef H_MAC
 		sprintf(fullpath, "%s/game2.svg", KMiscTools::currentDocHomePath);
@@ -1595,7 +1612,7 @@ void menu_ClickedA_SETSLOTGAME()
 	else if(MenuType[6].Activated)
 	{
 		ds_PlaySound(4);
-		sprintf(fullpath,"%s%sgame3.svg",SYSDIR,SVGDIR);
+		sys_CheminSlot(fullpath, sizeof(fullpath), 3);
 
 		#ifdef H_MAC
 		sprintf(fullpath, "%s/game3.svg", KMiscTools::currentDocHomePath);
@@ -1616,7 +1633,7 @@ void menu_ClickedA_SETSLOTGAME()
 	else if(MenuType[7].Activated)
 	{
 		ds_PlaySound(4);
-		sprintf(fullpath,"%s%sgame4.svg",SYSDIR,SVGDIR);
+		sys_CheminSlot(fullpath, sizeof(fullpath), 4);
 		
 		#ifdef H_MAC
 		sprintf(fullpath, "%s/game4.svg", KMiscTools::currentDocHomePath);

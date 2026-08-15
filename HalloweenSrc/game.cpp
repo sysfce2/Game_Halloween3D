@@ -1,5 +1,7 @@
 
 #include "alloween.h" //was .cpp ?? by farox
+#include "net_udp.h"
+#include "musicplayer.h"
 
 int		ProgramState;
 int		NextProgramState;
@@ -9,6 +11,7 @@ int		game_NbMaps=0;
 int		game_fleches=0;
 int		game_bullet=0;
 int		game_bombes=0;
+int		game_roquettes=0;
 int		game_heart=0;
 float	game_clock=0;
 int		game_jade=0;
@@ -16,6 +19,7 @@ hBool	game_isover;
 hBool	game_weapon1;
 hBool	game_weapon2;
 hBool	game_weapon3;
+hBool	game_weapon4;
 char	HalloLetters[10]; // = "_________";	// "HALLOWEEN" letters to find and pick up
 float	HLetter_Time = 0;
 float	KillDepla_Time = 0;
@@ -29,6 +33,7 @@ Model	gModel_morbak;
 Model	gModel_zebat;
 Model	gModel_subzerat;
 Model	gModel_zemummy;
+Model	gModel_fantome;
 hBool	game_fiole1_catched;
 hBool	game_fiole2_catched;
 hBool	game_fiole3_catched;
@@ -96,6 +101,42 @@ struct
 } maps [MAX_MAPFILE];
 
 
+// Map chargee directement au demarrage, sans passer par la presentation
+// ni le hub. -1 = demarrage normal. Enregistree par dev_RegisterVars.
+cvar_t	startmap = { STARTMAP, "-1", -1.0f, NULL };
+
+// Demarrage direct sur la map centrale. Julien : « on bypass la
+// presentation, on accedera au menu si besoin en transparence au dessus
+// de cette map ». L'ecran de presentation d'origine n'est plus dessine
+// du tout : le menu se pose sur le monde, en jeu.
+cvar_t	bootmap = { BOOTMAP, "1", 1.0f, NULL };
+
+int	txid_TITREMAP = 0;
+int	txid_COPYRIGHT = 0;
+
+
+// Le menu se pose-t-il sur la map centrale, en transparence, plutot que
+// sur l'ancien fond d'ecran ? C'est la seule question que se posent
+// l'interface et le rendu ; tout le reste en decoule.
+hBool game_MenuSurMap()
+{
+	// N'importe quelle map chargee fait l'affaire, pas seulement le
+	// hub : Julien, en revenant au menu depuis une map de jeu, s'est
+	// retrouve devant un fond noir. « Il faudra toujours laisser la map
+	// en dessous. » Seul le cas ou plus rien n'est charge retombe sur
+	// l'ancien fond d'ecran.
+	if(bootmap.value == 0.0f || MapDataFormat == MAP_NULL)
+		return false;
+
+	// Deux exceptions : les ecrans d'objectifs sont denses en texte et
+	// en vignettes, ils gardent leur fond opaque pour rester lisibles.
+	if(ProgramState == PS_SELECTMAP || ProgramState == PS_STARTMAP)
+		return false;
+
+	return true;
+}
+
+
 
 void DispLogo(int txid)
 {
@@ -132,6 +173,9 @@ void game_Load2D_game_icons()
 	txid_HEART=game_Load2D("heart.tga");
 	txid_CLOCK=game_Load2D("clock.tga");
 	txid_BOMBE=game_Load2D("bombe.tga");
+	// Icone propre au lance roquettes : le HUD affichait celle de la
+	// bombe, donc rien ne distinguait les deux munitions.
+	txid_ROQUETTE=game_Load2D("roquette.tga");
 	txid_FIOLE1_ICONE=game_Load2D("fiole1_icone.tga");
 	txid_FIOLE2_ICONE=game_Load2D("fiole2_icone.tga");
 	txid_FIOLE3_ICONE=game_Load2D("fiole3_icone.tga");
@@ -244,6 +288,15 @@ void game_Load2Dicons()
 		txid_NEWTITLE[i] = tga_Load(fullpath,-1,-1,false);
 	}
 
+	// Le titre et la signature, detoures, poses en transparence sur la
+	// map centrale.
+	{
+		txid_TITREMAP = tga_Load((char *)"interface/title/titre_map.tga",
+			-1, -1, false);
+		txid_COPYRIGHT = tga_Load((char *)"interface/title/copyright_map.tga",
+			-1, -1, false);
+	}
+
 	for(i=0 ; i<24 ; i++)
 	{
 		sprintf(fullpath,"interface/tombz/game_anim/ga_%.2d.tga",i+1);
@@ -296,6 +349,15 @@ void game_LoadEntities()
 	o_LoadEntityToStruct("spine.ent",SPINE);
 	o_LoadEntityToStruct("masse.ent",SABRE);
 	o_LoadEntityToStruct("bombe.ent",BOMBE);
+	// La roquette emprunte le modele de la bombe.
+	o_LoadEntityToStruct("bombe.ent",ROQUETTE);
+	// L'arme et ses munitions reprennent les modeles du lance
+	// bombes : c'est la meme silhouette, seul le tir differe.
+	o_LoadEntityToStruct("gun2.ent",GUN4);
+	// Sa propre caisse : meme forme que celle des bombes, mais
+	// marquee d'une ogive sur bande rouge. Partager la texture
+	// rendait les deux munitions indiscernables au sol.
+	o_LoadEntityToStruct("amo4.ent",AMO4);
 	o_LoadEntityToStruct("monstre.ent",DEPLA);
 	o_LoadEntityToStruct("monstre.ent",MORBAK);
 	o_LoadEntityToStruct("skydome.ent",SKYDOME);
@@ -400,7 +462,18 @@ void game_PlayThunderSound()
 	if(ThunderTime <= 0)
 	{
 		eclairLancee = false;
-		ThunderTime = 3000.0f + (float)randInt(0, 3000);
+
+		// Bien plus espace qu'avant.
+		//
+		// Un coup toutes les trois a six secondes rendait l'orage
+		// permanent, donc invisible. A ce rythme la, chaque coup
+		// redevient un evenement — et il en faut un, puisqu'il frappe
+		// desormais le sol pour de bon.
+		ThunderTime = 7000.0f + (float)randInt(0, 9000);
+
+		// La foudre tombe VRAIMENT : un eclair, un cratere, des
+		// gravats projetes.
+		blk_FoudreFrappe();
 	}
 	else
 	{
@@ -578,15 +651,14 @@ hBool game_LoadFileMap()
 		if(i>=12)
 			break;
 
-//		strcpy(tmp,maps[i].name);
-	//	p = fs_RenameFileExtension(tmp,"tga");
-	//	sprintf(full,"%s%s",LVLSHT,p);
-	//	sprintf(full, "%sh1mX.tga", LVLSHT);
-//		maps[i].txid = im_Load(full,-1,-1,false);
-//		if(maps[i].txid < 0)
-//		{
+		// Load levelshot image for this map
+		// im_Load adds "system/textures/" prefix automatically
+		sprintf(full, "levelshot/h1m%d.tga", i);
+		maps[i].txid = im_Load(full,-1,-1,false);
+		if(maps[i].txid <= 0)
+		{
 			maps[i].txid = txid_DEFAULTMAP;
-//		}
+		}
 
 #ifdef H_WINDOWS
 		for(c=maps[i].name ; *c ; c++)
@@ -622,6 +694,8 @@ hBool game_LoadFileMap()
 hBool game_LoadModels()
 {
 
+
+
 	if(!msk_LoadData(&gModel_depla,"depla"))
 	{
 		game_QuitMessage("loadModelData: depla.ms3d FAILED!");
@@ -648,11 +722,22 @@ hBool game_LoadModels()
 		game_QuitMessage("loadModelData: zemummy.ms3d FAILED!");
 		return false;
 	}
+
+	// Le fantome n'est pas fatal : il est ne dans Blender et n'a que du
+	// .h3d. Une installation qui ne l'aurait pas doit tourner quand meme.
+	// Le fantome prend la version affinee. Il est d'une seule piece,
+	// contrairement au Morbak bati en ilots disjoints : la subdivision
+	// lui profite pleinement, et son drap s'arrondit vraiment. On
+	// retombe sur le maillage brut si le dossier hd manque.
+	if(!msk_LoadDataFrom(&gModel_fantome, (char *)"fantome", "hd/"))
+	if(!msk_LoadData(&gModel_fantome,(char *)"fantome"))
+		m_ConsPrint((char *)"fantome: modele absent\n");
 	msk_GetModelBound(&gModel_depla,DEPLA);
 	msk_GetModelBound(&gModel_morbak,MORBAK);
 	msk_GetModelBound(&gModel_zebat,ZEBAT);
 	msk_GetModelBound(&gModel_subzerat,SUBZERAT);
 	msk_GetModelBound(&gModel_zemummy,ZEMUMMY);
+	msk_GetModelBound(&gModel_fantome,FANTOME);
 	return true;
 }
 
@@ -663,6 +748,7 @@ void game_UnloadModels()
 	msk_unloadModelData(&gModel_zebat);
 	msk_unloadModelData(&gModel_subzerat);
 	msk_unloadModelData(&gModel_zemummy);
+	msk_unloadModelData(&gModel_fantome);
 }
 
 hBool game_Load()
@@ -726,12 +812,14 @@ void game_Init()
 		game_fleches = 10;
 		game_bullet = 10;
 		game_bombes = 10;
+		game_roquettes = 5;
 	}
 	else
 	{
 		game_fleches = 0;
 		game_bullet=0;
 	    game_bombes=0;
+	    game_roquettes=0;
 	}
 
 	game_jade=0;
@@ -742,6 +830,7 @@ void game_Init()
 	game_weapon1 = false;
 	game_weapon2 = false;
 	game_weapon3 = false;
+	game_weapon4 = false;
 
 	if(gIsMultiplayer)
 	{
@@ -749,6 +838,7 @@ void game_Init()
 		game_weapon1 = true;
 		game_weapon2 = true;
 		game_weapon3 = true;
+		game_weapon4 = true;
 	}
 
 	o_RemoveHudFlask();
@@ -799,6 +889,15 @@ void game_Init()
 
 	if(ProgramState == PS_LOADING)
 	{
+		// Demarrage direct : on saute le logo plein ecran et l'ecran de
+		// presentation, et on charge la map centrale. Le menu viendra
+		// se poser dessus.
+		if(bootmap.value != 0.0f)
+		{
+			ProgramState = PS_BOOTMAP;
+			return;
+		}
+
 		ProgramState = PS_LOGO;
 		disp_SetFading2D_Out(PS_PRES);
 		DispLogo(txid_LOGO-1);
@@ -913,7 +1012,7 @@ void game_catchedinit2(char *Text)
 
 void game_catchedinit(int text_id)
 {
-	char	*texts[17] = {	"arf",
+	char	*texts[19] = {	"arf",
 							"You picked up the arbalett",
 							"You picked up the bombgun",
 							"You picked up the tromblon",
@@ -928,7 +1027,10 @@ void game_catchedinit(int text_id)
 							"You klegged morbak",
 							"You klegged zebat",
 							"You klegged subzerat",
-							"You klegged zemummy"
+							"You klegged zemummy",
+							"You picked up the rocket launcher",
+							"You picked up rockets",
+							"You picked up the club"
 						};
 
 	gCatchedTime = CATCHED_TIME;
@@ -1091,6 +1193,12 @@ void g_LoadMultiMap()
 
 hBool GameProcess()
 {
+	// Entree en partie demandee par le reseau. Ici, entre deux images :
+	// charger une map depuis le dessin d'une image fige le jeu.
+	net_EntreeDifferee();
+	net_FinPartieProcess();
+
+
 	pEntity	PlayerEnt = NULL;
 
 	// trouve l'entitee du joueur si disponible
@@ -1146,6 +1254,7 @@ hBool GameProcess()
 		m_ConsoleProcess();
 		m_ReadInputs(&MouseInput);
 		m_ProcessInputs(MouseInput);
+		blk_ProcessInput();	// construction : poser / retirer un bloc
 		break;
 
 		case PS_LOADCLIENT:
@@ -1211,13 +1320,56 @@ hBool GameProcess()
 			sys_end();
 		}
 
-		if(!gIsMultiplayer)
+		// En demarrage direct (mode dev) la presentation est sautee :
+		// pas de musique de presentation a lancer.
+		if(!gIsMultiplayer && startmap.value < 0.0f)
 			game_LaunchPresMusic();
-		
+
 		game_Init();
                 
 		ds_AdjustSoundVolumes();
 		ds_AdjustMusicVolumes();
+
+		// Demarrage direct sur une map : raccourcit la boucle de test en
+		// sautant presentation et hub. startmap -1 = demarrage normal,
+		// sinon id de map (0 = h1m0). Voir ROADMAP.md, phase 1.
+		if(gIsMultiplayer == false && startmap.value >= 0.0f)
+		{
+			int	warmup;
+
+			game_HitBestScoreMode = false;
+			game_LoadMap((int)startmap.value);
+
+			// game_LoadMap s'arrete sur l'ecran d'objectifs
+			// (PS_SELECTMAP). On enchaine comme le fait le clic
+			// sur PLAY, warm-up de frames compris : il cale le
+			// timer et evite un premier delta enorme.
+			if(ProgramState == PS_SELECTMAP)
+			{
+				// Pas de musique de map en mode dev.
+				ProgramState = PS_GAME;
+				gMenu_InitFirstSel = false;
+
+				// game_Init a arme un fondu vers la presentation :
+				// on le neutralise, sinon il se joue par dessus la
+				// map qu'on vient de charger.
+				gFadingDir = -1;
+				gFadingTime = 0;
+
+				for(warmup = 0; warmup < 30; warmup++)
+				{
+					gl_ClearScreen();
+					disp_Scene();
+				}
+
+				// Les frames de prechauffage traversent l'ecran
+				// d'objectifs, qui rearme le mode meilleur score
+				// pour le chargement suivant.
+				game_HitBestScoreMode = false;
+			}
+
+			break;
+		}
 
 		// si on est en mode multiplayer on saute la presentation
 		if(gIsMultiplayer)
@@ -1284,6 +1436,25 @@ hBool GameProcess()
 		case PS_INTROMAP:
 //		glClearColor(1,0.4,0,0);
 		gl_ClearScreen();
+
+		// Plus d'ecran de logo intercale : on repart directement sur la
+		// map centrale, qui sert elle-meme de decor au menu.
+		if(bootmap.value != 0.0f)
+		{
+			game_LoadMap(-1);
+			Story_SetText(0);
+			// Plus de survol de la lettre en arrivant : on prend la main
+			// tout de suite, a sa place de depart. La ronde de camera
+			// avait un sens quand elle presentait une map qu'on ne
+			// connaissait pas encore ; sur le manoir, qu'on traverse a
+			// chaque partie, elle ne fait que retarder le jeu.
+			game_StopCameraShow();
+			gFadingDir = -1;
+			gFadingTime = 0;
+			glClearColor(0,0,0,0);
+			break;
+		}
+
 		DispLogo(txid_LOGO2);
 		disp_GetFrameTime();
 		disp_Fading2D_Process();
@@ -1292,7 +1463,7 @@ hBool GameProcess()
 			DispLogo(txid_LOGO2-1);
 			game_LoadMap(-1);
 			Story_SetText(0);
-			game_InitCameraShow_letter();
+			game_StopCameraShow();
 		}
 		glClearColor(0,0,0,0);
 		break;
@@ -1301,10 +1472,49 @@ hBool GameProcess()
 		game_LaunchMapIntro();
 		break;
 
+		case PS_ARMES:
+		blk_VueArmes();
+		disp_GetFrameTime();
+		m_ConsoleProcess();
+		m_ReadInputs(&MouseInput);
+		m_ProcessInputs(MouseInput);
+		break;
+
+		case PS_CREATURES:
+		blk_VueCreatures();
+		disp_GetFrameTime();
+		m_ConsoleProcess();
+		m_ReadInputs(&MouseInput);
+		m_ProcessInputs(MouseInput);
+		break;
+
+
+		case PS_BOOTMAP:
+		// Chargement de la map centrale au demarrage. game_LoadMap
+		// bascule en PS_GAME ; on repasse aussitot en PS_PRES pour que
+		// le menu s'affiche par dessus le monde, qui continue de vivre
+		// derriere.
+		gl_ClearScreen();
+		game_LoadMap(-1);
+		Story_SetText(0);
+		gFadingDir = -1;
+		gFadingTime = 0;
+		ProgramState = PS_PRES;
+		break;
+
+		case PS_MODEJEU:
+		mode_Process();
+		m_ConsoleProcess();
+		m_ReadInputs(&MouseInput);
+		m_ProcessInputs(MouseInput);
+		break;
+
 		case PS_PRES:
 		game_EngineProcess();
-		DrawGameTitle();
-		menu_SelectProcess_PRES();
+		// Le menu principal est dessine en code (menu_pres.cpp). Il ne
+		// passe plus par les plaques a flammes, donc plus par
+		// DrawGameTitle ni par menu_SelectProcess_PRES.
+		pres_Process();
 		m_ConsoleProcess();
 		m_ReadInputs(&MouseInput);
 		m_ProcessInputs(MouseInput);
@@ -1344,7 +1554,7 @@ hBool GameProcess()
 
 		case PS_YESNO:
 		game_EngineProcess();
-		DrawGameMenu_YESNO();
+		sur_Process();
 		menu_SelectProcess_YESNO();
 		m_ConsoleProcess();
 		m_ReadInputs(&MouseInput);
@@ -1353,7 +1563,7 @@ hBool GameProcess()
 
 		case PS_BEGINGAME:
 		game_EngineProcess();
-		DrawGameMenu_BEGINGAME();
+		diff_Process();
 		menu_SelectProcess_BEGINGAME();
 		m_ConsoleProcess();
 		m_ReadInputs(&MouseInput);
@@ -1362,7 +1572,7 @@ hBool GameProcess()
 
 		case PS_SETSLOTGAME:
 		game_EngineProcess();
-		DrawGameMenu_SETSLOTGAME();
+		slot_Process();
 		menu_SelectProcess_SETSLOTGAME();
 		// hack
 		if(ProgramState != PS_SETSLOTGAME)
@@ -1384,7 +1594,7 @@ hBool GameProcess()
 		game_EngineProcess();
 		game_WinProcess();
 		menu_SelectProcess_YourWin();
-		menu_DrawYouWinGame();
+		win_Process();
 		m_ConsoleProcess();
 		m_ReadInputs(&MouseInput);
 		m_ProcessInputs(MouseInput);
@@ -1392,7 +1602,7 @@ hBool GameProcess()
 
 		case PS_PAUSEDGAME:
 		game_EngineProcess();
-		DrawPausedGame();
+		paus_Process();
 		menu_SelectProcess_PAUSED();
 		m_ConsoleProcess();
 		m_ReadInputs(&MouseInput);
@@ -1401,8 +1611,7 @@ hBool GameProcess()
 
 		case PS_CONFIG:
 		game_EngineProcess();
-		DrawGameConfig();
-		menu_SelectProcess_CONFIG();
+		opt_Process();
 		m_ConsoleProcess();
 		m_ReadInputs(&MouseInput);
 		m_ProcessInputs(MouseInput);
@@ -1410,7 +1619,7 @@ hBool GameProcess()
 
 		case PS_CONFIG_GAMEOPTION:
 		game_EngineProcess();
-		DrawGameConfig_GAMEOPTION();
+		cfg_DrawJEU();
 		menu_SelectProcess_CONFIG_GAMEOPTION();
 		m_ConsoleProcess();
 		m_ReadInputs(&MouseInput);
@@ -1419,7 +1628,7 @@ hBool GameProcess()
 
 		case PS_CONFIG_INPUT:
 		game_EngineProcess();
-		DrawGameConfig_INPUT();
+		cfg_DrawTOUCHES();
 		menu_SelectProcess_CONFIG_INPUT();
 		m_ConsoleProcess();
 		m_ReadInputs(&MouseInput);
@@ -1428,7 +1637,7 @@ hBool GameProcess()
 
 		case PS_CONFIG_VIDEO:
 		game_EngineProcess();
-		DrawGameConfig_VIDEO();
+		cfg_DrawVIDEO();
 		menu_SelectProcess_CONFIG_VIDEO();
 		m_ConsoleProcess();
 		m_ReadInputs(&MouseInput);
@@ -1437,7 +1646,7 @@ hBool GameProcess()
 
 		case PS_CONFIG_SOUND:
 		game_EngineProcess();
-		DrawGameConfig_SOUND();
+		cfg_DrawSON();
 		menu_SelectProcess_CONFIG_SOUND();
 		m_ConsoleProcess();
 		m_ReadInputs(&MouseInput);
@@ -1445,7 +1654,7 @@ hBool GameProcess()
 		break;
 
 		case PS_SELECTMAP:
-		gl_ClearScreen();
+		game_FondMenu();
 		DrawGameConfig_SelectMAP();
 		menu_SelectProcess_SelectMAP();
 		m_ConsoleProcess();
@@ -1454,7 +1663,7 @@ hBool GameProcess()
 		break;
 
 		case PS_STARTMAP:
-		gl_ClearScreen();
+		game_FondMenu();
 		DrawGameConfig_StartMAP();
 		menu_SelectProcess_StartMAP();
 		m_ConsoleProcess();
@@ -1463,16 +1672,15 @@ hBool GameProcess()
 		break;
 
 		case PS_HELP:
-		gl_ClearScreen();
-		DrawGameConfig_HELP();
-		menu_SelectProcess_HELP();
+		game_FondMenu();
+		help_Process();
 		m_ConsoleProcess();
 		m_ProcessInputs(MouseInput);
 		m_ReadInputs(&MouseInput);
 		break;
 
 		case PS_ORDER:
-		gl_ClearScreen();
+		game_FondMenu();
 		DrawGameConfig_ORDER();
 		menu_SelectProcess_ORDER();
 		m_ConsoleProcess();
@@ -1527,31 +1735,51 @@ hBool GameProcess()
 	return false;
 }
 
+/*
+ *	Les remerciements.
+ *
+ *	Ils etaient poses en numeros de LIGNE, une ligne par role et une par
+ *	liste de noms. Les listes debordaient : � VIANNEY DEVOIZE, THOMAS
+ *	BERNOS, JULIEN CHABROLLES � sort de l'ecran des deux cotes a la
+ *	fois, et l'on ne lisait ni le premier ni le dernier.
+ *
+ *	Un nom par ligne, dans la meme forme que les ecrans de reglages :
+ *	le role a gauche, ce qu'il vaut a droite. Rien ne deborde plus, et
+ *	l'on ajoute quelqu'un en ajoutant une ligne au tableau.
+ */
 void game_DrawAuthorNames()
 {
-	int	line = 8;
-	int	fnt = 17;
+	static const struct { const char *role; const char *nom; } credits[] =
+	{
+		{ "CODING",		"JULIEN MEYER" },
+		{ "MAPS",		"GWENAEL BEGO" },
+		{ NULL,			"ALEXIS MAURICE" },
+		{ "GAME DESIGN",	"VIANNEY DEVOIZE" },
+		{ NULL,			"THOMAS BERNOS" },
+		{ NULL,			"JULIEN CHABROLLES" },
+		{ "MUSIC",		"OLIVIER SOUBIELE" },
+		{ NULL,			"SEBASTIEN CHOQUENE" },
+		{ "SOUND",		"THIERRY DUTRUC-ROSSET" },
+		{ "MODELS",		"SYLVAIN THIEBAUT" },
+		{ "STORYBOARD",		"BENJAMIN DETROYE" }
+	};
 
-	g_DispCenterString(fnt,line++,"coding");
-	g_DispCenterString(fnt,line++,"JULIEN MEYER");
-	line++;
-	g_DispCenterString(fnt,line++,"map conception");
-	g_DispCenterString(fnt,line++,"GWENAEL BEGO, ALEXIS MAURICE");
-	line++;
-	g_DispCenterString(fnt,line++,"game design");
-	g_DispCenterString(fnt,line++,"VIANNEY DEVOIZE, THOMAS BERNOS, JULIEN CHABROLLES");
-	line++;
-	g_DispCenterString(fnt,line++,"music");
-	g_DispCenterString(fnt,line++,"OLIVIER SOUBIELE, SEBASTIEN CHOQUENE");
-	line++;
-	g_DispCenterString(fnt,line++,"sound");
-	g_DispCenterString(fnt,line++,"THIERRY DUTRUC-ROSSET");
-	line++;
-	g_DispCenterString(fnt,line++,"model");
-	g_DispCenterString(fnt,line++,"SYLVAIN THIEBAUT");
-	line++;
-	g_DispCenterString(fnt,line++,"storyboard");
-	g_DispCenterString(fnt,line++,"BENJAMIN DETROYE");
+	int	nb = (int)(sizeof(credits) / sizeof(credits[0]));
+	int	y = 205;
+	int	i;
+
+	mc_Panneau(100, 20, 440, 250);
+	mc_Titre(100, 440, 240, (char *)"CREDITS");
+
+	for(i = 0; i < nb; i++)
+	{
+		if(credits[i].role)
+			mc_Texte(13, 130, y, 200, 190, 180, credits[i].role);
+
+		mc_Texte(13, 280, y, 255, 200, 110, credits[i].nom);
+
+		y -= 17;
+	}
 }
 
 void DrawGreetings()
@@ -1619,6 +1847,15 @@ void game_InitYouLose()
 	fx_ColorScreen(3000,300,0.1f,0.1f,0.1f,true);
 //	fx_ColorScreen(1800,200,0.1f,0.1f,0.1f,true);
 	game_CheckMapCompleted();
+
+	// Le BACK de l'ecran de fin doit exister AUSSI quand on perd.
+	//
+	// Seule la victoire preparait cet ecran ; la defaite se contentait de
+	// changer d'etat. Le bouton se dessinait donc a la place laissee par
+	// le menu precedent, et cliquer dessus ne faisait rien : il n'y avait
+	// aucune zone cliquable a cet endroit.
+	menu_InitYouWin();
+
 	ProgramState = PS_WIN;
 }
 
@@ -1692,6 +1929,17 @@ void DrawGameStatutBar()
 		game_DrawTarget();
 		disp_DrawSprite(txid_BULLET,5,hauteur,48,48,false);
 		disp_DrawNumber_leus(game_bullet,2,32,hauteur,c_l,c_h,Ri,Gi,Bi,true);
+		break;
+
+		// Le lance roquettes. Il reprend l'icone du lance bombes,
+		// faute d'en avoir une a lui, mais son compteur est bien
+		// distinct : sans cette entree, l'arme n'affichait AUCUNE
+		// munition et paraissait vide.
+		case 5:
+		game_DrawTarget();
+		disp_DrawSprite(txid_ROQUETTE,5,hauteur,48,48,false);
+		disp_DrawNumber_leus(game_roquettes,2,32,hauteur,c_l,c_h,
+			Ri,Gi,Bi,true);
 		break;
 	}
 
@@ -2058,14 +2306,9 @@ void game_WinProcess()
 	}
 	else
 	{
-		if(game_isover)
-		{
-			g_DispCenterString(24, 2, "You Lose");
-		}
-		else
-		{
-			g_DispCenterString(24, 2, "You Win");
-		}
+		// Le libelle est desormais le titre du panneau, dans
+		// win_Process : il etait ecrit ici ET la bas.
+		;
 	}
 }
 
@@ -2100,7 +2343,7 @@ void game_UpdateSlot_all()
 	FILE	*file;
 	char	fullpath[255];
 
-	sprintf(fullpath,"%s%sgame%d.svg",SYSDIR,SVGDIR,(int)gameslot.value);
+	sys_CheminSlot(fullpath, sizeof(fullpath), (int)gameslot.value);
 	#ifdef H_MAC
 	
 	// SANDBOXED --------------------------------
@@ -2196,13 +2439,13 @@ void game_DeleteAllSlots()
 	remove(fullpath);
 #else
 
-	sprintf(fullpath,"%s%sgame%d.svg",SYSDIR,SVGDIR,1);
+	sys_CheminSlot(fullpath, sizeof(fullpath), 1);
 	remove(fullpath);
-	sprintf(fullpath,"%s%sgame%d.svg",SYSDIR,SVGDIR,2);
+	sys_CheminSlot(fullpath, sizeof(fullpath), 2);
 	remove(fullpath);
-	sprintf(fullpath,"%s%sgame%d.svg",SYSDIR,SVGDIR,3);
+	sys_CheminSlot(fullpath, sizeof(fullpath), 3);
 	remove(fullpath);
-	sprintf(fullpath,"%s%sgame%d.svg",SYSDIR,SVGDIR,4);
+	sys_CheminSlot(fullpath, sizeof(fullpath), 4);
 	remove(fullpath);
 #endif
 }
@@ -2400,6 +2643,7 @@ void game_LoadMap(int map_id)
 	key_CheckGame();	// anti pirate
 	ProgramState = PS_GAME;
 
+
 	switch(map_id)
 	{
 		case -1:
@@ -2449,7 +2693,25 @@ void game_LoadMap(int map_id)
 	}
 	sys_AntiPirate();
 	gMenu_InitFirstSel = false;
+
+	// L'ecran d'objectifs arme le mode "meilleur score" en SE DESSINANT
+	// (menu.cpp), pas en etant choisi — et sys_AntiPirate dessine des
+	// frames juste au dessus. Le chargeur retire les entites 15 a 21,
+	// les lettres, dans ce mode : les 9 lettres de h1m1 etaient lues
+	// puis jetees. On desarme ici, au dernier instant avant la lecture
+	// du fichier, ou plus aucun dessin ne peut s'intercaler.
 	LoadMap();
+
+	// Le hub etait desert : on lache quelques creatures dans son herbe.
+	// Ici et pas dans le lecteur de map : les entites y sont lues AVANT
+	// les polygones, on n'aurait pas encore de sol ou les poser.
+	// La map centrale rebatie en blocs, si on l'a demandee.
+	blk_ManoirHante();
+
+	blk_PeuplerHub();
+
+	blk_LacheFantomes();
+
 	if(gMapIntro == false && gMapBonus == false)
 	{
 		game_clock = MapTime[(int)difficulty.value];
@@ -2467,6 +2729,43 @@ void game_LoadMap(int map_id)
 	cam_StopEarthQuake();
 	game_InitStatutBar();
 }
+
+
+// Charge une map et enchaine jusqu'au jeu, sans passer par l'ecran
+// d'objectifs. Meme sequence que le clic sur PLAY : c'est ce qui permet
+// de naviguer d'une map a l'autre depuis une sortie posee dans le monde.
+void game_GotoMap(int map_id)
+{
+	int	warmup;
+
+	if(map_id < 0)
+		map_id = 0;
+
+	// L'ecran d'objectifs arme le mode "meilleur score" quand la map est
+	// deja terminee dans la sauvegarde — et ce mode retire les lettres a
+	// ramasser. On le desarme, il n'a pas de sens ici.
+	game_HitBestScoreMode = false;
+
+	game_LoadMap(map_id);
+
+	if(ProgramState != PS_SELECTMAP)
+		return;
+
+	ProgramState = PS_GAME;
+	gMenu_InitFirstSel = false;
+
+	gFadingDir = -1;
+	gFadingTime = 0;
+
+	for(warmup = 0; warmup < 30; warmup++)
+	{
+		gl_ClearScreen();
+		disp_Scene();
+	}
+
+	game_HitBestScoreMode = false;
+}
+
 
 void game_InitCameraShow_letter()
 {
@@ -2572,6 +2871,17 @@ void game_CameraShowProcess()
 	}
 }
 
+// Fond des ecrans de menu. Quand le menu est pose sur la map centrale,
+// c'est le monde qui sert de decor — sinon on efface, comme avant.
+void game_FondMenu()
+{
+	if(game_MenuSurMap())
+		game_EngineProcess();
+	else
+		gl_ClearScreen();
+}
+
+
 void game_LaunchMapIntro()
 {
 	ProgramState = PS_INTROMAP;
@@ -2591,7 +2901,21 @@ void game_LaunchBonusMapMusic()
 
 void game_LaunchPresMusic()
 {
+    // Deux ambiances sur le manoir, croisees par le cycle.
+    //
+    // Le morceau d'origine joue sous le ciel orange, le nouveau a la
+    // nuit, et les deux tournent EN MEME TEMPS : c'est leur volume qui
+    // se croise. Couper l'un pour lancer l'autre s'entendrait, et les
+    // deux resteraient desynchronises.
     ds_LoadStreamWAVE(TRACK_PRES1);
+
+    if(manoir.value != 0.0f)
+    {
+        char    chemin[512];
+
+        sprintf(chemin, "%s%s%s", SYSDIR, MUSDIR, TRACK_MANOIR);
+        mp_ChargeNuit(chemin);
+    }
 }
 
 hBool game_ReadBit(int value, int idbit)
@@ -2671,4 +2995,37 @@ void game_GameEnded()
 		break;
 	}
 	ProgramState = PS_GAMEOVER;
+}
+
+// Toutes les armes, sans les avoir ramassees.
+//
+// Trois reglages disent deja la meme chose — developer, terminator et
+// maintenant stuff. Les reunir ICI evite d'avoir a se souvenir des deux
+// endroits qui posaient la question, l'un dans le choix d'arme et
+// l'autre dans les munitions : en oublier un donnait les armes sans les
+// balles, ou l'inverse.
+hBool game_ToutArme()
+{
+	return (hBool)(developer.value != 0.0f
+		|| terminator.value != 0.0f
+		|| stuff.value != 0.0f);
+}
+
+
+// Donne les armes et remplit les chargeurs, tout de suite.
+//
+// game_ToutArme suffit a faire defiler les armes et a recharger AU
+// PROCHAIN COUP. Mais tant qu'on n'a pas tire, les compteurs affichent
+// zero et l'on se croit desarme. La distribution est donc immediate.
+void game_DonneTout()
+{
+	game_weapon1 = true;
+	game_weapon2 = true;
+	game_weapon3 = true;
+	game_weapon4 = true;
+
+	game_fleches = 100;
+	game_bombes = 100;
+	game_roquettes = 100;
+	game_bullet = 100;
 }

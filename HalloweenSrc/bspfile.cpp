@@ -1,5 +1,7 @@
 
 #include "alloween.h"
+#include "net_udp.h"
+#include "block.h"
 #ifdef NEW_COLLISION_DETECT
 #include "collision2.h"
 #endif
@@ -25,7 +27,7 @@ int			nbTabFaces;
 pTabFace	gTabFaces = NULL;
 
 
-hBool LoadMap()
+static hBool LoadMap_interne()
 {
 	FILE	*file;
 	char	line[255];
@@ -55,17 +57,24 @@ hBool LoadMap()
 
 	game_Load2D_game_icons();
 
-	menu_DispLoadMapSplash();
-	gl_SwapBuffer();
+	chg_Etape(0.05f, "icones");
 
 	if(!gLoad3Dstuff)
 	{
+		chg_Etape(0.10f, "textures et decors");
+
 		if(!game_Load3Dstuff())
 			return false;
+
+		chg_Etape(0.25f, "creatures et armes");
+
 		if(!game_LoadModels())
 			return false;
+
 		gLoad3Dstuff = true;
 	}
+
+	chg_Etape(0.35f, "lecture de la carte");
 
 //	if(!game_LoadModels())
 //		return false;
@@ -84,6 +93,8 @@ hBool LoadMap()
 	}
 	else
 		result = false;
+
+	chg_Etape(0.45f, "carte lue");
 
 	if(!result)
 	{
@@ -138,6 +149,11 @@ hBool LoadMap()
 	{
 		gMenu_InitFirstSel = false;
 		WorldColorR = WorldColorG = WorldColorB = 0;
+
+		// C'est ICI que le monde de blocs se batit : la cubisation, le
+		// rejeu des editions et le maillage sont declenches par le
+		// premier dessin, pas par la lecture du fichier. Les etapes qui
+		// suivent viennent donc de block.cpp.
 		for(i=0 ; i<30 ; i++)
 		{
 			gl_ClearScreen();
@@ -150,13 +166,49 @@ hBool LoadMap()
 	return true;
 }
 
+// Vrai pendant toute la duree d'un chargement de carte.
+//
+// gl_SwapBuffer est traverse par les images dessinees PENDANT le
+// chargement. Tout ce qui s'y greffe tourne donc alors que la liste des
+// entites n'existe pas encore, et « on est en jeu » ne protege de rien :
+// l'etat passe a PS_GAME AVANT que la carte soit lue.
+//
+// L'emballage existe pour que le drapeau retombe quel que soit le
+// chemin de sortie. LoadMap en a cinq, et en oublier un rendrait le jeu
+// sourd au reseau pour de bon.
+hBool	gChargementEnCours = false;
+
+hBool LoadMap()
+{
+	hBool	resultat;
+
+	gChargementEnCours = true;
+	chg_Ouvre();
+
+	resultat = LoadMap_interne();
+
+	chg_Ferme();
+	gChargementEnCours = false;
+
+	// Le reseau a pris du retard, pas un coup de couteau.
+	net_ReprendSouffle();
+
+	return resultat;
+}
+
 void UnloadMap()
 {
 	if(MapDataFormat == MAP_NULL)
 		return;
+	// L'etat du monde AVANT de le defaire.
+	//
+	// L'ecriture de loin en loin peut avoir jusqu'a vingt secondes de
+	// retard ; quitter proprement une map ne doit rien perdre.
+	blk_EtatSauve();
+
 	m_ConsPrint("UnLoading Map\n");
 	o_ClearEntityList();
-	lb_StopSound3D();
+	au_StopSound3D();
 	gl_StopFog();
 
 	if(MapDataFormat == MAP_POLYGONS)
@@ -253,9 +305,25 @@ int bsp_LoadEntity(FILE *file)
 	fscanf(file,"<ENTITIES> %d\n",&Nb_Entities);
 	gNumberOfMonsters=0;
 
+
+	int	nb_LettresLues, nb_LettresJetees;
+
 	nb_L = 0;
 	nb_E = 0;
 	nb_Pumpkin = 0;
+	nb_LettresLues = 0;
+	nb_LettresJetees = 0;
+
+	// Le mode "meilleur score" retire les entites 15 a 21, les lettres a
+	// ramasser. Or l'ecran d'objectifs l'arme en SE DESSINANT, pas en
+	// etant choisi (menu.cpp), et le chargement dessine des frames : au
+	// demarrage direct sur une map il se retrouvait arme sans que
+	// personne ne l'ait demande, et les 9 lettres de h1m1 etaient lues
+	// puis jetees. Le desarmer plus tot ne suffit pas — un dessin
+	// s'intercale toujours. On le fait donc ici, a l'entree de la
+	// lecture, ou plus rien ne peut passer entre les deux.
+	if(startmap.value >= 0.0f)
+		game_HitBestScoreMode = false;
 
 	for(k=0 ; k<Nb_Entities ; k++)
 	{
@@ -277,11 +345,15 @@ int bsp_LoadEntity(FILE *file)
 			continue;
 		}
 
+		if(Entity_ID >= 15 && Entity_ID <= 21)
+			nb_LettresLues++;
+
 		// En mode HIT BEST SCORE : pas de lettres a ramasser
 		if(game_HitBestScoreMode)
 		{
 			if(	Entity_ID >= 15 && Entity_ID <= 21)
 			{
+				nb_LettresJetees++;
 				continue;
 			}
 		}
@@ -635,6 +707,14 @@ int bsp_LoadEntity(FILE *file)
 	}
 
 	gNb_Respawn = SpawnPos;
+
+	// Diagnostic : Julien constate qu'aucune lettre n'apparait alors que
+	// chaque map en contient. Il faut distinguer un fichier sans lettres
+	// d'un chargeur qui les jette.
+	fprintf(stderr, "map: %d lettres dans le fichier, %d jetees "
+		"(HitBestScore=%d, MapIntro=%d, multi=%d)\n",
+		nb_LettresLues, nb_LettresJetees,
+		(int)game_HitBestScoreMode, (int)gMapIntro, (int)gIsMultiplayer);
 	return Nb_Entities;
 }
 

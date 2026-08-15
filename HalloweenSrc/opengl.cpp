@@ -1,10 +1,14 @@
 
 #include "alloween.h"
+#include "net_udp.h"
 
 #ifdef H_WIN
 #include "misc/Glext.h"
 #endif
 
+#ifdef H_LINUX
+extern SDL_Window *sdlWindow;
+#endif
 
 #include "display.h"
 
@@ -349,6 +353,9 @@ void gl_RenderFace_ENV(Face_t *pFace, int angleY)
 		return;
 	if(!pFace)
 		return;
+	// Attention : cette fonction sert aussi au rendu des entites
+	// (monstres, armes, torches). Ne rien masquer ici pour cacher le
+	// decor — c'est fait dans disp_World, en sautant bsp_DrawMap.
 	if(!draw_face.value)
 		return;
 
@@ -365,6 +372,19 @@ void gl_RenderFace_ENV(Face_t *pFace, int angleY)
 	rend.is_depthtest = true;
 	rend.is_depthmask = true;
 	rend.is_draw2D = false;
+
+	// Les lettres de HALLOWEEN sont rendues en spectre.
+	//
+	// L'etat GL pose autour de l'appel ne sert a rien : gl_RenderPoly
+	// reapplique le Render_t a chaque polygone et ecrase tout. La
+	// transparence doit donc etre demandee ICI, dans la structure.
+	if(gLettreSpectre)
+	{
+		rend.is_blend = true;
+		rend.blend_src_mode = GL_SRC_ALPHA;
+		rend.blend_dst_mode = GL_ONE;
+		rend.is_depthmask = false;
+	}
 
 	for(i=0 ; i<pFace->NumberOfVertices ; i++)
 	{
@@ -406,6 +426,480 @@ void gl_RenderFace_ENV(Face_t *pFace, int angleY)
 	*/
 }
 
+// Repere complet posant l'arme le long d'une direction.
+//
+// La rotation minimale — celle qui amene simplement X sur la direction —
+// ne dit rien du ROULIS : il en sort une valeur arbitraire, qui change
+// avec l'angle du bras. Les armes se retrouvaient inclinees a 45 degres
+// sans qu'aucun reglage n'y puisse rien.
+//
+// On construit donc les trois axes. L'arme est dessinee allongee sur X,
+// ses cotes sur Z ; en imposant a Z de rester HORIZONTAL, elle reste a
+// plat quelle que soit l'inclinaison du bras.
+static void gl_ReperArme(float m[16], const float dir[3])
+{
+	float	x[3], y[3], z[3], n;
+	int	k;
+
+	for(k = 0; k < 16; k++)
+		m[k] = (k % 5) ? 0.0f : 1.0f;
+
+	n = (float)sqrt(dir[0]*dir[0] + dir[1]*dir[1] + dir[2]*dir[2]);
+	if(n < 0.0001f)
+		return;
+
+	x[0] = dir[0] / n; x[1] = dir[1] / n; x[2] = dir[2] / n;
+
+	// z = x ^ haut, l'horizontale perpendiculaire au canon.
+	z[0] = x[1] * 0.0f - x[2] * 1.0f;
+	z[1] = x[2] * 0.0f - x[0] * 0.0f;
+	z[2] = x[0] * 1.0f - x[1] * 0.0f;
+
+	n = (float)sqrt(z[0]*z[0] + z[1]*z[1] + z[2]*z[2]);
+	if(n < 0.0001f)
+	{
+		// Bras a la verticale : plus d'horizontale privilegiee.
+		z[0] = 1.0f; z[1] = 0.0f; z[2] = 0.0f;
+		n = 1.0f;
+	}
+	z[0] /= n; z[1] /= n; z[2] /= n;
+
+	// y = z ^ x, ce qui complete un repere direct.
+	y[0] = z[1] * x[2] - z[2] * x[1];
+	y[1] = z[2] * x[0] - z[0] * x[2];
+	y[2] = z[0] * x[1] - z[1] * x[0];
+
+	// Colonnes majeures. Reste a savoir LEQUEL des deux axes
+	// transverses de l'arme doit rester horizontal — celui des branches
+	// de l'arbalete, du chien du tromblon. Rien dans le fichier ne le
+	// dit, donc c'est une cvar.
+	m[0] = x[0]; m[1] = x[1]; m[2] = x[2];
+
+	if(gunhandaxe.value != 0.0f)
+	{
+		// L'axe Y du modele reste horizontal. On envoie l'ancien Y sur
+		// Z en le niant, faute de quoi l'arme serait rendue en miroir.
+		m[4] = z[0];  m[5] = z[1];  m[6] = z[2];
+		m[8] = -y[0]; m[9] = -y[1]; m[10] = -y[2];
+	}
+	else
+	{
+		m[4] = y[0]; m[5] = y[1]; m[6] = y[2];
+		m[8] = z[0]; m[9] = z[1]; m[10] = z[2];
+	}
+}
+
+
+// Longueur d'un modele d'arme, sur son axe le plus long, mesuree une
+// fois pour toutes.
+//
+// C'est ce qui permet de poser n'importe quelle arme sans constante
+// ecrite a la main : le tromblon fait 41 unites, l'arbalete 35, et un
+// reglage exprime en unites absolues, cale sur l'un, envoyait l'autre
+// a cote.
+// Longueur d'une arme, et SUR QUEL AXE elle est couchee.
+//
+// On ne mesurait que l'axe X, en supposant que toute arme y soit
+// allongee. Vrai du tromblon et de l'arbalete, faux de la massue : on
+// mesurait alors son EPAISSEUR, et comme l'echelle vaut 41,2 divise par
+// cette longueur, elle sortait grande comme un arbre.
+//
+// On prend donc la plus grande des trois dimensions, et l'on retient
+// laquelle : la suite s'en sert pour coucher le bon axe le long du
+// bras.
+// Teinte d'une arme.
+//
+// Le lance bombes et le lance roquettes partagent le MEME modele : sans
+// couleur, rien ne les distingue dans les mains d'un adversaire, alors
+// qu'on ne s'approche pas de l'un comme de l'autre. La crosse de l'un
+// est brune, celle de l'autre rouge.
+static void gl_TeinteArme(int arme, float *r, float *g, float *b)
+{
+	*r = 1.0f; *g = 1.0f; *b = 1.0f;
+
+	if(arme == GUN2)
+	{
+		*r = 0.85f; *g = 0.55f; *b = 0.30f;	// brun
+	}
+	else if(arme == GUN4)
+	{
+		*r = 1.00f; *g = 0.28f; *b = 0.22f;	// rouge
+	}
+}
+
+
+// Centre de la boite englobante d'une arme.
+//
+// L'origine d'un modele n'a aucune raison d'etre en son milieu : elle
+// est la ou l'auteur l'a laissee. Poser un objet a une position revient
+// donc a poser SON ORIGINE, et l'objet pend a cote. C'est ainsi qu'une
+// arme censee flotter au dessus d'une creature se retrouvait dans son
+// dos.
+static void gl_CentreArme(int arme, float out[3])
+{
+	static float	connus[MAX_ENTITIES_TYPE][3];
+	static hBool	mesure[MAX_ENTITIES_TYPE];
+
+	Face_t	*f;
+	float	mn[3] = { 1e30f, 1e30f, 1e30f };
+	float	mx[3] = { -1e30f, -1e30f, -1e30f };
+	int	i, k;
+
+	out[0] = out[1] = out[2] = 0.0f;
+
+	if(arme < 0 || arme >= MAX_ENTITIES_TYPE)
+		return;
+
+	if(mesure[arme] == false)
+	{
+		for(f = gEntitiesLoadedList[arme].FaceList; f; f = f->Next)
+		for(i = 0; i < f->NumberOfVertices; i++)
+		{
+			float	v[3];
+
+			v[0] = f->Vertice[i].X;
+			v[1] = f->Vertice[i].Y;
+			v[2] = f->Vertice[i].Z;
+
+			for(k = 0; k < 3; k++)
+			{
+				if(v[k] < mn[k]) mn[k] = v[k];
+				if(v[k] > mx[k]) mx[k] = v[k];
+			}
+		}
+
+		for(k = 0; k < 3; k++)
+			connus[arme][k] = (mx[k] > mn[k])
+					? ((mn[k] + mx[k]) * 0.5f) : 0.0f;
+
+		mesure[arme] = true;
+	}
+
+	out[0] = connus[arme][0];
+	out[1] = connus[arme][1];
+	out[2] = connus[arme][2];
+}
+
+
+static float gl_MesureArme(int arme, int *axe)
+{
+	static float	connues[MAX_ENTITIES_TYPE];
+	static int	axes[MAX_ENTITIES_TYPE];
+	static hBool	mesuree[MAX_ENTITIES_TYPE];
+
+	Face_t	*f;
+	float	mn[3] = { 1e30f, 1e30f, 1e30f };
+	float	mx[3] = { -1e30f, -1e30f, -1e30f };
+	float	d[3];
+	int	i, k, meilleur;
+
+	if(arme < 0 || arme >= MAX_ENTITIES_TYPE)
+	{
+		if(axe) *axe = 0;
+		return 1.0f;
+	}
+
+	if(mesuree[arme])
+	{
+		if(axe) *axe = axes[arme];
+		return connues[arme];
+	}
+
+	for(f = gEntitiesLoadedList[arme].FaceList; f; f = f->Next)
+	for(i = 0; i < f->NumberOfVertices; i++)
+	{
+		float	v[3];
+
+		v[0] = f->Vertice[i].X;
+		v[1] = f->Vertice[i].Y;
+		v[2] = f->Vertice[i].Z;
+
+		for(k = 0; k < 3; k++)
+		{
+			if(v[k] < mn[k]) mn[k] = v[k];
+			if(v[k] > mx[k]) mx[k] = v[k];
+		}
+	}
+
+	meilleur = 0;
+
+	for(k = 0; k < 3; k++)
+	{
+		d[k] = (mx[k] > mn[k]) ? (mx[k] - mn[k]) : 0.0f;
+		if(d[k] > d[meilleur])
+			meilleur = k;
+	}
+
+	mesuree[arme] = true;
+	axes[arme] = meilleur;
+	connues[arme] = (d[meilleur] > 0.0f) ? d[meilleur] : 1.0f;
+
+	if(axe) *axe = meilleur;
+
+	return connues[arme];
+}
+
+
+float gl_LongueurArme(int arme)
+{
+	return gl_MesureArme(arme, NULL);
+}
+
+
+// Dessine un modele du jeu a une position, couche sur une direction.
+//
+// Sert au visualiseur pour montrer le VRAI projectile — la fleche de
+// l'arbalete, le plomb du tromblon — plutot qu'un trait dessine pour
+// l'occasion.
+void gl_ModeleOriente(int id, const float pos[3], const float dir[3],
+	float echelle)
+{
+	gl_ModeleOrienteRoule(id, pos, dir, echelle, 0.0f);
+}
+
+
+void gl_ModeleOrienteRoule(int id, const float pos[3], const float dir[3],
+	float echelle, float roulis)
+{
+	Face_t	*f;
+	float	repere[16];
+
+	if(id < 0 || id >= MAX_ENTITIES_TYPE)
+		return;
+
+	f = gEntitiesLoadedList[id].FaceList;
+	if(f == NULL)
+		return;
+
+	gl_ReperArme(repere, dir);
+
+	glPushMatrix();
+	glTranslatef(pos[0], pos[1], pos[2]);
+	glMultMatrixf(repere);
+	glScalef(echelle, echelle, echelle);
+
+	// Le roulis autour de l'axe couche.
+	//
+	// Coucher le grand axe d'un objet ne dit rien de la face qui doit
+	// regarder le ciel : une arme pouvait se retrouver sur le flanc,
+	// correctement orientee et pourtant de travers.
+	glRotatef(roulis, 1.0f, 0.0f, 0.0f);
+
+	// On couche le bon axe du MODELE sur X, comme pour une arme tenue.
+	//
+	// gl_ReperArme couche l'axe X du modele sur la direction demandee,
+	// en supposant l'objet allonge dans cette direction. La massue ne
+	// l'est pas : posee au dessus d'une creature, elle pointait le ciel.
+	// Cette rotation est ecrite en dernier, donc appliquee en premier.
+	{
+		int	axe = 0;
+		float	c[3];
+
+		gl_MesureArme(id, &axe);
+
+		if(axe == 1)
+			glRotatef(-90.0f, 0.0f, 0.0f, 1.0f);
+		else if(axe == 2)
+			glRotatef(90.0f, 0.0f, 1.0f, 0.0f);
+
+		// Et l'on ramene le MILIEU du modele sur l'origine, avant tout
+		// le reste : sans cela l'objet pend a cote du point demande, et
+		// une arme censee flotter au dessus d'une creature se retrouve
+		// dans son dos.
+		gl_CentreArme(id, c);
+		glTranslatef(-c[0], -c[1], -c[2]);
+	}
+
+	{
+		float	tr, tg, tb;
+
+		gl_TeinteArme(id, &tr, &tg, &tb);
+
+		for( ; f; f = f->Next)
+			gl_RenderFace(f, NULL, false, tr, tg, tb, 1.0f);
+	}
+
+	glPopMatrix();
+}
+
+
+// Accroche un modele du jeu a un os d'une creature.
+//
+// Pas de nouveau systeme d'attachement a inventer : m_final donne deja
+// le repere anime de l'os, et le moteur sait deja dessiner une liste de
+// faces. Il suffit de dessiner l'une dans l'autre — l'arme suit alors
+// les quatre animations sans qu'une seule cle soit touchee.
+void gl_ArmeSurOs(Model *model, pEntity Ent, const char *os, int arme,
+	pEntity PlayerEnt, float R, float G, float B)
+{
+	Face_t	*f;
+	int	maID, animINDEX, i;
+
+	if(!Ent)
+		return;
+
+	maID = Ent->parent_id;
+	animINDEX = model->m_indexBoneAnim[maID];
+
+	if(model->BoneAnim[maID][animINDEX] == NULL)
+		return;
+
+	i = msk_TrouveOs(model, maID, os);
+	if(i < 0)
+		return;
+
+	f = gEntitiesLoadedList[arme].FaceList;
+	if(f == NULL)
+		return;
+
+	{
+		Joint		*joint = &model->BoneAnim[maID][animINDEX]->m_pJoints[i];
+		const float	*repos = joint->m_absolute.m_matrix;
+		float		dir[3], aligne[16];
+
+		// Direction du membre : du parent vers l'os, au repos. Une arme
+		// tenue prolonge l'avant-bras — c'est cet axe qu'il faut suivre,
+		// pas l'avant du personnage.
+		if(joint->m_parent >= 0)
+		{
+			const float	*pere =
+				model->BoneAnim[maID][animINDEX]->m_pJoints[joint->m_parent].m_absolute.m_matrix;
+
+			dir[0] = repos[12] - pere[12];
+			dir[1] = repos[13] - pere[13];
+			dir[2] = repos[14] - pere[14];
+		}
+		else
+		{
+			dir[0] = 0.0f; dir[1] = -1.0f; dir[2] = 0.0f;
+		}
+
+		// La gueule evasee du tromblon est du cote +X du modele : c'est
+		// mesure, pas suppose. Coucher +X sur l'axe du bras mettait
+		// donc la crosse en avant. On retourne l'arme.
+		if(gunhandflip.value != 0.0f)
+		{
+			dir[0] = -dir[0]; dir[1] = -dir[1]; dir[2] = -dir[2];
+		}
+
+		gl_ReperArme(aligne, dir);
+
+		glPushMatrix();
+
+		// Repere de la PEAU : un deplacement du modele vers le modele
+		// anime. L'arme y suit la main en position ET en rotation, sans
+		// heriter de l'orientation arbitraire du repere de l'os.
+		glMultMatrixf(joint->m_skin.m_matrix);
+		glTranslatef(repos[12], repos[13], repos[14]);
+
+		// L'axe du canon se couche sur l'axe du bras, puis le roulis
+		// oriente la crosse dans la main.
+		glMultMatrixf(aligne);
+		// Le roulis, plus une correction PAR ARME.
+		//
+		// gunhandrot est regle pour les armes a feu, dont le canon
+		// prolonge l'avant-bras. La massue n'a ni canon ni crosse :
+		// c'est un manche que l'on tient par le bout, et le meme roulis
+		// la met en travers du bras. Une arme qui n'est pas un fusil
+		// n'a aucune raison de se tenir comme un fusil.
+		glRotatef(gunhandrot.value
+			+ ((arme == SABRE) ? armemassuerot.value : 0.0f),
+			1.0f, 0.0f, 0.0f);
+			// Echelle et prise exprimees en FRACTION de la longueur de
+		// l'arme, jamais en unites absolues : c'est ce qui fait qu'un
+		// meme reglage vaut pour le tromblon comme pour l'arbalete.
+		{
+			float	longueur = gl_LongueurArme(arme);
+			float	e = gunhandsize.value * 41.2f / longueur;
+
+			glScalef(e, e, e);
+
+			// La crosse dans la main : on recule d'une demi longueur,
+			// moins une marge pour que la prise morde un peu.
+			glTranslatef(-(longueur * 0.5f - 4.5f) + gunhandx.value,
+				gunhandy.value, gunhandz.value);
+
+			// Et l'on couche le bon axe du MODELE sur X.
+			//
+			// Tout ce qui precede suppose une arme allongee sur X.
+			// Cette rotation est la derniere ecrite, donc la premiere
+			// appliquee aux sommets : elle remet le modele dans l'axe
+			// attendu avant que quoi que ce soit d'autre ne le touche.
+			{
+				int	axe = 0;
+
+				gl_MesureArme(arme, &axe);
+
+				if(axe == 1)
+					glRotatef(-90.0f, 0.0f, 0.0f, 1.0f);
+				else if(axe == 2)
+					glRotatef(90.0f, 0.0f, 1.0f, 0.0f);
+			}
+		}
+	}
+
+	{
+		float	tr, tg, tb;
+
+		gl_TeinteArme(arme, &tr, &tg, &tb);
+
+		for( ; f; f = f->Next)
+			gl_RenderFace(f, PlayerEnt, false, R * tr, G * tg, B * tb,
+				1.0f);
+	}
+
+	glPopMatrix();
+}
+
+
+// L'arme des creatures SANS MAIN, posee au dessus de la tete.
+//
+// Elle etait dessinee ici comme une entite ordinaire, avec des angles
+// d'Euler, tandis que la galerie passait par gl_ModeleOrienteRoule. Or
+// cette routine ne fait pas que tourner : elle corrige l'axe propre au
+// modele et ramene le milieu de la boite englobante sur le point vise.
+// Aucun reglage d'angle ne pouvait donc rattraper l'ecart — la massue
+// sortait couchee en travers de l'araignee alors qu'elle etait droite
+// dans la galerie.
+//
+// Les deux passent maintenant par ICI. La galerie cesse d'etre un
+// apercu qui ressemble au jeu pour en devenir un qui lui est identique
+// par construction.
+//
+// A l'appel, la matrice porte deja le repere de la creature : position,
+// cap et echelle. C'est vrai dans gl_DrawEntity comme dans la galerie,
+// et c'est ce qui rend le meme code valable des deux cotes.
+//
+//   pique  : inclinaison du canon, positif vers le haut
+//   baisse : abaissement, pour le balancement du coup
+void gl_ArmeSurTete(pEntity Ent, int arme, float pique, float baisse)
+{
+	float	pos[3] = { 0.0f, 0.0f, 0.0f };
+	float	dir[3] = { 0.0f, 0.0f, 1.0f };
+	float	l;
+
+	if(!Ent || arme <= 0)
+		return;
+
+	l = gl_LongueurArme(arme);
+
+	pos[1] = o_HauteurArmeTete(Ent->entity_id) - baisse;
+
+	// « pique » est un ANGLE, en degres, pas une pente.
+	//
+	// Je le versais tel quel dans le vecteur de direction, dont une
+	// composante vaut au plus un : vingt degres de regard donnaient un
+	// vecteur vingt fois plus haut que long, et l'arme se dressait a la
+	// verticale au dessus de la creature. Il faut en prendre le sinus.
+	dir[0] = 0.0f;
+	dir[1] = Sin(pique);
+	dir[2] = Cos(pique) * armetetesens.value;
+
+	gl_ModeleOrienteRoule(arme, pos, dir,
+		(l > 0.1f) ? (30.0f / l) : 1.0f, armeteteroll.value);
+}
+
+
 void gl_RenderEntity(pEntity Entity, pEntity PlayerEnt, float R, float G, float B)
 {
 	Face_t	*pCurr;
@@ -440,26 +934,52 @@ void gl_RenderEntity(pEntity Entity, pEntity PlayerEnt, float R, float G, float 
 	if(Entity->entity_id == DEPLA)
 	{
 		msk_draw(&gModel_depla, Entity,timing, R, G, B);
+
+		// Le Deplat porte une arme DU JEU, accrochee a sa main droite :
+		// le modele d'origine, pas une copie. Laquelle depend de ce
+		// qu'il a tire a sa naissance.
+		if(gunhand.value != 0.0f && o_ArmeDeCreature(Entity))
+			gl_ArmeSurOs(&gModel_depla, Entity, "handR",
+				o_ArmeDeCreature(Entity), PlayerEnt, R, G, B);
 		return;
 	}
 	else if(Entity->entity_id == MORBAK)
 	{
 		msk_draw(&gModel_morbak, Entity,timing, R, G, B);
+		gl_ArmeSurTete(Entity, Entity->mst_arme,
+			net_TangageDe(Entity) * netarmetang.value, 0.0f);
 		return;
 	}
 	else if(Entity->entity_id == ZEBAT)
 	{
 		msk_draw(&gModel_zebat, Entity,timing, R, G, B);
+		gl_ArmeSurTete(Entity, Entity->mst_arme,
+			net_TangageDe(Entity) * netarmetang.value, 0.0f);
 		return;
 	}
 	else if(Entity->entity_id == SUBZERAT)
 	{
 		msk_draw(&gModel_subzerat, Entity,timing, R, G, B);
+		gl_ArmeSurTete(Entity, Entity->mst_arme,
+			net_TangageDe(Entity) * netarmetang.value, 0.0f);
 		return;
 	}
 	else if(Entity->entity_id == ZEMUMMY)
 	{
 		msk_draw(&gModel_zemummy, Entity,timing, R, G, B);
+		gl_ArmeSurTete(Entity, Entity->mst_arme,
+			net_TangageDe(Entity) * netarmetang.value, 0.0f);
+		return;
+	}
+	else if(Entity->entity_id == FANTOME)
+	{
+		// En jeu comme dans la galerie : le fantome se dessine en
+		// spectre, additif et sans profondeur.
+		msk_spectre = true;
+		msk_draw(&gModel_fantome, Entity,timing, R, G, B);
+		msk_spectre = false;
+		gl_ArmeSurTete(Entity, Entity->mst_arme,
+			net_TangageDe(Entity) * netarmetang.value, 0.0f);
 		return;
 	}
 //	else if(Entity->entity_id == FIOLE1 ||
@@ -566,6 +1086,19 @@ void gl_RenderEntity(pEntity Entity, pEntity PlayerEnt, float R, float G, float 
 		}
 	}
 	
+	// Les lettres de HALLOWEEN portent leur propre shader : braise et or
+	// le jour, spectral la nuit, avec un halo de bord qui les detache du
+	// decor. Le programme est lie AUTOUR de la boucle — la reflexion
+	// d'environnement continue a etre soumise, son resultat est
+	// simplement remplace par le fragment.
+	hBool	lettre_shader = false;
+
+	if(Entity->entity_id >= H && Entity->entity_id <= N)
+	{
+		lettre_shader = blk_LettreBind(true);
+		gLettreSpectre = lettre_shader;
+	}
+
 	for(pCurr=FaceList ; pCurr ; pCurr = pCurr->Next)
 	{
 		if( Entity->entity_id >= H && Entity->entity_id <= N)
@@ -632,13 +1165,9 @@ void gl_RenderEntity(pEntity Entity, pEntity PlayerEnt, float R, float G, float 
 		if(pCurr->Type == FLAMES)
 		{
 			IsBlend = true;
-                    #ifdef H_MAC
-                        pCurr->blend_src = GL_ONE; //gl_GetBlendMode((int)bms.value);
-			pCurr->blend_dst = GL_ONE_MINUS_SRC_COLOR; //gl_GetBlendMode((int)bmd.value); 
-                    #else
-			pCurr->blend_src = GL_SRC_ALPHA;	//gl_GetBlendMode((int)bms.value);
-			pCurr->blend_dst = GL_DST_ALPHA;	//gl_GetBlendMode((int)bmd.value);
-                    #endif
+			// Additive blending: black becomes transparent, bright colors add
+			pCurr->blend_src = GL_ONE;
+			pCurr->blend_dst = GL_ONE;
 		}
 		switch(Entity->entity_id)
 		{
@@ -647,13 +1176,9 @@ void gl_RenderEntity(pEntity Entity, pEntity PlayerEnt, float R, float G, float 
 			case FIOLE3:
 			case EXPLOSION:
 			IsBlend = true;
-            #ifdef H_MAC
-            pCurr->blend_src = GL_ONE; 			//gl_GetBlendMode((int)bms.value);
-			pCurr->blend_dst = GL_ONE_MINUS_SRC_COLOR; 	//gl_GetBlendMode((int)bmd.value); 
-            #else
-			pCurr->blend_src = GL_ONE;			//gl_GetBlendMode((int)bms.value);
-			pCurr->blend_dst = GL_DST_ALPHA;		// gl_GetBlendMode((int)bmd.value);
-            #endif
+			// Additive blending for effects
+			pCurr->blend_src = GL_ONE;
+			pCurr->blend_dst = GL_ONE;
 			break;
 		}
 		
@@ -676,6 +1201,13 @@ void gl_RenderEntity(pEntity Entity, pEntity PlayerEnt, float R, float G, float 
 	//	if(m_Distance(Entity->ent_anim.Pos, gCamera.Pos) > 1500)
 	//		break;
 	}
+
+	if(lettre_shader)
+	{
+		blk_LettreBind(false);
+		gLettreSpectre = false;
+	}
+
 	gForceNoDepthTest = false;
 }
 
@@ -736,6 +1268,44 @@ void gl_DrawActionBrush(pFace FaceList, vect_t campos, vect_t Mov, vect_t Rot, v
 		glRotatef(Rot.Y, 0.0, 1.0, 0.0);
 		glRotatef(Rot.Z, 0.0, 0.0, 1.0);
 		glScalef(Siz.X,Siz.Y,Siz.Z);
+
+		// Mesure ponctuelle : Julien voit la composition de la nouvelle
+		// texture de porte tomber de travers. On veut la plage de
+		// coordonnees reellement utilisee, pas une supposition.
+		{
+			static int	dit = 0;
+
+			if(dit < 40)
+			{
+				pFace	f = FaceList;
+				float	u0 = 1e9f, u1 = -1e9f, v0 = 1e9f, v1 = -1e9f;
+				int	nf = 0, tex = -1;
+
+				while(f)
+				{
+					int	k;
+
+					tex = f->TextureID;
+					for(k = 0; k < f->NumberOfVertices; k++)
+					{
+						if(f->Vertice[k].U < u0) u0 = f->Vertice[k].U;
+						if(f->Vertice[k].U > u1) u1 = f->Vertice[k].U;
+						if(f->Vertice[k].V < v0) v0 = f->Vertice[k].V;
+						if(f->Vertice[k].V > v1) v1 = f->Vertice[k].V;
+					}
+					nf++;
+					f = f->Next;
+				}
+
+				dit++;
+				fprintf(stderr, "brosse: %d faces, texture %d (%s), "
+					"u[%.2f..%.2f] v[%.2f..%.2f]\n", nf, tex,
+					(tex >= 0 && tex < TEXTURELOADED)
+						? TextureList[tex].name : "?",
+					u0, u1, v0, v1);
+			}
+		}
+
 		gl_DrawFaces(FaceList,campos);
 	}
 	glPopMatrix();
@@ -964,8 +1534,46 @@ void gl_ChangeFOV(float fov)
 	else if(fov<40.0f)
 		fov = 40.0f;
 
-	aspect = (float)ScreenX[(int)videomode.value] / (float)ScreenY[(int)videomode.value];
-	glViewport(0, 0, ScreenX[(int)videomode.value], ScreenY[(int)videomode.value]);
+	int screenW = ScreenX[(int)videomode.value];
+	int screenH = ScreenY[(int)videomode.value];
+
+#ifdef __APPLE__
+	// On macOS, get the current viewport that was set by OpenGLRenderer::resizeWithWidth:AndHeight:
+	// This gives us the actual window/view dimensions
+	GLint viewport[4] = {0, 0, 0, 0};
+	glGetIntegerv(GL_VIEWPORT, viewport);
+
+	static int vpLogCount = 0;
+	if (vpLogCount < 5) {
+		printf("__APPLE__ viewport: %d x %d (hardcoded: %dx%d)\n",
+			viewport[2], viewport[3], screenW, screenH);
+		vpLogCount++;
+	}
+
+	// Use viewport dimensions if valid (set by OpenGLRenderer before this call)
+	if (viewport[2] > 0 && viewport[3] > 0) {
+		screenW = viewport[2];
+		screenH = viewport[3];
+		// Update global arrays so other code uses correct dimensions
+		ScreenX[(int)videomode.value] = screenW;
+		ScreenY[(int)videomode.value] = screenH;
+	}
+#endif
+
+	static int logCount = 0;
+	if(logCount < 5) {
+		printf("=== gl_ChangeFOV ===\n");
+		printf("videomode=%d, using: %dx%d\n",
+			(int)videomode.value, screenW, screenH);
+		logCount++;
+	}
+
+	aspect = (float)screenW / (float)screenH;
+#ifndef __APPLE__
+	// On non-macOS, set the viewport here
+	// On macOS, viewport is already set by OpenGLRenderer::resizeWithWidth:AndHeight:
+	glViewport(0, 0, screenW, screenH);
+#endif
 	glMatrixMode(GL_PROJECTION);
 	glLoadIdentity();
 
@@ -997,7 +1605,11 @@ void gl_ClearScreen()
 	}
 
 	// HACK
-	if(ProgramState == PS_GAME && gMapIntro == false)
+	// Le moteur ne nettoie pas la couleur en jeu : il compte sur le
+	// decor BSP pour recouvrir tout l'ecran. En mode cubise ce decor
+	// n'est plus dessine, et le vide garde alors l'image de la frame
+	// precedente — d'ou la bouillie de pixels. On nettoie donc.
+	if(ProgramState == PS_GAME && gMapIntro == false && blockonly.value == 0.0f)
 	{
 		glClear(GL_DEPTH_BUFFER_BIT);
 	}
@@ -1010,8 +1622,30 @@ void gl_ClearScreen()
 
 void gl_SwapBuffer()
 {
+	// Le reseau, une fois par image.
+	//
+	// Ici et pas ailleurs : c'est le seul point que TOUTES les images
+	// traversent, quel que soit l'ecran. Place dans GameProcess, le
+	// pompage n'etait appele qu'une poignee de fois hors partie, les
+	// menus tournant dans leur propre boucle : l'annonce au serveur de
+	// rendez-vous ne partait donc jamais, alors que c'est justement
+	// depuis le menu qu'on ouvre une partie et qu'on attend du monde.
+	//
+	// Les deux appels ne font rien tant qu'aucune partie n'est ouverte.
+	net_udp_Process();
+	net_PretProcess();
+	net_AvatarsProcess();
+
 	if(gIsServer && net_dedicated.value)
 		return;
+
+	// Chemin de rendu moderne (VBO + shaders). Dessine en dernier, par
+	// dessus la scene fixed-function. Voir ROADMAP.md, phase 0.
+	gfx_DrawSmokeTest();
+
+	// Viseur et vignette : ici et pas avant, car la vignette efface le
+	// tampon de profondeur.
+	blk_DrawOverlay();
 	/*
 	if(ProgramState != PS_LOGO)
 	{
@@ -1028,10 +1662,7 @@ void gl_SwapBuffer()
 #endif
 
 #ifdef H_LINUX
-	//glutSwapBuffers();
-//	sys_SwapBufferGLX();
-
-	SDL_GL_SwapBuffers();
+	SDL_GL_SwapWindow(sdlWindow);
 #endif
 
 }
@@ -1044,8 +1675,23 @@ void gl_LoadSurfaceTexture(byte *surf, uint sformat, uint scolor_format1, uint s
 	//glGenTextures(1, &tid);
 	glBindTexture(GL_TEXTURE_2D, tid);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_NEAREST);
-	glTexParameteri(GL_TEXTURE_2D, GL_GENERATE_MIPMAP, GL_TRUE);
+
+	// La police n'a pas de mipmap. Depuis qu'elle est en 1024, ses
+	// glyphes font 64 texels pour environ 28 pixels a l'ecran : le
+	// texte est donc REDUIT, et la carte choisissait un niveau de
+	// mipmap deja flou. C'est ce halo que Julien voit. Sans mipmap,
+	// l'echantillonnage se fait sur l'image pleine et le trait reste
+	// net.
+	if(id >= 0 && id < TEXTURELOADED && strstr(TextureList[id].name, "font"))
+	{
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_GENERATE_MIPMAP, GL_FALSE);
+	}
+	else
+	{
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D, GL_GENERATE_MIPMAP, GL_TRUE);
+	}
 	
 //	gluBuild2DMipmaps(GL_TEXTURE_2D, scolor_format1, w, h, scolor_format2, sformat, surf);
 	glTexImage2D( GL_TEXTURE_2D,0, scolor_format1, w, h, 0, scolor_format2, sformat, surf );

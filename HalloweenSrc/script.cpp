@@ -1065,9 +1065,9 @@ hBool ProcessScriptFile(char *path)
 #ifdef H_MAC
 	p = KMiscTools::makeFilePath(path);
 	m_ConsPrint("### Load script: %s\n", p);
-	file = fopen(p, "r"); // r+b
+	file = fopen(p, "rb");
 #else
-	file = fopen(path,"r+b");
+	file = fopen(path,"rb");
 #endif
 	
 	if(!file) {

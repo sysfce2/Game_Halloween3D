@@ -15,23 +15,58 @@
 
 -(instancetype) init
 {
-	// Create a screen-sized window on the display you want to take over
-	NSRect screenRect = [[NSScreen mainScreen] frame];
+	// Get the visible screen area (excluding menu bar and dock)
+	NSRect visibleRect = [[NSScreen mainScreen] visibleFrame];
+	NSRect fullScreenRect = [[NSScreen mainScreen] frame];
 
-	// Initialize the window making it size of the screen and borderless
-	self = [super initWithContentRect:screenRect
+	// Calculate window size that fits within the visible area
+	// Leave some margin for the title bar and padding
+	CGFloat titleBarHeight = 22.0; // Standard macOS title bar height
+	CGFloat padding = 20.0; // Some padding from screen edges
+
+	CGFloat maxWidth = visibleRect.size.width - padding * 2;
+	CGFloat maxHeight = visibleRect.size.height - titleBarHeight - padding * 2;
+
+	// Start with the visible frame size, but constrain to available space
+	CGFloat windowWidth = MIN(fullScreenRect.size.width, maxWidth);
+	CGFloat windowHeight = MIN(fullScreenRect.size.height, maxHeight);
+
+	// Maintain 16:9 aspect ratio if we need to scale down
+	CGFloat targetAspect = 16.0 / 9.0;
+	CGFloat currentAspect = windowWidth / windowHeight;
+
+	if (currentAspect > targetAspect) {
+		// Width is too wide, constrain by height
+		windowWidth = windowHeight * targetAspect;
+	} else {
+		// Height is too tall, constrain by width
+		windowHeight = windowWidth / targetAspect;
+	}
+
+	// Center the window on screen
+	CGFloat windowX = visibleRect.origin.x + (visibleRect.size.width - windowWidth) / 2;
+	CGFloat windowY = visibleRect.origin.y + (visibleRect.size.height - windowHeight) / 2;
+
+	NSRect windowRect = NSMakeRect(windowX, windowY, windowWidth, windowHeight);
+
+	NSLog(@"Screen visible: %.0fx%.0f, Window: %.0fx%.0f at (%.0f, %.0f)",
+		  visibleRect.size.width, visibleRect.size.height,
+		  windowWidth, windowHeight, windowX, windowY);
+
+	// Initialize the window with the calculated size
+	self = [super initWithContentRect:windowRect
 							styleMask:NSTitledWindowMask | NSClosableWindowMask
 							  backing:NSBackingStoreBuffered
 								defer:YES];
 
-	// Set the window level to be above the menu bar to cover everything else
-	[self setLevel:NSMainMenuWindowLevel+1];
+	// Set the window level to normal (not above menu bar for windowed mode)
+	[self setLevel:NSNormalWindowLevel];
 
 	// Set opaque
 	[self setOpaque:YES];
 
 	// Hide this when user switches to another window (or app)
-	[self setHidesOnDeactivate:YES];
+	[self setHidesOnDeactivate:NO];
 
 	return self;
 }

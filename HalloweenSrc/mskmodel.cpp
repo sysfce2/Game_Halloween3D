@@ -46,7 +46,391 @@ int stricmp( const char *s1, const char *s2 )
 
 
 
+/* ---------------------------------------------------------------------
+   Lecture du format H3D, successeur du .ms3d.
+
+   Il remplit exactement la meme structure Model : tout ce qui suit —
+   animation, peau, dessin — ne sait pas de quel format vient ce qu'il
+   manipule, et n'a pas a le savoir.
+
+   Ce que ce format apporte et que le .ms3d refusait : le maillage ecrit
+   une fois au lieu de quatre, un nombre libre d'animations nommees, et
+   jusqu'a quatre os ponderes par sommet.
+
+   La convention de la pose de repos est INCHANGEE — translation plus
+   triplet d'Euler XYZ, celle de m_Matrix_setRotationRadians. C'etait le
+   but : garder l'arithmetique du moteur, qui fonctionne depuis 2001, et
+   ne changer que ce qui bloquait.
+   --------------------------------------------------------------------- */
+
+#define H3D_NOM		64
+#define H3D_CHEMIN	128
+
+static byte *h3d_Lit(void *dst, byte *p, int taille)
+{
+	memcpy(dst, p, taille);
+	return p + taille;
+}
+
+
+hBool msk_LoadH3D(Model *model, char *chemin)
+{
+	FILE		*file;
+	byte		*buf, *p;
+	long		taille;
+	unsigned int	nb_mat, nb_os, nb_vert, nb_tri, nb_anim;
+	unsigned int	i, j, k, a;
+	char		nom[H3D_NOM], texture[H3D_CHEMIN];
+	char		nomtex[255];
+	int		*compte_par_mat;
+
+	file = fopen(chemin, "rb");
+	if(file == NULL)
+		return false;
+
+	fseek(file, 0, SEEK_END);
+	taille = ftell(file);
+	fseek(file, 0, SEEK_SET);
+
+	if(taille < 8)
+	{
+		fclose(file);
+		return false;
+	}
+
+	buf = (byte *)s_malloc(taille);
+	if(fread(buf, 1, taille, file) != (size_t)taille)
+	{
+		fclose(file);
+		s_free(buf);
+		return false;
+	}
+	fclose(file);
+
+	if(memcmp(buf, "H3DMODL1", 8) != 0)
+	{
+		m_ConsPrint((char *)"%s : signature H3D absente\n", chemin);
+		s_free(buf);
+		return false;
+	}
+
+	p = buf + 8;
+
+	//	Materiaux
+	p = h3d_Lit(&nb_mat, p, 4);
+	model->m_numMaterials = (int)nb_mat;
+	model->m_pMaterials = (Material *)s_malloc(sizeof(Material) * (nb_mat ? nb_mat : 1));
+	memset(model->m_pMaterials, 0, sizeof(Material) * (nb_mat ? nb_mat : 1));
+
+	for(i = 0; i < nb_mat; i++)
+	{
+		p = h3d_Lit(nom, p, H3D_NOM);
+		p = h3d_Lit(texture, p, H3D_CHEMIN);
+
+		model->m_pMaterials[i].m_pTextureFilename =
+			(char *)s_malloc(strlen(texture) + 1);
+		strcpy(model->m_pMaterials[i].m_pTextureFilename, texture);
+
+		if(texture[0])
+		{
+			fs_GetFileNameFromPath(model->m_pMaterials[i].m_pTextureFilename,
+				nomtex);
+			model->m_pMaterials[i].m_texture =
+				im_Load(nomtex, -1, (int)picmip.value, false);
+		}
+		else
+			model->m_pMaterials[i].m_texture = -1;
+	}
+
+	//	Os : lus une fois, recopies dans chaque animation. C'est la
+	//	structure du moteur qui le demande — chaque Anim porte sa
+	//	propre copie du squelette.
+	p = h3d_Lit(&nb_os, p, 4);
+
+	{
+		int	*parents = (int *)s_malloc(sizeof(int) * (nb_os ? nb_os : 1));
+		char	*noms = (char *)s_malloc(H3D_NOM * (nb_os ? nb_os : 1));
+		float	*rots = (float *)s_malloc(sizeof(float) * 3 * (nb_os ? nb_os : 1));
+		float	*poss = (float *)s_malloc(sizeof(float) * 3 * (nb_os ? nb_os : 1));
+
+		for(i = 0; i < nb_os; i++)
+		{
+			p = h3d_Lit(&noms[i * H3D_NOM], p, H3D_NOM);
+			p = h3d_Lit(&parents[i], p, 4);
+			p = h3d_Lit(&rots[i * 3], p, 12);
+			p = h3d_Lit(&poss[i * 3], p, 12);
+		}
+
+		//	Sommets
+		p = h3d_Lit(&nb_vert, p, 4);
+		model->m_numVertices = (int)nb_vert;
+		model->m_pVertices = (Vertex *)s_malloc(sizeof(Vertex) * (nb_vert ? nb_vert : 1));
+		memset(model->m_pVertices, 0, sizeof(Vertex) * (nb_vert ? nb_vert : 1));
+
+		//	Normales et UV appartiennent au sommet dans ce format ; le
+		//	moteur les veut par coin de triangle. On les garde de cote
+		//	le temps de lire les triangles.
+		{
+			float	*nrm = (float *)s_malloc(sizeof(float) * 3 * (nb_vert ? nb_vert : 1));
+			float	*uv = (float *)s_malloc(sizeof(float) * 2 * (nb_vert ? nb_vert : 1));
+
+			for(i = 0; i < nb_vert; i++)
+			{
+				p = h3d_Lit(model->m_pVertices[i].m_location, p, 12);
+				p = h3d_Lit(&nrm[i * 3], p, 12);
+				p = h3d_Lit(&uv[i * 2], p, 8);
+				p = h3d_Lit(model->m_pVertices[i].m_bones, p, 4 * MSK_MAX_POIDS);
+				p = h3d_Lit(model->m_pVertices[i].m_weights, p, 4 * MSK_MAX_POIDS);
+
+				model->m_pVertices[i].m_boneID =
+					(char)model->m_pVertices[i].m_bones[0];
+			}
+
+			//	Triangles
+			p = h3d_Lit(&nb_tri, p, 4);
+			model->m_numTriangles = (int)nb_tri;
+			model->m_pTriangles = (Triangle *)s_malloc(sizeof(Triangle) * (nb_tri ? nb_tri : 1));
+			memset(model->m_pTriangles, 0, sizeof(Triangle) * (nb_tri ? nb_tri : 1));
+
+			compte_par_mat = (int *)s_malloc(sizeof(int) * (nb_mat ? nb_mat : 1));
+			memset(compte_par_mat, 0, sizeof(int) * (nb_mat ? nb_mat : 1));
+
+			{
+				int	*mat_de_tri = (int *)s_malloc(sizeof(int) * (nb_tri ? nb_tri : 1));
+
+				for(i = 0; i < nb_tri; i++)
+				{
+					unsigned int	idx[3];
+					int		mat;
+
+					p = h3d_Lit(idx, p, 12);
+					p = h3d_Lit(&mat, p, 4);
+
+					for(k = 0; k < 3; k++)
+					{
+						model->m_pTriangles[i].m_vertexIndices[k] = (int)idx[k];
+						model->m_pTriangles[i].m_vertexNormals[k][0] = nrm[idx[k] * 3 + 0];
+						model->m_pTriangles[i].m_vertexNormals[k][1] = nrm[idx[k] * 3 + 1];
+						model->m_pTriangles[i].m_vertexNormals[k][2] = nrm[idx[k] * 3 + 2];
+						model->m_pTriangles[i].m_s[k] = uv[idx[k] * 2 + 0];
+						model->m_pTriangles[i].m_t[k] = uv[idx[k] * 2 + 1];
+					}
+
+					mat_de_tri[i] = mat;
+					if(mat >= 0 && (unsigned int)mat < nb_mat)
+						compte_par_mat[mat]++;
+				}
+
+				//	Un groupe de dessin par materiau : c'est ce que le
+				//	moteur appelle un Mesh, et ce qui evite de rebinder
+				//	une texture par triangle.
+				model->m_numMeshes = (int)(nb_mat ? nb_mat : 1);
+				model->m_pMeshes = (Mesh *)s_malloc(sizeof(Mesh) * model->m_numMeshes);
+				memset(model->m_pMeshes, 0, sizeof(Mesh) * model->m_numMeshes);
+
+				for(i = 0; i < nb_mat; i++)
+				{
+					model->m_pMeshes[i].m_materialIndex = (int)i;
+					model->m_pMeshes[i].m_numTriangles = compte_par_mat[i];
+					model->m_pMeshes[i].m_pTriangleIndices =
+						(int *)s_malloc(sizeof(int) * (compte_par_mat[i] ? compte_par_mat[i] : 1));
+					compte_par_mat[i] = 0;
+				}
+
+				for(i = 0; i < nb_tri; i++)
+				{
+					int	mat = mat_de_tri[i];
+
+					if(mat < 0 || (unsigned int)mat >= nb_mat)
+						continue;
+					model->m_pMeshes[mat].m_pTriangleIndices[compte_par_mat[mat]++] = (int)i;
+				}
+
+				s_free(mat_de_tri);
+			}
+
+			s_free(nrm);
+			s_free(uv);
+		}
+
+		//	Animations
+		p = h3d_Lit(&nb_anim, p, 4);
+
+		for(a = 0; a < nb_anim; a++)
+		{
+			Anim	*anim;
+			float	fps;
+			unsigned int	images;
+			byte	boucle, pad[3];
+
+			p = h3d_Lit(nom, p, H3D_NOM);
+			p = h3d_Lit(&fps, p, 4);
+			p = h3d_Lit(&images, p, 4);
+			p = h3d_Lit(&boucle, p, 1);
+			p = h3d_Lit(pad, p, 3);
+
+			if(a >= MAX_ANIMMODEL)
+			{
+				m_ConsPrint((char *)"%s : plus de %d animations, le reste est ignore\n",
+					chemin, MAX_ANIMMODEL);
+				break;
+			}
+
+			anim = (Anim *)s_malloc(sizeof(Anim));
+			memset(anim, 0, sizeof(Anim));
+			anim->m_numJoints = (int)nb_os;
+			anim->m_pTimer = (Timer *)s_malloc(sizeof(Timer));
+			memset(anim->m_pTimer, 0, sizeof(Timer));
+			anim->m_looping = boucle ? true : false;
+			anim->m_totalTime = ((float)images * 1000.0f) / (fps > 0.0f ? fps : 24.0f);
+			anim->m_pJoints = (Joint *)s_malloc(sizeof(Joint) * (nb_os ? nb_os : 1));
+			memset(anim->m_pJoints, 0, sizeof(Joint) * (nb_os ? nb_os : 1));
+
+			model->BoneAnim[0][a] = anim;
+
+			for(i = 0; i < nb_os; i++)
+			{
+				unsigned short	nb_rot, nb_pos;
+				Joint		*joint = &anim->m_pJoints[i];
+
+				strncpy(joint->m_name, &noms[i * H3D_NOM], 31);
+				joint->m_parent = parents[i];
+				memcpy(joint->m_localRotation, &rots[i * 3], 12);
+				memcpy(joint->m_localTranslation, &poss[i * 3], 12);
+
+				p = h3d_Lit(&nb_rot, p, 2);
+				p = h3d_Lit(&nb_pos, p, 2);
+
+				joint->m_numRotationKeyframes = nb_rot;
+				joint->m_pRotationKeyframes = (Kframe *)s_malloc(sizeof(Kframe) * (nb_rot ? nb_rot : 1));
+				joint->m_numTranslationKeyframes = nb_pos;
+				joint->m_pTranslationKeyframes = (Kframe *)s_malloc(sizeof(Kframe) * (nb_pos ? nb_pos : 1));
+
+				for(j = 0; j < nb_rot; j++)
+				{
+					float	temps, par[3];
+
+					p = h3d_Lit(&temps, p, 4);
+					p = h3d_Lit(par, p, 12);
+					joint->m_pRotationKeyframes[j].m_jointIndex = (int)i;
+					// Le moteur compte en millisecondes.
+					joint->m_pRotationKeyframes[j].m_time = temps * 1000.0f;
+					memcpy(joint->m_pRotationKeyframes[j].m_parameter, par, 12);
+				}
+
+				for(j = 0; j < nb_pos; j++)
+				{
+					float	temps, par[3];
+
+					p = h3d_Lit(&temps, p, 4);
+					p = h3d_Lit(par, p, 12);
+					joint->m_pTranslationKeyframes[j].m_jointIndex = (int)i;
+					joint->m_pTranslationKeyframes[j].m_time = temps * 1000.0f;
+					memcpy(joint->m_pTranslationKeyframes[j].m_parameter, par, 12);
+				}
+			}
+
+			msk_setupJoints(model, (int)a);
+			model->m_indexBoneAnim[0]++;
+		}
+
+		s_free(noms);
+		s_free(parents);
+		s_free(rots);
+		s_free(poss);
+	}
+
+	s_free(compte_par_mat);
+	s_free(buf);
+
+	model->m_indexBoneAnim[0] = 0;
+
+	m_ConsPrint((char *)"H3D: %s, %d sommets, %d os, %d animations\n",
+		chemin, model->m_numVertices, (int)nb_os, (int)nb_anim);
+
+	return true;
+}
+
+
+// Charge la creature en ignorant le .h3d, c'est a dire telle qu'elle
+// etait en 2001. C'est la reference « avant » du visualiseur : elle ne
+// doit jamais bouger, sinon comparer ne veut plus rien dire.
+hBool msk_LoadMS3D(Model *msk_model, char *name)
+{
+	return msk_LoadDataChemin(msk_model, name, name, false);
+}
+
+
+// Index d'un os d'apres son nom, -1 s'il n'existe pas. C'est ce qui
+// permet d'accrocher une arme a une main sans coder un numero en dur.
+// Position animee d'un os, en espace MODELE. Sert a faire partir un tir
+// de la gueule d'une arme plutot que du nombril de la creature.
+hBool msk_PositionOs(Model *model, int maID, const char *nom, float out[3])
+{
+	Anim	*anim;
+	int	i;
+
+	i = msk_TrouveOs(model, maID, nom);
+	if(i < 0)
+		return false;
+
+	anim = model->BoneAnim[maID][model->m_indexBoneAnim[maID]];
+
+	// La colonne de translation de m_final : ou l'os se trouve
+	// maintenant, animation comprise.
+	out[0] = anim->m_pJoints[i].m_final.m_matrix[12];
+	out[1] = anim->m_pJoints[i].m_final.m_matrix[13];
+	out[2] = anim->m_pJoints[i].m_final.m_matrix[14];
+	return true;
+}
+
+
+int msk_TrouveOs(Model *model, int maID, const char *nom)
+{
+	Anim	*anim;
+	int	i;
+
+	if(maID < 0 || maID >= MAX_CLONEMODEL)
+		return -1;
+
+	anim = model->BoneAnim[maID][model->m_indexBoneAnim[maID]];
+	if(anim == NULL)
+		return -1;
+
+	for(i = 0; i < anim->m_numJoints; i++)
+		if(stricmp(anim->m_pJoints[i].m_name, nom) == 0)
+			return i;
+
+	return -1;
+}
+
+
 hBool msk_LoadData(Model *msk_model, char *name)
+{
+	return msk_LoadDataChemin(msk_model, name, name, true);
+}
+
+
+// Meme chargement, depuis un sous dossier de system/model. Sert au
+// visualiseur : il compare les creatures d'origine a celles qui sont
+// repassees par Blender, sans toucher aux premieres.
+hBool msk_LoadDataFrom(Model *msk_model, char *name, const char *sous)
+{
+	char	chemin[256];
+
+	if(sous == NULL || sous[0] == '\0')
+		return msk_LoadData(msk_model, name);
+
+	sprintf(chemin, "%s%s", sous, name);
+	return msk_LoadDataChemin(msk_model, chemin, name, true);
+}
+
+
+// dossier : le repertoire sous system/model. name : le prefixe des
+// fichiers. Les deux coincident pour les creatures d'origine, et
+// different des qu'on charge une variante.
+hBool msk_LoadDataChemin(Model *msk_model, char *dossier, char *name,
+	hBool h3d_permis)
 {
 	char	path_model[256];
 	char	path_run[256];
@@ -63,10 +447,31 @@ hBool msk_LoadData(Model *msk_model, char *name)
 	memset(path_attack,0,256);
 	memset(path_die,0,256);
 
-	sprintf(path_model,"%s%s%s%s%s%s",SYSDIR,MDLDIR,name,"/",name,".ms3d");
-	sprintf(path_run,"%s%s%s%s%s%s",SYSDIR,MDLDIR,name,"/",name,"_run.ms3d");
-	sprintf(path_attack,"%s%s%s%s%s%s",SYSDIR,MDLDIR,name,"/",name,"_attack.ms3d");
-	sprintf(path_die,"%s%s%s%s%s%s",SYSDIR,MDLDIR,name,"/",name,"_die.ms3d");
+	// Le format successeur d'abord : un seul fichier, N animations,
+	// des sommets a plusieurs os. On retombe sur les quatre .ms3d
+	// s'il n'existe pas, si bien qu'une creature non encore
+	// convertie continue de fonctionner sans rien changer.
+	if(h3d_permis)
+	{
+		char	path_h3d[256];
+
+		sprintf(path_h3d,"%s%s%s%s%s%s",SYSDIR,MDLDIR,dossier,"/",name,".h3d");
+
+#ifdef H_MAC
+		msk_InitModel(msk_model);
+		if(msk_LoadH3D(msk_model, KMiscTools::makeFilePath(path_h3d)))
+			return true;
+#else
+		msk_InitModel(msk_model);
+		if(msk_LoadH3D(msk_model, path_h3d))
+			return true;
+#endif
+	}
+
+	sprintf(path_model,"%s%s%s%s%s%s",SYSDIR,MDLDIR,dossier,"/",name,".ms3d");
+	sprintf(path_run,"%s%s%s%s%s%s",SYSDIR,MDLDIR,dossier,"/",name,"_run.ms3d");
+	sprintf(path_attack,"%s%s%s%s%s%s",SYSDIR,MDLDIR,dossier,"/",name,"_attack.ms3d");
+	sprintf(path_die,"%s%s%s%s%s%s",SYSDIR,MDLDIR,dossier,"/",name,"_die.ms3d");
 
 	msk_InitModel(msk_model);
 	res_model = msk_LoadModel(msk_model,path_model,true);
@@ -147,9 +552,9 @@ hBool msk_LoadModel(Model *MilkshapeModel, char *filename, hBool LoadMesh)
 
 #ifdef H_MAC
 	filename = KMiscTools::makeFilePath(filename);
-	file = fopen(filename,"r");
+	file = fopen(filename,"rb");
 #else
-	file = fopen(filename,"r+b");
+	file = fopen(filename,"rb");
 #endif
 
 	if(file==NULL)
@@ -201,6 +606,21 @@ hBool msk_LoadModel(Model *MilkshapeModel, char *filename, hBool LoadMesh)
 		if(LoadMesh)
 		{
 			MilkshapeModel->m_pVertices[i].m_boneID = pVertex->m_boneID;
+
+			// Le .ms3d ne connait qu'un os par sommet. On le range
+			// dans la premiere influence, poids plein : le melange
+			// pondere se reduit alors exactement a l'ancien calcul.
+			{
+				int	w;
+
+				MilkshapeModel->m_pVertices[i].m_bones[0] = pVertex->m_boneID;
+				MilkshapeModel->m_pVertices[i].m_weights[0] = 1.0f;
+				for(w = 1; w < MSK_MAX_POIDS; w++)
+				{
+					MilkshapeModel->m_pVertices[i].m_bones[w] = -1;
+					MilkshapeModel->m_pVertices[i].m_weights[w] = 0.0f;
+				}
+			}
                         
 #if BYTE_ORDER == BIG_ENDIAN
                     for(loopvar=0; loopvar<3; loopvar++)
@@ -489,6 +909,8 @@ hBool msk_LoadModel(Model *MilkshapeModel, char *filename, hBool LoadMesh)
 
 		memcpy( MilkshapeModel->BoneAnim[maID][AnimINDEX]->m_pJoints[i].m_localRotation, pJoint2->m_rotation, sizeof(float)*3);
 		memcpy( MilkshapeModel->BoneAnim[maID][AnimINDEX]->m_pJoints[i].m_localTranslation, pJoint2->m_translation, sizeof(float)*3);
+		strncpy(MilkshapeModel->BoneAnim[maID][AnimINDEX]->m_pJoints[i].m_name,
+			pJoint2->m_name, 31);
 		MilkshapeModel->BoneAnim[maID][AnimINDEX]->m_pJoints[i].m_parent = parentIndex;
 		MilkshapeModel->BoneAnim[maID][AnimINDEX]->m_pJoints[i].m_numRotationKeyframes = pJoint2->m_numRotationKeyframes;
 		MilkshapeModel->BoneAnim[maID][AnimINDEX]->m_pJoints[i].m_pRotationKeyframes = (Kframe*)s_malloc(sizeof(Kframe)*pJoint2->m_numRotationKeyframes);
@@ -560,6 +982,31 @@ void msk_setJointKeyframe(Model *model, int jointIndex, int keyframeIndex, int a
 	memcpy(keyframe->m_parameter,parameter,sizeof(float)*3);
 }
 
+// Inverse d'une matrice rigide : la transposee de la rotation, et la
+// translation ramenee dedans. Pas de cas general a traiter, ces matrices
+// ne portent jamais d'echelle.
+static void msk_InverseRigide(Matrix *out, const Matrix *m)
+{
+	int	l, c;
+	float	t[3];
+
+	m_Matrix_Identity(out->m_matrix);
+
+	for(c = 0; c < 3; c++)
+		for(l = 0; l < 3; l++)
+			out->m_matrix[c * 4 + l] = m->m_matrix[l * 4 + c];
+
+	t[0] = m->m_matrix[12];
+	t[1] = m->m_matrix[13];
+	t[2] = m->m_matrix[14];
+
+	for(l = 0; l < 3; l++)
+		out->m_matrix[12 + l] = -(out->m_matrix[l] * t[0]
+					+ out->m_matrix[4 + l] * t[1]
+					+ out->m_matrix[8 + l] * t[2]);
+}
+
+
 void msk_setupJoints(Model *model, int animIndex)
 {
 	int		i;
@@ -583,18 +1030,27 @@ void msk_setupJoints(Model *model, int animIndex)
 			m_Matrix_set(&joint->m_absolute, joint->m_relative.m_matrix);
 	}
 
-	if(animIndex == 0)
-	for(i=0 ; i<model->m_numVertices; i++)
+	// Les sommets ne sont plus ramenes en espace d'os : ils restent en
+	// espace modele, et c'est l'INVERSE de la pose de repos qu'on garde.
+	//
+	// C'est la meme chose ecrite autrement — final x (absolu^-1 x v) vaut
+	// (final x absolu^-1) x v — mais cette forme la sait melanger
+	// plusieurs os, ce que l'autre ne pouvait pas.
+	for(i=0 ; i<model->BoneAnim[0][animIndex]->m_numJoints ; i++)
 	{
-		vertex = &(model->m_pVertices[i]);
+		joint = &(model->BoneAnim[0][animIndex]->m_pJoints[i]);
+		msk_InverseRigide(&joint->m_absolute_inv, &joint->m_absolute);
 
-		if(vertex->m_boneID != -1)
-		{
-			matrix = model->BoneAnim[0][animIndex]->m_pJoints[(int)vertex->m_boneID].m_absolute;
-			m_Matrix_inverseTranslateVect(&matrix,vertex->m_location);
-			m_Matrix_inverseRotateVect(&matrix,vertex->m_location);
-		}
+		// La matrice de peau n'est calculee qu'en fin d'animation.
+		// Tant qu'aucune n'a tourne elle valait zero, et le modele
+		// s'ecrasait sur l'origine — plus aucun monstre a l'ecran.
+		// L'identite est la bonne valeur de depart : elle laisse le
+		// maillage dans sa pose de repos.
+		m_Matrix_Identity(joint->m_skin.m_matrix);
 	}
+
+	(void)vertex;
+	(void)matrix;
 }
 
 void msk_GetModelBound(Model *model, int ID)
@@ -635,8 +1091,12 @@ void msk_GetModelBound(Model *model, int ID)
 			{
 				triangleIndex = pTri.m_vertexIndices[k];
 
-				final = model->BoneAnim[maID][0]->m_pJoints[(int)model->m_pVertices[triangleIndex].m_boneID].m_final;				
-						
+				// Les bornes gardent volontairement le calcul d'avant,
+				// os unique et m_final : elles servent a la collision, et
+				// les changer ici modifierait le jeu sans qu'on l'ait
+				// demande.
+				final = model->BoneAnim[maID][0]->m_pJoints[(int)model->m_pVertices[triangleIndex].m_boneID].m_final;
+
 				newVertex.m_vector[0] = model->m_pVertices[triangleIndex].m_location[0];
 				newVertex.m_vector[1] = model->m_pVertices[triangleIndex].m_location[1];
 				newVertex.m_vector[2] = model->m_pVertices[triangleIndex].m_location[2];
@@ -694,6 +1154,8 @@ int msk_cloneAnimModelData(Model *Model)
 		for(i=0 ; i<Model->BoneAnim[maID1][k]->m_numJoints ; i++)
 		{
 			Model->BoneAnim[maID2][k]->m_pJoints[i].m_parent = Model->BoneAnim[maID1][k]->m_pJoints[i].m_parent;
+			strncpy(Model->BoneAnim[maID2][k]->m_pJoints[i].m_name,
+				Model->BoneAnim[maID1][k]->m_pJoints[i].m_name, 31);
 			Model->BoneAnim[maID2][k]->m_pJoints[i].m_currentTranslationKeyframe = Model->BoneAnim[maID1][k]->m_pJoints[i].m_currentTranslationKeyframe;
 			Model->BoneAnim[maID2][k]->m_pJoints[i].m_currentRotationKeyframe = Model->BoneAnim[maID1][k]->m_pJoints[i].m_currentRotationKeyframe;
 			Model->BoneAnim[maID2][k]->m_pJoints[i].m_numRotationKeyframes = Model->BoneAnim[maID1][k]->m_pJoints[i].m_numRotationKeyframes;
@@ -713,6 +1175,13 @@ int msk_cloneAnimModelData(Model *Model)
 				Model->BoneAnim[maID2][k]->m_pJoints[i].m_absolute.m_matrix[j] = Model->BoneAnim[maID1][k]->m_pJoints[i].m_absolute.m_matrix[j];
 				Model->BoneAnim[maID2][k]->m_pJoints[i].m_relative.m_matrix[j] = Model->BoneAnim[maID1][k]->m_pJoints[i].m_relative.m_matrix[j];
 				Model->BoneAnim[maID2][k]->m_pJoints[i].m_final.m_matrix[j] = Model->BoneAnim[maID1][k]->m_pJoints[i].m_final.m_matrix[j];
+				// Sans cette ligne, l'inverse de la pose de repos restait a
+				// zero sur les clones — et comme chaque monstre du jeu est un
+				// clone, tous se seraient effondres sur l'origine. Le
+				// visualiseur, lui, montre l'exemplaire 0 : il n'aurait rien
+				// laisse voir.
+				Model->BoneAnim[maID2][k]->m_pJoints[i].m_absolute_inv.m_matrix[j] = Model->BoneAnim[maID1][k]->m_pJoints[i].m_absolute_inv.m_matrix[j];
+				Model->BoneAnim[maID2][k]->m_pJoints[i].m_skin.m_matrix[j] = Model->BoneAnim[maID1][k]->m_pJoints[i].m_skin.m_matrix[j];
 			}
 		}
 	}
@@ -806,6 +1275,20 @@ void msk_ChangeAnim(pEntity MonsterEnt, Model *model, int newAnim)
 	int		maID;
 
 	maID = MonsterEnt->parent_id;
+
+	// Une animation absente ne doit pas abattre le jeu.
+	//
+	// La galerie compare trois versions d'une creature — MilkShape,
+	// Blender, affinee — et le fantome, ne dans Blender, n'a pas
+	// d'ancetre MilkShape : sa colonne « origine » pointe un modele
+	// jamais charge, dont les BoneAnim sont nuls. On lisait alors
+	// m_looping a l'adresse 0x1c.
+	if(!model || !MonsterEnt)
+		return;
+	if(maID < 0 || newAnim < 0)
+		return;
+	if(model->BoneAnim[maID][newAnim] == NULL)
+		return;
 
 	if(model->m_indexBoneAnim[maID] != newAnim)
 	{
@@ -970,7 +1453,117 @@ void Model_advanceAnimation(pEntity MonsterEnt, Model *model)
 			m_Matrix_postMultiply(&pJoint->m_final,relativeFinal);
 		}
 	}
+
+	// Matrice de peau : ce qui emmene un sommet de la pose de repos a la
+	// pose courante. L'inverse vient de l'animation ZERO, qui porte la
+	// pose de reference du maillage — pas de l'animation en cours.
+	for(i=0 ; i<model->BoneAnim[maID][animINDEX]->m_numJoints; i++)
+	{
+		pJoint = &(model->BoneAnim[maID][animINDEX]->m_pJoints[i]);
+
+		m_Matrix_set(&pJoint->m_skin, pJoint->m_final.m_matrix);
+		m_Matrix_postMultiply(&pJoint->m_skin,
+			model->BoneAnim[maID][0]->m_pJoints[i].m_absolute_inv);
+	}
 }
+
+
+// Applique le melange des os a un sommet. Un seul os a poids 1 redonne
+// trait pour trait l'ancien calcul.
+void msk_PeauSommet(Model *model, int maID, int animINDEX, int index,
+	double *out)
+{
+	Vertex	*v = &model->m_pVertices[index];
+	Joint	*joints = model->BoneAnim[maID][animINDEX]->m_pJoints;
+	int	nb = model->BoneAnim[maID][animINDEX]->m_numJoints;
+	Vector	tmp;
+	int	w;
+
+	out[0] = out[1] = out[2] = 0.0;
+
+	for(w = 0; w < MSK_MAX_POIDS; w++)
+	{
+		if(v->m_bones[w] < 0 || v->m_bones[w] >= nb)
+			continue;
+		if(v->m_weights[w] == 0.0f)
+			continue;
+
+		tmp.m_vector[0] = v->m_location[0];
+		tmp.m_vector[1] = v->m_location[1];
+		tmp.m_vector[2] = v->m_location[2];
+		tmp.m_vector[3] = 0;
+
+		m_Vector_transform(&tmp, joints[v->m_bones[w]].m_skin);
+
+		out[0] += tmp.m_vector[0] * v->m_weights[w];
+		out[1] += tmp.m_vector[1] * v->m_weights[w];
+		out[2] += tmp.m_vector[2] * v->m_weights[w];
+	}
+}
+
+// Rendu spectral : le fantome ne se dessine pas comme une creature.
+//
+// Les modeles passent par gl_RenderPoly, c'est a dire le chemin fixed
+// function : un programme GLSL demanderait de rerouter toute la
+// soumission des sommets. On obtient le spectre par les etats de rendu,
+// ce que ce chemin sait faire — melange additif, ecriture de profondeur
+// coupee, et une teinte vert fluo qui respire.
+//
+// L'additif donne l'essentiel : la matiere ne cache pas ce qu'il y a
+// derriere, elle s'y AJOUTE. Les plis du drap se surimposent la ou il
+// est vu de biais, et c'est cette accumulation qui fait l'ectoplasme.
+hBool	msk_spectre = false;
+
+// Embrasement de l'attaque, entre 0 et 1.
+//
+// Pilote par l'ETAT d'animation plutot que par un minuteur a part : un
+// minuteur independant finit toujours par deriver de ce qu'on voit.
+// L'embrasement monte d'un coup et retombe en une demi seconde, ce qui
+// laisse une remanence apres le geste.
+float	msk_spectre_attaque = 0.0f;
+
+// Effacement du spectre, entre 0 (visible) et 1 (seuls les yeux).
+float	msk_spectre_voile = 0.0f;
+
+// Effacement IMPOSE, ou -1 pour laisser le cycle decider.
+//
+// La galerie n'a pas de jour ni de nuit : le calcul automatique y voyait
+// un plein jour permanent et rendait le fantome invisible, ce qui est
+// exactement ce qu'on ne veut pas d'un visualiseur.
+float	msk_spectre_voile_force = -1.0f;
+
+static void msk_SpectreEtat(hBool actif)
+{
+	if(actif)
+	{
+		float	t = (float)disp_GetClock() * 0.001f;
+		float	p = 0.72f + 0.28f * (float)sin(t * 2.1f)
+				* (0.6f + 0.4f * (float)sin(t * 0.7f));
+
+		glPushAttrib(GL_ENABLE_BIT | GL_DEPTH_BUFFER_BIT
+			| GL_CURRENT_BIT | GL_LIGHTING_BIT);
+
+		glEnable(GL_BLEND);
+		glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+		glDisable(GL_LIGHTING);
+		glDisable(GL_TEXTURE_2D);
+		glDepthMask(GL_FALSE);
+		glDisable(GL_CULL_FACE);
+
+		// Le shader fait la couleur ; cette teinte ne sert que s'il
+		// n'a pas pu etre bati.
+		glColor4f(0.14f * p, 0.60f * p, 0.26f * p, 0.30f);
+
+		blk_SpectreBind(true);
+	}
+	else
+	{
+		blk_SpectreBind(false);
+		glDepthMask(GL_TRUE);
+		glPopAttrib();
+	}
+}
+
 
 void msk_draw(Model *model, pEntity Ent, float timing, float R, float G, float B)
 {
@@ -995,6 +1588,60 @@ void msk_draw(Model *model, pEntity Ent, float timing, float R, float G, float B
 	maID = Ent->parent_id;
 	animINDEX = model->m_indexBoneAnim[maID];
 
+	if(msk_spectre)
+	{
+		if(animINDEX == MSK_ATTACK)
+			msk_spectre_attaque = 1.0f;
+		else if(msk_spectre_attaque > 0.0f)
+		{
+			msk_spectre_attaque -= gFrameTime_msec * 0.002f;
+			if(msk_spectre_attaque < 0.0f)
+				msk_spectre_attaque = 0.0f;
+		}
+
+		// La phase d'effacement, recalculee a l'identique de
+		// monster.cpp — meme horloge, meme graine, donc meme resultat.
+		{
+			float	t = (float)disp_GetClock() * 0.001f;
+			float	graine = (float)maID * 2.399f;
+			float	c = (float)sin((double)(t * 0.55f + graine * 2.7f));
+
+			if(msk_spectre_voile_force >= 0.0f)
+			{
+				msk_spectre_voile = msk_spectre_voile_force;
+				msk_SpectreEtat(true);
+				R = G = B = 1.0f;
+				goto spectre_pret;
+			}
+
+			msk_spectre_voile = (c - 0.52f) / 0.30f;
+
+			if(msk_spectre_voile < 0.0f)
+				msk_spectre_voile = 0.0f;
+			if(msk_spectre_voile > 1.0f)
+				msk_spectre_voile = 1.0f;
+
+			// De jour il reste efface en permanence : seuls ses
+			// yeux flottent au dessus du pre. Le cycle d'apparition
+			// ne reprend qu'a la nuit.
+			// Seulement sur la map centrale : ailleurs, le cycle
+			// n'existe pas et le spectre doit vivre normalement.
+			if(manoir.value != 0.0f && MapDataFormat == MAP_POLYGONS)
+			{
+				float	j = 1.0f - blk_nuit / 0.42f;
+
+				if(j > 0.0f && j > msk_spectre_voile)
+					msk_spectre_voile = (j > 1.0f) ? 1.0f : j;
+			}
+		}
+
+		msk_SpectreEtat(true);
+		R = G = B = 1.0f;
+
+spectre_pret:
+		;
+	}
+
 
 	rend.is_texture = true;
 	rend.nvert = 3;
@@ -1002,6 +1649,7 @@ void msk_draw(Model *model, pEntity Ent, float timing, float R, float G, float B
 	rend.is_depthtest = true;
 	rend.is_depthmask = true;
 	rend.is_draw2D = false;
+
 
 	if(timing < 1000.0f)
 	{
@@ -1034,6 +1682,24 @@ void msk_draw(Model *model, pEntity Ent, float timing, float R, float G, float B
 		rend.color.B = B * WorldColorB;
 	}
 
+	// Le spectre impose SON melange, et il faut le faire ICI.
+	//
+	// gl_RenderPoly reapplique le contenu de « rend » a chaque
+	// polygone, et le bloc ci dessus le remet a is_blend = false des que
+	// timing vaut 1000. Mon additif, pose plus haut comme en etat GL,
+	// etait donc ecrase deux fois : la creature se dessinait OPAQUE, et
+	// le fantome apparaissait NOIR des que le shader assombrissait sa
+	// couleur — a l'effacement, precisement quand il devait disparaitre.
+	if(msk_spectre)
+	{
+		rend.is_blend = true;
+		rend.blend_src_mode = GL_SRC_ALPHA;
+		rend.blend_dst_mode = GL_ONE;
+		rend.is_depthmask = false;
+		rend.is_texture = false;
+		rend.is_color = false;
+	}
+
 	for(i=0 ; i<model->m_numMeshes ; i++)
 	{
 		materialIndex = model->m_pMeshes[i].m_materialIndex;
@@ -1062,13 +1728,8 @@ void msk_draw(Model *model, pEntity Ent, float timing, float R, float G, float B
 				}
 				else
 				{
-					final = model->BoneAnim[maID][animINDEX]->m_pJoints[(int)model->m_pVertices[index].m_boneID].m_final;
-
-					newVertex.m_vector[0] = model->m_pVertices[index].m_location[0];
-					newVertex.m_vector[1] = model->m_pVertices[index].m_location[1];
-					newVertex.m_vector[2] = model->m_pVertices[index].m_location[2];
-					newVertex.m_vector[3] = 0;
-					m_Vector_transform( &newVertex, final);
+					msk_PeauSommet(model, maID, animINDEX, index,
+						newVertex.m_vector);
 
 					rend.xyz[k][0] = (float)( newVertex.m_vector[0]);
 					rend.xyz[k][1] = (float)( newVertex.m_vector[1]);
@@ -1080,6 +1741,9 @@ void msk_draw(Model *model, pEntity Ent, float timing, float R, float G, float B
 			gl_RenderPoly(rend);
 		}
 	}
+
+	if(msk_spectre)
+		msk_SpectreEtat(false);
 }
 
 

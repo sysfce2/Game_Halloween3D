@@ -30,6 +30,10 @@
 
 #define	VERSION				"version"
 #define	MAP					"map"
+#define	SVSTART				"host"
+#define	CLJOIN				"join"
+#define	SVHOSTNET			"hostnet"
+#define	CLJOINCODE			"joincode"
 #define	DRAWFPS				"drawfps"
 #define	PVEL				"pvel"
 #define	CVEL				"cvel"
@@ -37,6 +41,50 @@
 #define	PLOOKUD				"plook"
 #define	DRAWFACE			"drawface"
 #define	DRAWTRIS			"drawtris"
+#define	GFXINFO				"gfxinfo"
+#define	GFXSMOKE			"gfxsmoke"
+#define	BLOCKSIZE			"blocksize"
+#define	BLOCKTEST			"blocktest"
+#define	BLOCKCLEAR			"blockclear"
+#define	BLOCKDEMO			"blockdemo"
+#define	BLOCKONLY			"blockonly"
+#define	BLOCKIFY			"blockify"
+#define	MOUSEGRAB			"mousegrab"
+#define	MOUSELOOK			"mouselook"
+#define	BLOCKIFYAUTO			"blockifyauto"
+#define	WORLDRESET			"worldreset"
+#define	BLOCKTEXSIZE			"blocktexsize"
+#define	EDITMODE			"editmode"
+#define	BLOCKRELIEF			"blockrelief"
+#define	BLOCKTOON			"blocktoon"
+#define	SKYSHADER			"skyshader"
+#define	BOOTMAP				"bootmap"
+#define	GRASSSHADER			"grassshader"
+#define	GRASSDENSITY			"grassdensity"
+#define	DOORHAUNT			"doorhaunt"
+#define	CREATURES			"creatures"
+#define	WEAPONS				"weapons"
+#define	GUNHAND				"gunhand"
+#define	GUNHANDX			"gunhandx"
+#define	GUNHANDY			"gunhandy"
+#define	GUNHANDZ			"gunhandz"
+#define	GUNHANDROT			"gunhandrot"
+#define	GUNHANDSIZE			"gunhandsize"
+#define	GUNHANDFLIP			"gunhandflip"
+#define	GUNHANDAXE			"gunhandaxe"
+#define	MONSTERSPEED			"monsterspeed"
+#define	MANOIR				"manoir"
+#define	BLKCOLLE			"blkcolle"
+#define	MONSTERCADENCE		"monstercadence"
+#define	SPECTREOEIL			"spectreoeil"
+#define	CYCLEDUREE			"cycleduree"
+#define	MASSUECOUPS			"massuecoups"
+#define	BRUME				"brume"
+#define	ROQUETTEVAR			"roquette"
+#define	VISEURCIBLEVAR			"viseurcible"
+#define	ORAGESON			"orageson"
+#define	MONSTRESON			"monstreson"
+#define	STARTMAP			"startmap"
 #define	DRAWONE				"drawone"
 #define	DRAWPORTAL			"drawportal"
 #define	INVERTMOUSE			"invertmouse"
@@ -60,6 +108,9 @@
 #define	SOUNDSYSTEM			"soundsys"
 #define	RESPAWNVAR			"respawn"
 #define	GOD					"god"
+#define	MUTE				"mute"
+#define	STUFF				"stuff"
+#define	SAY					"say"
 #define	MONSTER				"monster"
 #define	BOMB_SLOWFACTOR		"bombslow"
 #define	MUSICVOL			"musicvol"
@@ -95,6 +146,7 @@
 #define	GAMEKEY_AXE			"gk_axe"
 #define	GAMEKEY_ARBALET		"gk_arbalet"
 #define	GAMEKEY_BOMBGUN		"gk_bombgun"
+#define	GAMEKEY_ROQUETTE	"gk_roquette"
 #define	GAMEKEY_TROMBLON	"gk_tromblon"
 #define	GAMEKEY_CROUCH		"gk_crouch"
 #define	GAMEKEY_ACTION		"gk_action"
@@ -115,6 +167,8 @@
 #define	C_NETPASSWORD		"password"
 #define	C_NETGAMETYPE		"gametype"
 #define	C_NETDEDICATED		"sv_dedicated"
+#define	C_NETRDVIP			"net_rdv"
+#define	C_NETRDVPORT			"net_rdvport"
 #define	C_NOTEXTURES		"notextures"
 #define	C_BESTSCORE1		"bestscore1"
 #define	C_BESTSCORE2		"bestscore2"
@@ -180,6 +234,10 @@ void	m_cons_DrawBound();
 void	m_cons_PlayerView();
 void	m_cons_DrawCell();
 void	m_cons_map();
+void	m_cons_host();
+void	m_cons_join();
+void	m_cons_hostnet();
+void	m_cons_joincode();
 void	m_cons_Noclip();
 void	m_cons_JumpStep();
 void	m_cons_groundacc();
@@ -191,6 +249,9 @@ void	m_cons_ChangeAirAcc();
 void	m_cons_ChangeAirSlow();
 void	m_cons_ChangeSound();
 void	m_cons_ChangeGod();
+void	m_cons_Mute();
+void	m_cons_Stuff();
+void	m_cons_Say();
 void	m_cons_ChangeMonster();
 void	m_cons_ChangeRespawn();
 void	m_cons_ChangeBombslow();
@@ -230,6 +291,9 @@ void	m_cons_ChangeTerminator();
 
 
 void	Cmd_AddCommand(char *cmd_name, xcommand_t function);
+
+// Argument de la commande console en cours, NULL si aucun.
+extern	char	*CmdLineArg;
 void	m_RegisterConsoleVar();
 void	Cvar_RegisterVariable(cvar_t *variable);
 cvar_t	*Cvar_FindVar (char *var_name);

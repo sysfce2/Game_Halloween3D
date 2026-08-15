@@ -2,16 +2,48 @@
 #define ALLOWEEN__
 
 
-//#define H_MAC
+/************************************************************************
+ *	Choix du chemin de plateforme					*
+ *									*
+ *	Trois chemins coexistent dans ces sources :			*
+ *									*
+ *	  H_LINUX   le chemin SDL2 + OpenGL. Malgre son nom, c'est	*
+ *		    lui qui fait tourner macOS ET Linux, et c'est lui	*
+ *		    que vise Windows. Le nom est un vestige du portage	*
+ *		    Pyra ; le lire comme « Linux » a fait croire qu'il	*
+ *		    fallait H_WINDOWS pour compiler sous Windows, ce	*
+ *		    qui ramene a l'ancien moteur.			*
+ *	  H_MAC     l'ancien portage Carbon / KPTK. Plus compile.	*
+ *	  H_WINDOWS l'ancien portage Win32 / DirectInput.		*
+ *									*
+ *	Le choix appartient au PROJET, pas a ce fichier : il etait	*
+ *	code en dur ici, si bien qu'un projet qui demandait autre	*
+ *	chose ne l'obtenait pas. A defaut, on prend le chemin SDL.	*
+ ************************************************************************/
+
+#if !defined(H_LINUX) && !defined(H_MAC) && !defined(H_WINDOWS)
 #define H_LINUX
-//#define H_WINDOWS
+#endif
+
+// Comparaison de chaines insensible a la casse. Le nom POSIX est
+// strcasecmp, celui de MSVC est _stricmp : ni l'un ni l'autre n'est
+// portable, et le besoin est le meme.
+#ifdef _WIN32
+#define h_stricmp	_stricmp
+#else
+#define h_stricmp	strcasecmp
+#endif
 
 //#define NEW_COLLISION_DETECT
 
 
 
 typedef int		hBool;
-#ifndef H_WINDOWS
+
+// true et false sont des mots cles en C++ : les redefinir fache MSVC,
+// meme quand Windows compile par le chemin SDL et non par H_WINDOWS.
+// On teste donc aussi _WIN32, que le compilateur fournit toujours.
+#if !defined(H_WINDOWS) && !defined(_WIN32)
 #define true	1
 #define false	0
 #endif
@@ -53,8 +85,8 @@ enum
 #ifdef H_WINDOWS
 static int		GlobalTextureBind=-1;
 static int		GlobalEntities=0;
-static int		ScreenX[] = { 512, 640, 800, 1024, 1152, 1280, 1600 };
-static int		ScreenY[] = { 384, 480, 600, 768, 864, 960, 1200 };
+static int		ScreenX[] = { 1280, 1600, 1920, 2560, 3840 };
+static int		ScreenY[] = { 720, 900, 1080, 1440, 2160 };
 #endif
 
 
@@ -85,8 +117,13 @@ static int		ScreenY[] = { 384, 480, 600, 768, 864, 960, 1200 };
 #include <time.h>
 #include <stdarg.h>
 #include <string.h>
+#ifdef __APPLE__
+#include <OpenGL/gl.h>
+#include <OpenGL/glu.h>
+#else
 #include "GL/gl.h"
 #include "GL/glu.h"
+#endif
 #include "SDL.h"
 
 #endif
@@ -123,12 +160,12 @@ static int		ScreenY[] = { 384, 480, 600, 768, 864, 960, 1200 };
 #endif
 
 #ifdef H_LINUX
-#include "halloween_linux.h"
+#include "main_sdl.h"
 #include "input.h"
 #endif
 
 #ifdef H_MAC
-#include "halloween_linux.h"
+#include "main_sdl.h"
 #include "input.h"
 #endif
 
@@ -144,7 +181,7 @@ static int		ScreenY[] = { 384, 480, 600, 768, 864, 960, 1200 };
 
 
 #ifdef H_WINDOWS
-#include "libbass.h"
+#include "audio_sdl.h"
 #include "dsound.h"
 #include "imageloader_win.h"
 //#include "net_client.h"
@@ -155,15 +192,16 @@ static int		ScreenY[] = { 384, 480, 600, 768, 864, 960, 1200 };
 
 
 #ifdef H_LINUX
-//#include "libsound_linux.h"
-#include "libbass.h"
+
+#include "audio_sdl.h"
 #include "dsound.h"
 #include "net_temp_linux.h"
 #endif
 
 
 #ifdef H_MAC
-#include "libsound_linux.h"
+#include "audio_sdl.h"
+#include "dsound.h"
 #include "net_temp_linux.h"
 #endif
 
@@ -183,11 +221,13 @@ static int		ScreenY[] = { 384, 480, 600, 768, 864, 960, 1200 };
 #include "jpeg.h"
 #include "image.h"
 #include "opengl.h"
+#include "gfx.h"
 #include "mskmodel.h"
 #include "monster.h"
 #include "textdraw.h"
 #include "camera.h"
 #include "console.h"
+#include "block.h"
 #include "filesys.h"
 #include "ellipsoide.h"
 #include "liste.h"
@@ -213,6 +253,17 @@ extern	cvar_t	player_look_ud;
 extern	cvar_t	player_rvel;
 extern	cvar_t	draw_face;
 extern	cvar_t	draw_tris;
+extern	cvar_t	gfx_smoke;
+extern	cvar_t	startmap;
+extern	cvar_t	bootmap;
+extern	cvar_t	mousegrab;
+extern	cvar_t	mouselook;
+extern	cvar_t	editmode;
+
+// Enregistre les cvars/commandes des nouveaux modules. A appeler AVANT
+// m_InitConsole, qui charge la config : sinon startmap et blocksize ne
+// seraient pas connus au moment de la lecture du fichier.
+void	dev_RegisterVars();
 extern	cvar_t	draw_one;
 extern	cvar_t	draw_portal;
 extern	cvar_t	invert_mouse;
@@ -234,10 +285,25 @@ extern	cvar_t	airslow;
 extern	cvar_t	soundsys;
 extern	cvar_t	respawn;
 extern	cvar_t	god;
+extern	cvar_t	mute;
+extern	cvar_t	stuff;
+
+// Vrai quand toutes les armes sont donnees d'office.
+hBool	game_ToutArme();
+void	game_DonneTout();
+
+// Marque portee par le prochain projectile lance : NET_ID_TIR + slot
+// pour un tir venu du reseau, zero pour tout le reste.
+extern	float	phy_TirAuteur;
+
+// Slot de l'auteur du coup en cours de traitement, -1 hors reseau.
+extern	int	net_TueurEnCours;
 extern	cvar_t	monster;
 extern	cvar_t	bombslow;
 extern	cvar_t	musicvol;
 extern	cvar_t	soundvol;
+extern	cvar_t	orageson;
+extern	cvar_t	monstreson;
 extern	cvar_t	autoswitch;
 extern	cvar_t	fullscreen;
 extern	cvar_t	colordepth;
@@ -258,6 +324,7 @@ extern	cvar_t	stoprecord;
 extern	cvar_t	play;
 extern	cvar_t	stopplay;
 extern	cvar_t	noscript;
+extern	cvar_t	gk_version;
 extern	cvar_t	gamekey_up;
 extern	cvar_t	gamekey_down;
 extern	cvar_t	gamekey_left;
@@ -268,6 +335,7 @@ extern	cvar_t	gamekey_axe;
 extern	cvar_t	gamekey_arbalet;
 extern	cvar_t	gamekey_bombgun;
 extern	cvar_t	gamekey_tromblon;
+extern	cvar_t	gamekey_roquette;
 extern	cvar_t	gamekey_crouch;
 extern	cvar_t	gamekey_action;
 extern	cvar_t	gamekey_run;
@@ -296,6 +364,18 @@ extern	cvar_t	net_svname;
 extern	cvar_t	net_password;
 extern	cvar_t	net_gametype;
 extern	cvar_t	net_dedicated;
+extern	cvar_t	net_rdvip;
+extern	cvar_t	net_rdvport;
+extern	cvar_t	netarmex;
+extern	cvar_t	netarmey;
+extern	cvar_t	netarmez;
+extern	cvar_t	netarmerot;
+extern	cvar_t	netarmetang;
+extern	cvar_t	netarmesize;
+extern	cvar_t	armemassuerot;
+extern	cvar_t	armetete;
+extern	cvar_t	armetetesens;
+extern	cvar_t	armeteteroll;
 extern	cvar_t	notextures;
 extern	cvar_t	bestscore1;
 extern	cvar_t	bestscore2;
@@ -404,6 +484,7 @@ extern	int		txid_VIDEOCONFIG2;
 extern	int		txid_SOUNDCONFIG2;
 extern	int		txid_CLOCK;
 extern	int		txid_BOMBE;
+extern	int		txid_ROQUETTE;
 extern	int		txid_BULLET;
 extern	int		txid_BUTTON;
 extern	int		txid_BUTTON_P;
@@ -443,6 +524,8 @@ extern	int		txid_BG1;
 extern	int		txid_BG2;
 extern	int		txid_BG2_G;
 extern	int		txid_NEWTITLE[30];
+extern	int		txid_TITREMAP;
+extern	int		txid_COPYRIGHT;
 extern	int		txid_TNN[2];
 extern	int		txid_GAMEANIM[25];
 extern	int		txid_HELPANIM[15];
@@ -510,6 +593,7 @@ extern	int	game_fleches;
 extern	double	gTimeStart;
 extern	float	game_clock;
 extern	int	game_bombes;
+extern	int	game_roquettes;
 extern	int	game_bullet;
 extern	int	game_jade;
 extern	hBool	game_isover;
@@ -519,6 +603,7 @@ extern	float	gCam_EarthQuake_force;
 extern	hBool	game_weapon1;
 extern	hBool	game_weapon2;
 extern	hBool	game_weapon3;
+extern	hBool	game_weapon4;
 extern	char	*ConsoleBuffer;
 extern	hBool	PlayerOnLift;
 extern	int	gNumberOfLoadedEntities;
@@ -532,6 +617,7 @@ extern	Model	gModel_morbak;
 extern	Model	gModel_zebat;
 extern	Model	gModel_subzerat;
 extern	Model	gModel_zemummy;
+extern	Model	gModel_fantome;
 extern	uint	gMemoryUsage;
 extern	leafs_t	*LeafArray;
 extern	Face_t	*FaceArray;
@@ -562,6 +648,7 @@ extern	float	KillSubzerat_Time;
 extern	float	KillZemummy_Time;
 extern	float	gOscilleGunsVal;
 extern	hBool	gForceNoDepthTest;
+extern	hBool	gLettreSpectre;
 extern	int	game_MapID;
 extern	int	game_HitBestScoreMode;
 extern	int	gNbSort;
@@ -641,6 +728,7 @@ extern	float		gAlphaFont;
 extern	int		new_fullscreen, new_videomode, new_colordepth;
 extern	float	gStoryDisp_time;
 extern	float	gFadingTime;
+extern	int	gFadingDir;
 
 
 extern	hBool	gIsMultiplayer;

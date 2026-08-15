@@ -17,6 +17,29 @@ void HMove(vect_t *start, vect_t *end, CTRACE *ctrace)
 	int		pvs_index;
 	vect_t	start2, end2;
 
+	// Couche de blocs : on rabote la destination avant la passe BSP.
+	// Les deux geometries sont solides, les contraintes se composent.
+	// On passe le compte rendu au raboteur plutot que de le jeter : la
+	// bombe a besoin de la normale du point d'impact pour rebondir.
+	hBool	touche = blk_ClipMoveTrace(*start, end, ctrace->ellipsoid, ctrace);
+
+	// En mode cubise, la geometrie BSP ne doit plus arreter le joueur :
+	// sinon un tunnel creuse dans les blocs reste infranchissable.
+	if(blockonly.value)
+	{
+		// Et le compte rendu doit etre rempli. Je l'avais oublie, et
+		// ce seul oubli figeait tous les projectiles : fleches et
+		// bombes n'appliquent leur deplacement que si ctrace.col est
+		// faux, or il gardait ici la valeur indeterminee de la
+		// variable locale de l'appelant. La mesure collait exactement
+		// — vitesse correcte, position jamais ecrite.
+		ctrace->col = touche;
+		ctrace->impact = *end;
+
+		*start = *end;
+		return;
+	}
+
 	if(MapDataFormat == MAP_POLYGONS)
 	{
 		FaceList = PolyList;

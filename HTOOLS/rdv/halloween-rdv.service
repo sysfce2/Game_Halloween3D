@@ -1,0 +1,39 @@
+[Unit]
+Description=Halloween 3D - serveur de rendez-vous
+Documentation=https://github.com/brizzly/Halloween3D
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/halloween_rdv 24660 24661
+Restart=always
+RestartSec=3
+
+# Il n'a besoin de rien : ni root, ni fichier, ni port privilegie.
+# 24660 en UDP et 24661 en TCP sont au dessus de 1024.
+User=halloween
+Group=halloween
+
+# Le service ne lit ni n'ecrit aucun fichier, et ne garde rien au dela
+# de trente secondes. On le prive donc de tout ce dont il ne se sert pas.
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+# Une partie occupe quelques centaines d'octets ; 256 parties tiennent
+# dans moins d'un mega. La borne n'est la que pour attraper une fuite.
+MemoryMax=64M
+
+[Install]
+WantedBy=multi-user.target

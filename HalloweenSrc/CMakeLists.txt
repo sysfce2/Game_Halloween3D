@@ -1,8 +1,9 @@
-cmake_minimum_required(VERSION 3.4)
+cmake_minimum_required(VERSION 3.10)
+
 project(halloween)
 set(OpenGL_GL_PREFERENCE GLVND)
 
-
+find_package(OpenGL REQUIRED)
 find_package(PkgConfig REQUIRED)
 
 function(configure_deps ARG_TARGET)
@@ -24,6 +25,7 @@ endfunction(configure_deps)
 
 
 add_executable(halloween
+        block.cpp
         bspfile.cpp
         bsptree.cpp
         camera.cpp
@@ -38,20 +40,23 @@ add_executable(halloween
         frustrum.cpp
         game.cpp
         gameover.cpp
-        halloween_linux.cpp
+        gfx.cpp
+        main_sdl.cpp
         image.cpp
         input.cpp
         interface.cpp
         jpeg.cpp
-#        libsound_linux.cpp
         liste.cpp
         maths.cpp
         menu.cpp
         menu_init.cpp
+        menu_mode.cpp
         menu_sel.cpp
         monster.cpp
         mskmodel.cpp
-        net_temp_linux.cpp
+        musicplayer_sdl.cpp
+        net_api.cpp
+        net_udp.cpp
         objet.cpp
         objet_proc.cpp
         opengl.cpp
@@ -65,19 +70,23 @@ add_executable(halloween
         tga.cpp
         timer.cpp
         dsound.cpp
-        libbass.cpp
+        audio_sdl.cpp
 #       net_server.cpp  net_dcomp.cpp   net_client.cpp  net_common.cpp
 )
 
 
-configure_deps(halloween gl sdl)
+configure_deps(halloween sdl2)
+target_link_libraries(halloween OpenGL::GL)
 
-target_link_directories(halloween PRIVATE ${CMAKE_SOURCE_DIR})  # for libbass.so
+# OpenAL for audio (built into macOS)
+if(APPLE)
+    find_library(OPENAL_LIBRARY OpenAL)
+    find_library(AUDIOTOOLBOX_LIBRARY AudioToolbox)
+    find_library(COREFOUNDATION_LIBRARY CoreFoundation)
+    target_link_libraries(halloween ${OPENAL_LIBRARY} ${AUDIOTOOLBOX_LIBRARY} ${COREFOUNDATION_LIBRARY})
+else()
+    find_package(OpenAL REQUIRED)
+    target_link_libraries(halloween OpenAL::OpenAL)
+endif()
 
-#install(TARGETS halloween RUNTIME DESTINATION bin)
-target_link_libraries(halloween bass)
-#target_link_libraries(halloween bass coldet)
-set_target_properties(halloween PROPERTIES COMPILE_FLAGS "-Wall -Wextra -Wno-write-strings -Wno-unused-parameter")
-#target_compile_options(halloween PRIVATE "-fsanitize=undefined")
-#target_link_options(halloween PRIVATE "-fsanitize=undefined")
-#target_compile_definitions(halloween PRIVATE H_LINUX)
+set_target_properties(halloween PROPERTIES COMPILE_FLAGS "-Wall -Wextra -Wno-write-strings -Wno-unused-parameter -Wno-deprecated-declarations")

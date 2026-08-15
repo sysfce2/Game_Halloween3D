@@ -7,16 +7,16 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-<<<<<<< HEAD
-=======
-		846FE0452756F98F00F596B5 /* libturbojpeg.0.2.0.dylib in Frameworks */ = {isa = PBXBuildFile; fileRef = 846FE0412756F97900F596B5 /* libturbojpeg.0.2.0.dylib */; settings = {ATTRIBUTES = (Required, ); }; };
-		846FE04827583D2600F596B5 /* libturbojpeg.0.2.0.dylib in CopyFiles */ = {isa = PBXBuildFile; fileRef = 846FE0412756F97900F596B5 /* libturbojpeg.0.2.0.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
->>>>>>> 5f174d7621dd83a2a5cc906162d87dfc58bb8620
-		84AD3880274D6A8800A32A25 /* halloween_linux.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 84AD387E274D6A8800A32A25 /* halloween_linux.cpp */; };
-		84AD3885274D6AF900A32A25 /* libsound_linux.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 84AD3881274D6AF800A32A25 /* libsound_linux.cpp */; };
-		84AD3889274D6B8E00A32A25 /* net_temp_linux.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 84AD3887274D6B8E00A32A25 /* net_temp_linux.cpp */; };
-		F92D9D331F52495500A37BB2 /* AppDelegate.m in Sources */ = {isa = PBXBuildFile; fileRef = F92D9D321F52495500A37BB2 /* AppDelegate.m */; };
-		F92D9D361F52495500A37BB2 /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = F92D9D351F52495500A37BB2 /* main.m */; };
+		846FE0452756F98F00F596B5 /* libturbojpeg.a in Frameworks */ = {isa = PBXBuildFile; fileRef = F97D1780275A54CE00FCC0D1 /* libturbojpeg.a */; };
+		84AD3880274D6A8800A32A25 /* main_sdl.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 84AD387E274D6A8800A32A25 /* main_sdl.cpp */; };
+		84AD3885274D6AF900A32A25 /* dsound.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 84AD3881274D6AF800A32A25 /* dsound.cpp */; };
+		84AD3886274D6AF900A32A25 /* audio_sdl.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 84AD3883274D6AF800A32A25 /* audio_sdl.cpp */; };
+		84AD3889274D6B8E00A32A25 /* net_api.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 84AD3887274D6B8E00A32A25 /* net_api.cpp */; };
+		FEED0001274D6B8E00A32A25 /* net_udp.cpp in Sources */ = {isa = PBXBuildFile; fileRef = FEED0002274D6B8E00A32A25 /* net_udp.cpp */; };
+		AABB001122334455667788AA /* musicplayer.mm in Sources */ = {isa = PBXBuildFile; fileRef = AABB001122334455667788AB /* musicplayer.mm */; };
+		AABB001122334455667788AC /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AABB001122334455667788AD /* AVFoundation.framework */; };
+		AABBCC001122334455667789 /* SDL2.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AABBCC001122334455667788 /* SDL2.framework */; };
+		AABBCC00112233445566778A /* SDL2.framework in CopyFiles */ = {isa = PBXBuildFile; fileRef = AABBCC001122334455667788 /* SDL2.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		F92D9D441F52496900A37BB2 /* OpenGL.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F92D9D431F52496900A37BB2 /* OpenGL.framework */; };
 		F92D9D461F52496E00A37BB2 /* GLKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F92D9D451F52496E00A37BB2 /* GLKit.framework */; };
 		F92D9D481F52497300A37BB2 /* GLUT.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F92D9D471F52497300A37BB2 /* GLUT.framework */; };
@@ -27,7 +27,6 @@
 		F92D9D671F524B9400A37BB2 /* modelUtil.c in Sources */ = {isa = PBXBuildFile; fileRef = F92D9D5F1F524B9400A37BB2 /* modelUtil.c */; };
 		F92D9D681F524B9400A37BB2 /* sourceUtil.c in Sources */ = {isa = PBXBuildFile; fileRef = F92D9D611F524B9400A37BB2 /* sourceUtil.c */; };
 		F92D9D691F524B9400A37BB2 /* vectorUtil.c in Sources */ = {isa = PBXBuildFile; fileRef = F92D9D631F524B9400A37BB2 /* vectorUtil.c */; };
-		F92D9D6E1F524DF900A37BB2 /* halloweenbridge.mm in Sources */ = {isa = PBXBuildFile; fileRef = F92D9D6D1F524DF900A37BB2 /* halloweenbridge.mm */; };
 		F92D9D6F1F52542800A37BB2 /* main.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F98EDB9B1F518CC3009A518F /* main.cpp */; };
 		F92D9D701F52542800A37BB2 /* constantes.h in Sources */ = {isa = PBXBuildFile; fileRef = F98EDCFE1F51B7B6009A518F /* constantes.h */; };
 		F92D9D711F52542800A37BB2 /* alloween.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F98EDBE61F518DBA009A518F /* alloween.cpp */; };
@@ -58,6 +57,8 @@
 		F92D9D921F52542800A37BB2 /* game.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F98EDBBD1F518DB3009A518F /* game.cpp */; };
 		F92D9D931F52542800A37BB2 /* game.h in Sources */ = {isa = PBXBuildFile; fileRef = F98EDBEE1F518DBB009A518F /* game.h */; };
 		F92D9D941F52542800A37BB2 /* gameover.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F98EDBE01F518DB9009A518F /* gameover.cpp */; };
+		F9AA00110000000000000001 /* gfx.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F9AA00110000000000000002 /* gfx.cpp */; };
+		F9AA00110000000000000004 /* block.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F9AA00110000000000000005 /* block.cpp */; };
 		F92D9D951F52542800A37BB2 /* gameover.h in Sources */ = {isa = PBXBuildFile; fileRef = F98EDBF91F518DBC009A518F /* gameover.h */; };
 		F92D9D961F52542800A37BB2 /* image.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F98EDBD81F518DB8009A518F /* image.cpp */; };
 		F92D9D971F52542800A37BB2 /* image.h in Sources */ = {isa = PBXBuildFile; fileRef = F98EDBDF1F518DB9009A518F /* image.h */; };
@@ -72,6 +73,8 @@
 		F92D9DA01F52542800A37BB2 /* maths.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F98EDBE31F518DB9009A518F /* maths.cpp */; };
 		F92D9DA11F52542800A37BB2 /* maths.h in Sources */ = {isa = PBXBuildFile; fileRef = F98EDBBA1F518DB3009A518F /* maths.h */; };
 		F92D9DA21F52542800A37BB2 /* menu_init.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F98EDBA51F518DB1009A518F /* menu_init.cpp */; };
+		FEED00031F52542800A37BB2 /* menu_mode.cpp in Sources */ = {isa = PBXBuildFile; fileRef = FEED00041F518DB1009A518F /* menu_mode.cpp */; };
+		FEED00051F52542800A37BB2 /* menu_pres.cpp in Sources */ = {isa = PBXBuildFile; fileRef = FEED00061F518DB1009A518F /* menu_pres.cpp */; };
 		F92D9DA31F52542800A37BB2 /* menu_init.h in Sources */ = {isa = PBXBuildFile; fileRef = F98EDBDC1F518DB8009A518F /* menu_init.h */; };
 		F92D9DA41F52542800A37BB2 /* menu_sel.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F98EDBEF1F518DBB009A518F /* menu_sel.cpp */; };
 		F92D9DA51F52542800A37BB2 /* menu_sel.h in Sources */ = {isa = PBXBuildFile; fileRef = F98EDBE11F518DB9009A518F /* menu_sel.h */; };
@@ -168,8 +171,6 @@
 		F938C8941F537DC0007DCF45 /* HalloweenNormalscreenWindow.mm in Sources */ = {isa = PBXBuildFile; fileRef = F938C8931F537DC0007DCF45 /* HalloweenNormalscreenWindow.mm */; };
 		F943A7E11F52DECF00CF7E7B /* HalloweenWindowController.mm in Sources */ = {isa = PBXBuildFile; fileRef = F943A7E01F52DECE00CF7E7B /* HalloweenWindowController.mm */; };
 		F943A7E41F52DF2300CF7E7B /* HalloweenFullscreenWindow.mm in Sources */ = {isa = PBXBuildFile; fileRef = F943A7E31F52DF2300CF7E7B /* HalloweenFullscreenWindow.mm */; };
-		F943A7E71F52E01D00CF7E7B /* HalloweenGLView.mm in Sources */ = {isa = PBXBuildFile; fileRef = F943A7E51F52E01D00CF7E7B /* HalloweenGLView.mm */; };
-		F943A7EA1F52E1BD00CF7E7B /* OpenGLRenderer.mm in Sources */ = {isa = PBXBuildFile; fileRef = F943A7E91F52E1BD00CF7E7B /* OpenGLRenderer.mm */; };
 		F995F6B41F55D759009F50E3 /* DDHidAppleMikey.h in Sources */ = {isa = PBXBuildFile; fileRef = F995F6951F55D73C009F50E3 /* DDHidAppleMikey.h */; };
 		F995F6B51F55D759009F50E3 /* DDHidAppleMikey.m in Sources */ = {isa = PBXBuildFile; fileRef = F995F6961F55D73C009F50E3 /* DDHidAppleMikey.m */; };
 		F995F6B61F55D759009F50E3 /* DDHidAppleRemote.h in Sources */ = {isa = PBXBuildFile; fileRef = F995F6971F55D73C009F50E3 /* DDHidAppleRemote.h */; };
@@ -209,23 +210,24 @@
 			dstPath = "";
 			dstSubfolderSpec = 10;
 			files = (
-				846FE04827583D2600F596B5 /* libturbojpeg.0.2.0.dylib in CopyFiles */,
+				AABBCC00112233445566778A /* SDL2.framework in CopyFiles */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-<<<<<<< HEAD
-=======
-		846FE0412756F97900F596B5 /* libturbojpeg.0.2.0.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = libturbojpeg.0.2.0.dylib; path = ../jpegturbo/lib/libturbojpeg.0.2.0.dylib; sourceTree = "<group>"; };
->>>>>>> 5f174d7621dd83a2a5cc906162d87dfc58bb8620
-		84AD387E274D6A8800A32A25 /* halloween_linux.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = halloween_linux.cpp; path = ../../halloween_linux.cpp; sourceTree = "<group>"; };
-		84AD387F274D6A8800A32A25 /* halloween_linux.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = halloween_linux.h; path = ../../halloween_linux.h; sourceTree = "<group>"; };
-		84AD3881274D6AF800A32A25 /* libsound_linux.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = libsound_linux.cpp; path = ../../libsound_linux.cpp; sourceTree = "<group>"; };
-		84AD3882274D6AF800A32A25 /* libsound_linux.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = libsound_linux.h; path = ../../libsound_linux.h; sourceTree = "<group>"; };
-		84AD3887274D6B8E00A32A25 /* net_temp_linux.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = net_temp_linux.cpp; path = ../../net_temp_linux.cpp; sourceTree = "<group>"; };
+		84AD387E274D6A8800A32A25 /* main_sdl.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = main_sdl.cpp; path = ../../main_sdl.cpp; sourceTree = "<group>"; };
+		84AD387F274D6A8800A32A25 /* main_sdl.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = main_sdl.h; path = ../../main_sdl.h; sourceTree = "<group>"; };
+		84AD3881274D6AF800A32A25 /* dsound.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = dsound.cpp; path = ../../dsound.cpp; sourceTree = "<group>"; };
+		84AD3882274D6AF800A32A25 /* dsound.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = dsound.h; path = ../../dsound.h; sourceTree = "<group>"; };
+		84AD3883274D6AF800A32A25 /* audio_sdl.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = audio_sdl.cpp; path = ../../audio_sdl.cpp; sourceTree = "<group>"; };
+		84AD3887274D6B8E00A32A25 /* net_api.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = net_api.cpp; path = ../../net_api.cpp; sourceTree = "<group>"; };
+		FEED0002274D6B8E00A32A25 /* net_udp.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = net_udp.cpp; path = ../../net_udp.cpp; sourceTree = "<group>"; };
 		84AD3888274D6B8E00A32A25 /* net_temp_linux.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = net_temp_linux.h; path = ../../net_temp_linux.h; sourceTree = "<group>"; };
+		AABB001122334455667788AB /* musicplayer.mm */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; name = musicplayer.mm; path = ../../musicplayer.mm; sourceTree = "<group>"; };
+		AABB001122334455667788AD /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = System/Library/Frameworks/AVFoundation.framework; sourceTree = SDKROOT; };
+		AABBCC001122334455667788 /* SDL2.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; path = SDL2.framework; sourceTree = "<group>"; };
 		F92D9D2F1F52495500A37BB2 /* Halloween 3D.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Halloween 3D.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		F92D9D311F52495500A37BB2 /* AppDelegate.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = AppDelegate.h; sourceTree = "<group>"; };
 		F92D9D321F52495500A37BB2 /* AppDelegate.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = AppDelegate.m; sourceTree = "<group>"; };
@@ -275,6 +277,8 @@
 		F98EDBA11F518DB1009A518F /* shader.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = shader.cpp; path = ../../shader.cpp; sourceTree = "<group>"; };
 		F98EDBA31F518DB1009A518F /* menu.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = menu.h; path = ../../menu.h; sourceTree = "<group>"; };
 		F98EDBA51F518DB1009A518F /* menu_init.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = menu_init.cpp; path = ../../menu_init.cpp; sourceTree = "<group>"; };
+		FEED00041F518DB1009A518F /* menu_mode.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = menu_mode.cpp; path = ../../menu_mode.cpp; sourceTree = "<group>"; };
+		FEED00061F518DB1009A518F /* menu_pres.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = menu_pres.cpp; path = ../../menu_pres.cpp; sourceTree = "<group>"; };
 		F98EDBA61F518DB1009A518F /* console.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = console.cpp; path = ../../console.cpp; sourceTree = "<group>"; };
 		F98EDBA71F518DB1009A518F /* sorting.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = sorting.h; path = ../../sorting.h; sourceTree = "<group>"; };
 		F98EDBA81F518DB1009A518F /* story.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = story.cpp; path = ../../story.cpp; sourceTree = "<group>"; };
@@ -318,6 +322,10 @@
 		F98EDBDE1F518DB9009A518F /* player.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = player.h; path = ../../player.h; sourceTree = "<group>"; };
 		F98EDBDF1F518DB9009A518F /* image.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = image.h; path = ../../image.h; sourceTree = "<group>"; };
 		F98EDBE01F518DB9009A518F /* gameover.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = gameover.cpp; path = ../../gameover.cpp; sourceTree = "<group>"; };
+		F9AA00110000000000000002 /* gfx.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = gfx.cpp; path = ../../gfx.cpp; sourceTree = "<group>"; };
+		F9AA00110000000000000005 /* block.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = block.cpp; path = ../../block.cpp; sourceTree = "<group>"; };
+		F9AA00110000000000000006 /* block.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = block.h; path = ../../block.h; sourceTree = "<group>"; };
+		F9AA00110000000000000003 /* gfx.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = gfx.h; path = ../../gfx.h; sourceTree = "<group>"; };
 		F98EDBE11F518DB9009A518F /* menu_sel.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = menu_sel.h; path = ../../menu_sel.h; sourceTree = "<group>"; };
 		F98EDBE31F518DB9009A518F /* maths.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = maths.cpp; path = ../../maths.cpp; sourceTree = "<group>"; };
 		F98EDBE41F518DB9009A518F /* story.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = story.h; path = ../../story.h; sourceTree = "<group>"; };
@@ -432,15 +440,14 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				AABBCC001122334455667789 /* SDL2.framework in Frameworks */,
 				F92D9E201F52552B00A37BB2 /* AudioToolbox.framework in Frameworks */,
+				AABB001122334455667788AC /* AVFoundation.framework in Frameworks */,
 				F92D9E1F1F5254EC00A37BB2 /* ApplicationServices.framework in Frameworks */,
 				F92D9E1D1F5254E600A37BB2 /* Cocoa.framework in Frameworks */,
 				F92D9E191F5254D900A37BB2 /* Foundation.framework in Frameworks */,
 				F92D9E171F5254C300A37BB2 /* IOKit.framework in Frameworks */,
-<<<<<<< HEAD
-=======
-				846FE0452756F98F00F596B5 /* libturbojpeg.0.2.0.dylib in Frameworks */,
->>>>>>> 5f174d7621dd83a2a5cc906162d87dfc58bb8620
+				846FE0452756F98F00F596B5 /* libturbojpeg.a in Frameworks */,
 				F92D9E151F5254BF00A37BB2 /* AppKit.framework in Frameworks */,
 				F92D9E101F52548200A37BB2 /* AudioUnit.framework in Frameworks */,
 				F92D9E0E1F52547500A37BB2 /* OpenAL.framework in Frameworks */,
@@ -520,6 +527,7 @@
 				F92D9D301F52495500A37BB2 /* Halloween */,
 				F98EDB8D1F518C2D009A518F /* Products */,
 				F98EDB961F518C73009A518F /* Frameworks */,
+				F9E0ED222EF98E89009EABBE /* Recovered References */,
 			);
 			sourceTree = "<group>";
 		};
@@ -534,11 +542,8 @@
 		F98EDB961F518C73009A518F /* Frameworks */ = {
 			isa = PBXGroup;
 			children = (
-<<<<<<< HEAD
+				AABBCC001122334455667788 /* SDL2.framework */,
 				F97D1780275A54CE00FCC0D1 /* libturbojpeg.a */,
-=======
-				846FE0412756F97900F596B5 /* libturbojpeg.0.2.0.dylib */,
->>>>>>> 5f174d7621dd83a2a5cc906162d87dfc58bb8620
 				F92D9E1E1F5254EC00A37BB2 /* ApplicationServices.framework */,
 				F92D9E1C1F5254E600A37BB2 /* Cocoa.framework */,
 				F92D9E1A1F5254DD00A37BB2 /* QuartzCore.framework */,
@@ -561,11 +566,14 @@
 			children = (
 				F98EDB9B1F518CC3009A518F /* main.cpp */,
 				F98EDCFE1F51B7B6009A518F /* constantes.h */,
-				84AD387E274D6A8800A32A25 /* halloween_linux.cpp */,
-				84AD387F274D6A8800A32A25 /* halloween_linux.h */,
-				84AD3881274D6AF800A32A25 /* libsound_linux.cpp */,
-				84AD3882274D6AF800A32A25 /* libsound_linux.h */,
-				84AD3887274D6B8E00A32A25 /* net_temp_linux.cpp */,
+				84AD387E274D6A8800A32A25 /* main_sdl.cpp */,
+				84AD387F274D6A8800A32A25 /* main_sdl.h */,
+				84AD3881274D6AF800A32A25 /* dsound.cpp */,
+				84AD3882274D6AF800A32A25 /* dsound.h */,
+				84AD3883274D6AF800A32A25 /* audio_sdl.cpp */,
+				AABB001122334455667788AB /* musicplayer.mm */,
+				84AD3887274D6B8E00A32A25 /* net_api.cpp */,
+				FEED0002274D6B8E00A32A25 /* net_udp.cpp */,
 				84AD3888274D6B8E00A32A25 /* net_temp_linux.h */,
 				F98EDBE61F518DBA009A518F /* alloween.cpp */,
 				F98EDBE71F518DBA009A518F /* alloween.h */,
@@ -596,6 +604,10 @@
 				F98EDBEE1F518DBB009A518F /* game.h */,
 				F98EDBE01F518DB9009A518F /* gameover.cpp */,
 				F98EDBF91F518DBC009A518F /* gameover.h */,
+				F9AA00110000000000000002 /* gfx.cpp */,
+				F9AA00110000000000000003 /* gfx.h */,
+				F9AA00110000000000000005 /* block.cpp */,
+				F9AA00110000000000000006 /* block.h */,
 				F98EDBD81F518DB8009A518F /* image.cpp */,
 				F98EDBDF1F518DB9009A518F /* image.h */,
 				F98EDBFF1F518DBD009A518F /* input.cpp */,
@@ -609,6 +621,8 @@
 				F98EDBE31F518DB9009A518F /* maths.cpp */,
 				F98EDBBA1F518DB3009A518F /* maths.h */,
 				F98EDBA51F518DB1009A518F /* menu_init.cpp */,
+				FEED00041F518DB1009A518F /* menu_mode.cpp */,
+				FEED00061F518DB1009A518F /* menu_pres.cpp */,
 				F98EDBDC1F518DB8009A518F /* menu_init.h */,
 				F98EDBEF1F518DBB009A518F /* menu_sel.cpp */,
 				F98EDBE11F518DB9009A518F /* menu_sel.h */,
@@ -775,6 +789,14 @@
 			path = NSXReturnThrowError;
 			sourceTree = "<group>";
 		};
+		F9E0ED222EF98E89009EABBE /* Recovered References */ = {
+			isa = PBXGroup;
+			children = (
+				AABB001122334455667788AD /* AVFoundation.framework */,
+			);
+			name = "Recovered References";
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -884,8 +906,10 @@
 				F92D9E211F52554E00A37BB2 /* glUtil.h in Sources */,
 				F92D9E221F52554E00A37BB2 /* imageUtil.h in Sources */,
 				F92D9E231F52554E00A37BB2 /* matrixUtil.h in Sources */,
-				84AD3885274D6AF900A32A25 /* libsound_linux.cpp in Sources */,
-				84AD3880274D6A8800A32A25 /* halloween_linux.cpp in Sources */,
+				84AD3885274D6AF900A32A25 /* dsound.cpp in Sources */,
+				84AD3886274D6AF900A32A25 /* audio_sdl.cpp in Sources */,
+				AABB001122334455667788AA /* musicplayer.mm in Sources */,
+				84AD3880274D6A8800A32A25 /* main_sdl.cpp in Sources */,
 				F92D9E241F52554E00A37BB2 /* modelUtil.h in Sources */,
 				F92D9E251F52554E00A37BB2 /* sourceUtil.h in Sources */,
 				F92D9E261F52554E00A37BB2 /* vectorUtil.h in Sources */,
@@ -929,7 +953,6 @@
 				F92D9DD81F52544700A37BB2 /* KInput.mm in Sources */,
 				F92D9DD91F52544700A37BB2 /* KJoypad.mm in Sources */,
 				F92D9DDA1F52544700A37BB2 /* KLogFile.cpp in Sources */,
-				F943A7E71F52E01D00CF7E7B /* HalloweenGLView.mm in Sources */,
 				F92D9DDB1F52544700A37BB2 /* KMiscTools.mm in Sources */,
 				F92D9DDC1F52544700A37BB2 /* KMusic.mm in Sources */,
 				F92D9DDD1F52544700A37BB2 /* KPTK.cpp in Sources */,
@@ -968,9 +991,10 @@
 				F92D9D931F52542800A37BB2 /* game.h in Sources */,
 				F92D9D941F52542800A37BB2 /* gameover.cpp in Sources */,
 				F92D9D951F52542800A37BB2 /* gameover.h in Sources */,
+				F9AA00110000000000000001 /* gfx.cpp in Sources */,
+				F9AA00110000000000000004 /* block.cpp in Sources */,
 				F92D9D961F52542800A37BB2 /* image.cpp in Sources */,
 				F92D9D971F52542800A37BB2 /* image.h in Sources */,
-				F943A7EA1F52E1BD00CF7E7B /* OpenGLRenderer.mm in Sources */,
 				F92D9D981F52542800A37BB2 /* input.cpp in Sources */,
 				F92D9D991F52542800A37BB2 /* input.h in Sources */,
 				F92D9D9A1F52542800A37BB2 /* interface.cpp in Sources */,
@@ -982,6 +1006,8 @@
 				F92D9DA01F52542800A37BB2 /* maths.cpp in Sources */,
 				F92D9DA11F52542800A37BB2 /* maths.h in Sources */,
 				F92D9DA21F52542800A37BB2 /* menu_init.cpp in Sources */,
+				FEED00031F52542800A37BB2 /* menu_mode.cpp in Sources */,
+				FEED00051F52542800A37BB2 /* menu_pres.cpp in Sources */,
 				F92D9DA31F52542800A37BB2 /* menu_init.h in Sources */,
 				F92D9DA41F52542800A37BB2 /* menu_sel.cpp in Sources */,
 				F92D9DA51F52542800A37BB2 /* menu_sel.h in Sources */,
@@ -1016,14 +1042,12 @@
 				F92D9DC21F52542800A37BB2 /* tga.h in Sources */,
 				F92D9DC31F52542800A37BB2 /* timer.cpp in Sources */,
 				F92D9DC41F52542800A37BB2 /* timer.h in Sources */,
-				F92D9D361F52495500A37BB2 /* main.m in Sources */,
-				84AD3889274D6B8E00A32A25 /* net_temp_linux.cpp in Sources */,
+				84AD3889274D6B8E00A32A25 /* net_api.cpp in Sources */,
+				FEED0001274D6B8E00A32A25 /* net_udp.cpp in Sources */,
 				F92D9D661F524B9400A37BB2 /* matrixUtil.c in Sources */,
 				F92D9D671F524B9400A37BB2 /* modelUtil.c in Sources */,
 				F92D9D691F524B9400A37BB2 /* vectorUtil.c in Sources */,
-				F92D9D331F52495500A37BB2 /* AppDelegate.m in Sources */,
 				F92D9D651F524B9400A37BB2 /* imageUtil.m in Sources */,
-				F92D9D6E1F524DF900A37BB2 /* halloweenbridge.mm in Sources */,
 				F92D9D681F524B9400A37BB2 /* sourceUtil.c in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -1034,27 +1058,28 @@
 		F92D9D411F52495500A37BB2 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ARCHS = "$(ARCHS_STANDARD)";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++0x";
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CLANG_WARN_INFINITE_RECURSION = YES;
 				CLANG_WARN_SUSPICIOUS_MOVE = YES;
 				CODE_SIGN_ENTITLEMENTS = Halloween/Halloween.entitlements;
-				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-<<<<<<< HEAD
-				CURRENT_PROJECT_VERSION = 10;
-=======
-				CURRENT_PROJECT_VERSION = 8;
->>>>>>> 5f174d7621dd83a2a5cc906162d87dfc58bb8620
+				CURRENT_PROJECT_VERSION = 15;
 				DEVELOPMENT_TEAM = 6CZ5X85785;
+				FRAMEWORK_SEARCH_PATHS = "$(PROJECT_DIR)";
 				GCC_C_LANGUAGE_STANDARD = gnu99;
 				GCC_NO_COMMON_BLOCKS = YES;
+				HEADER_SEARCH_PATHS = "$(PROJECT_DIR)/SDL2.framework/Headers";
 				INFOPLIST_FILE = Halloween/Info.plist;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.games";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
+				LIBRARY_SEARCH_PATHS = "$(PROJECT_DIR)/../jpegturbo/lib";
 				MACOSX_DEPLOYMENT_TARGET = 12.0;
-				MARKETING_VERSION = 1.1;
+				MARKETING_VERSION = 1.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jadegame.halloween;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE = "";
@@ -1066,27 +1091,28 @@
 		F92D9D421F52495500A37BB2 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ARCHS = "$(ARCHS_STANDARD)";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++0x";
 				CLANG_ENABLE_OBJC_WEAK = YES;
 				CLANG_WARN_INFINITE_RECURSION = YES;
 				CLANG_WARN_SUSPICIOUS_MOVE = YES;
 				CODE_SIGN_ENTITLEMENTS = Halloween/Halloween.entitlements;
-				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-<<<<<<< HEAD
-				CURRENT_PROJECT_VERSION = 10;
-=======
-				CURRENT_PROJECT_VERSION = 8;
->>>>>>> 5f174d7621dd83a2a5cc906162d87dfc58bb8620
+				CURRENT_PROJECT_VERSION = 15;
 				DEVELOPMENT_TEAM = 6CZ5X85785;
+				FRAMEWORK_SEARCH_PATHS = "$(PROJECT_DIR)";
 				GCC_C_LANGUAGE_STANDARD = gnu99;
 				GCC_NO_COMMON_BLOCKS = YES;
+				HEADER_SEARCH_PATHS = "$(PROJECT_DIR)/SDL2.framework/Headers";
 				INFOPLIST_FILE = Halloween/Info.plist;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.games";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
+				LIBRARY_SEARCH_PATHS = "$(PROJECT_DIR)/../jpegturbo/lib";
 				MACOSX_DEPLOYMENT_TARGET = 12.0;
-				MARKETING_VERSION = 1.1;
+				MARKETING_VERSION = 1.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jadegame.halloween;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -1098,6 +1124,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = "$(ARCHS_STANDARD)";
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
@@ -1156,6 +1183,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = "$(ARCHS_STANDARD)";
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";

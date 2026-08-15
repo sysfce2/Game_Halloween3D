@@ -3,6 +3,7 @@
 #ifdef NEW_COLLISION_DETECT
 #include "collision2.h"
 #endif
+#include "net_udp.h"
 
 
 float	gPlayerGunRecul;
@@ -11,6 +12,9 @@ float	gPlayerWalkTime;
 hBool	gPlayerWalk;
 hBool	IsLaunchPossible=true;
 int		gPlayerHasGun=-1;
+// Le slot de qui nous a touche, le temps d'un PlayerHurt. Voir la
+// boucle des projectiles reseau.
+int		net_TueurEnCours = -1;
 pFace	Gun1LaunchedFaceList;
 pFace	Gun3FaceList;
 
@@ -92,15 +96,38 @@ void UpdatePlayer()
 
 void PlayerHurt(pEntity Entity, int dammage)
 {
-	if(ProgramState == PS_DIE ||
-		ProgramState == PS_ENDSCORE ||
-		ProgramState == PS_WIN)
+	// On ne prend de degat que dans une partie EN COURS.
+	//
+	// Le manoir sert de decor aux menus : il continue de vivre derriere
+	// eux, et ses creatures ne savent pas qu'on n'a encore rien commence.
+	// On se faisait donc mordre devant l'ecran de titre, et l'on pouvait
+	// y mourir avant meme d'avoir choisi un mode.
+	//
+	// La liste des etats a exclure ne tenait pas : il fallait l'allonger a
+	// chaque nouvel ecran, et elle en oubliait toujours un. On nomme donc
+	// le seul etat ou se battre a un sens.
+	if(ProgramState != PS_GAME)
 		return;
 	
+	// Invulnerable, donc muet.
+	//
+	// Le cri de douleur partait AVANT le test : on ne perdait pas de
+	// vie mais on s'entendait souffrir a chaque coup, ce qui donne
+	// l'impression exactement inverse de celle recherchee.
+	// « god » protege des creatures, pas des joueurs.
+	//
+	// Sans cette nuance il n'y avait aucun moyen d'essayer le combat a
+	// deux : les triches sont actives dans le banc d'essai, et god
+	// renvoyait avant tout calcul de degat. Un duel entre invulnerables
+	// n'apprend rien.
+	//
+	// net_TueurEnCours ne vaut zero ou plus que pendant le traitement
+	// d'un coup venu d'un autre joueur.
+	if(god.value && net_TueurEnCours < 0)
+		return;
+
+
 	ds_PlaySound(11);
-	
-	if(god.value)
-		return;
 
 	if(gIsMultiplayer && Entity->entity_id == MORBAK)
 	{
@@ -137,6 +164,26 @@ void PlayerHurt(pEntity Entity, int dammage)
 		}
 
 		//net_SendClientHurt(Entity->health);
+		return;
+	}
+
+	// MOURIR EN RESEAU n'est pas mourir.
+	//
+	// La mort du solo arrete la partie : ecran de fin, score, retour au
+	// menu. En reseau elle ne doit qu'interrompre — le tueur marque un
+	// point, la victime repart, la partie continue. On court-circuite
+	// donc tout ce qui suit.
+	//
+	// Place ICI et pas plus haut : c'est a partir de cette ligne que le
+	// chemin est celui du joueur LOCAL, les autres etant deja partis par
+	// la branche MORBAK.
+	if(net_udp_Actif() && game_heart - dammage <= 0)
+	{
+		net_udp_DeclareMort(net_TueurEnCours);
+
+		ds_PlaySound(11);
+		game_heart = 100;
+		PlayerResetStartPos(PERSO);
 		return;
 	}
 
@@ -203,6 +250,22 @@ void EnnemyDammage(pEntity PlayerEnt)
 	if(ProgramState == PS_DIE)
 		return;
 
+	// Tomber hors du monde tue.
+	//
+	// Rien ne rattrapait le joueur passe sous le decor : il chutait sans
+	// fin, et la partie restait bloquee sur une chute qui ne finissait
+	// jamais. Le seuil est pris tres bas — bien sous le sol du manoir,
+	// qui est deja a -330 — pour qu'aucune cave ni aucun cratere ne le
+	// declenche par erreur.
+	if(PlayerEnt->ent_anim.Pos.Y < -2400.0f)
+	{
+		if(!gIsMultiplayer || gIsServer)
+			fx_ColorScreen(100, 0.5f, 1.0f, 0.2f, 0.2f, false);
+
+		PlayerHurt(PlayerEnt, 10000);
+		return;
+	}
+
 	for(pTemp=gEntitiesList ; pTemp ; pTemp=pTemp->Next)
 	{
 		if(pTemp->entity_id == EXPLOSION)
@@ -218,6 +281,38 @@ void EnnemyDammage(pEntity PlayerEnt)
 			}
 			else
 				PlayerEnt->Time_msec -= gFrameTime_msec;
+			continue;
+		}
+
+		// LES TIRS DES AUTRES JOUEURS.
+		//
+		// Ils portent la marque de leur auteur, posee au lancement. Les
+		// tests voisins reconnaissent leur tireur a son TYPE d'entite, ce
+		// qui ne pouvait pas servir ici : tous les invites portent la meme
+		// morbak, et un point doit revenir a quelqu'un.
+		//
+		// L'explosion, elle, blesse deja par le test EXPLOSION plus haut :
+		// seuls les coups AU BUT passent par ici.
+		if(pTemp->ent_anim.id_list >= NET_ID_TIR
+		&& pTemp->ent_anim.id_list < NET_ID_TIR + 64.0f)
+		if(pTemp->entity_id == FLECHE || pTemp->entity_id == SPINE
+		|| pTemp->entity_id == BOMBE || pTemp->entity_id == ROQUETTE)
+		if(CollideEntity(PlayerEnt,pTemp,0.5f))
+		{
+			int	degat = 34;
+
+			// La roquette emporte tout, le reste entame.
+			if(pTemp->entity_id == ROQUETTE)
+				degat = 100;
+
+			net_TueurEnCours = (int)(pTemp->ent_anim.id_list - NET_ID_TIR);
+
+			fx_ColorScreen(100,0.5f,1,0.2f,0.2f,false);
+			PlayerHurt(PlayerEnt, degat);
+
+			net_TueurEnCours = -1;
+
+			o_RemoveEntityFromList(pTemp);
 			continue;
 		}
 
@@ -280,6 +375,40 @@ void EnnemyDammage(pEntity PlayerEnt)
 			PlayerHurt(PlayerEnt, (int)MonsterDammage[2][(int)difficulty.value]);
 			o_RemoveEntityFromList(pTemp);
 			pTemp=gEntitiesList;
+		}
+
+		// Le tir du Deplat.
+		//
+		// Les tests ci-dessus ne connaissent que les projectiles du
+		// Morbak. Depuis que le Deplat tire a l'arme, ses munitions
+		// traversaient le joueur sans l'entamer : elles partaient bien
+		// dans sa direction, mais rien ne les faisait mordre.
+		//
+		// La gerbe du tromblon compte huit plombs ; a pleine dose
+		// chacun, un seul coup serait mortel. On divise, si bien qu'il
+		// faut prendre la gerbe de face pour souffrir vraiment.
+		if(!pTemp->Timing)
+		if(pTemp->entity_id == FLECHE || pTemp->entity_id == SPINE)
+		if(pTemp->parent_id == DEPLA)
+		if(CollideEntity(PlayerEnt,pTemp,1.5f))
+		{
+			int	mal = (int)MonsterDammage[2][(int)difficulty.value];
+
+			if(pTemp->entity_id == SPINE)
+				mal = mal / 4;
+			if(mal < 1)
+				mal = 1;
+
+			PlayerEnt->ent_anim.Pos_Vel.X += pTemp->ent_anim.Pos_Vel.X * 4.0f;
+			PlayerEnt->ent_anim.Pos_Vel.Z += pTemp->ent_anim.Pos_Vel.Z * 4.0f;
+
+			if(!gIsMultiplayer || gIsServer)
+			if(ProgramState != PS_DIE && ProgramState != PS_WIN)
+				fx_ColorScreen(100,0.5f,1,0.2f,0.2f,false);
+			PlayerHurt(PlayerEnt, mal);
+			o_RemoveEntityFromList(pTemp);
+			pTemp=gEntitiesList;
+			continue;
 		}
 
 		if(pTemp->entity_id == BOMBE)
@@ -381,6 +510,46 @@ void PickupItems(pEntity PlayerEnt)
 				game_fleches=WEAPON_MAXAMMO;
 			break;
 
+			// Le lance roquettes et ses munitions.
+			case GUN4:
+			game_catchedinit(16);
+			game_weapon4=true;
+			o_RemoveEntityFromList(RespawnEnt);
+			ds_PlaySound(28);
+			RespawnTab[i].pickedup = true;
+			RespawnTab[i].Timer = RespawnTime;
+			game_roquettes+=5;
+			if(game_roquettes>WEAPON_MAXAMMO)
+				game_roquettes=WEAPON_MAXAMMO;
+			// On la met en main tout de suite : ramasser une arme
+			// sans qu'il se passe rien laisse croire qu'elle est
+			// inutilisable.
+			PlayerSwapWeapon(5);
+			break;
+
+			// La massue. Elle ne debloque rien — c'est l'arme de base,
+			// toujours disponible — mais elle se ramasse comme les
+			// autres, et se met en main aussitot.
+			case SABRE:
+			game_catchedinit(18);
+			o_RemoveEntityFromList(RespawnEnt);
+			RespawnTab[i].pickedup = true;
+			RespawnTab[i].Timer = RespawnTime;
+			ds_PlaySound(0);
+			PlayerSwapWeapon(1);
+			break;
+
+			case AMO4:
+			game_catchedinit(17);
+			o_RemoveEntityFromList(RespawnEnt);
+			RespawnTab[i].pickedup = true;
+			RespawnTab[i].Timer = RespawnTime;
+			ds_PlaySound(1);
+			game_roquettes+=4;
+			if(game_roquettes>WEAPON_MAXAMMO)
+				game_roquettes=WEAPON_MAXAMMO;
+			break;
+
 			case AMO2:
 			game_catchedinit(5);
 			o_RemoveEntityFromList(RespawnEnt);
@@ -404,7 +573,7 @@ void PickupItems(pEntity PlayerEnt)
 			break;
 
 			case PUMPKIN:
-			if(gMapIntro)
+			if(gMapIntro && net_udp_Actif() == false)
 			{
 				Ent = o_FindEntityFromID(RespawnEnt->ent_anim.id_list);
 				if(o_FindEntity2(PUMPKIN, 2) == NULL)
@@ -488,7 +657,7 @@ void PickupItems(pEntity PlayerEnt)
 
 			case H:
 			ds_PlaySound(1);
-			if(gMapIntro)
+			if(gMapIntro && net_udp_Actif() == false)
 			{
 				game_LoadMap(0);
 			}
@@ -502,7 +671,7 @@ void PickupItems(pEntity PlayerEnt)
 
 			case A:
 			ds_PlaySound(1);
-			if(gMapIntro)
+			if(gMapIntro && net_udp_Actif() == false)
 			{
 				game_LoadMap(1);
 			}
@@ -516,7 +685,7 @@ void PickupItems(pEntity PlayerEnt)
 
 			case L:
 			ds_PlaySound(1);
-			if(gMapIntro)
+			if(gMapIntro && net_udp_Actif() == false)
 			{
 				Ent = o_FindEntityFromID(RespawnEnt->ent_anim.id_list);
 				if(o_FindEntity2(L, 2) == NULL)
@@ -552,7 +721,7 @@ void PickupItems(pEntity PlayerEnt)
 
 			case O:
 			ds_PlaySound(1);
-			if(gMapIntro)
+			if(gMapIntro && net_udp_Actif() == false)
 			{
 				game_LoadMap(4);
 			}
@@ -566,7 +735,7 @@ void PickupItems(pEntity PlayerEnt)
 
 			case W:
 			ds_PlaySound(1);
-			if(gMapIntro)
+			if(gMapIntro && net_udp_Actif() == false)
 			{
 				game_LoadMap(5);
 			}
@@ -580,7 +749,7 @@ void PickupItems(pEntity PlayerEnt)
 
 			case E:
 			ds_PlaySound(1);
-			if(gMapIntro)
+			if(gMapIntro && net_udp_Actif() == false)
 			{
 				Ent = o_FindEntityFromID(RespawnEnt->ent_anim.id_list);
 				if(o_FindEntity2(E, 2) == NULL)
@@ -616,7 +785,7 @@ void PickupItems(pEntity PlayerEnt)
 
 			case N:
 			ds_PlaySound(1);
-			if(gMapIntro)
+			if(gMapIntro && net_udp_Actif() == false)
 			{
 				game_LoadMap(8);
 			}
@@ -662,10 +831,15 @@ void ply_Movedir(int entid, int dir)
 	if(!PlayerEnt)
 		return;
 
-	if(PlayerEnt->JumpPossible)
-		AccFactor = groundacc.value;
-	else
-		AccFactor = airacc.value;
+	// La poussee de l'image, dans la meme loi que les creatures.
+	//
+	// Elle ajoutait auparavant groundacc TEL QUEL a chaque image, sans
+	// jamais regarder le temps ecoule : le joueur demarrait et s'arretait
+	// donc d'autant plus lentement que la scene etait lourde. Dans le
+	// manoir, a 40 images par seconde, il lui fallait une fois et demie
+	// plus de temps pour lancer son allure et pour la couper que sur une
+	// map legere — c'est exactement la sensation de glissade.
+	AccFactor = phy_Poussee(PlayerEnt);
 
 	AngleY = (int)PlayerEnt->ent_anim.Rot.Y;
 
@@ -784,6 +958,18 @@ void SabreWulf()
 	{
 		SabreEnt->Timing = true;
 		SabreEnt->Time_msec = 400.0f;
+
+		// Le coup part aussi CHEZ LES AUTRES.
+		//
+		// La massue ne lance rien : sans declaration, rien ne voyageait
+		// et l'on pouvait frapper un adversaire toute la partie sans
+		// qu'il s'en apercoive. On annonce le GESTE, et chacun juge
+		// ensuite s'il l'a recu — la meme regle que pour les tirs.
+		net_udp_DeclareTir(1);
+
+		// Le coup porte aussi sur le decor : plusieurs chocs au meme
+		// endroit finissent par abattre le bloc.
+		blk_MassueCoup();
 		switch(randInt(0,3))
 		{
 			case 0:
@@ -830,8 +1016,16 @@ void PlayerSwapWeapon(int weapon)
 	if(gCameraShowTime)
 		return;
 
-	// hack
-	if(gMapIntro && weapon == 1)
+	// La massue est desormais AUTORISEE sur la map centrale.
+	//
+	// Cette ligne y ramenait l'arme 1 a « rien en main » : la map
+	// d'accueil d'origine etait une vitrine sans combat. Elle ne l'est
+	// plus — on y croise des creatures, on y casse des blocs, on y
+	// ramasse le lance roquettes — et c'est elle qui faisait que la
+	// massue ne s'affichait jamais, qu'on la prenne au depart ou qu'on
+	// la ramasse au sol : le switch qui suit n'a pas de cas 0, aucune
+	// entite n'etait donc creee.
+	if(gMapIntro && weapon == 1 && manoir.value == 0.0f)
 		weapon = 0;
 
 	if(!gIsMultiplayer || gIsServer)
@@ -867,6 +1061,8 @@ void PlayerSwapWeapon(int weapon)
 			return;
 		if(weapon==4 && !game_weapon3)
 			return;
+		if(weapon==5 && !game_weapon4)
+			return;
 	}
 
 	// si on change d'arme alors on a plus le recul de l'arme : HACK
@@ -884,6 +1080,9 @@ void PlayerSwapWeapon(int weapon)
 	if(GunEnt)	o_RemoveEntityFromList(GunEnt);
 
 	GunEnt = o_FindHoldedEntity(GUN3);
+	if(GunEnt)	o_RemoveEntityFromList(GunEnt);
+
+	GunEnt = o_FindHoldedEntity(GUN4);
 	if(GunEnt)	o_RemoveEntityFromList(GunEnt);
 
 	switch(weapon)
@@ -926,6 +1125,19 @@ void PlayerSwapWeapon(int weapon)
 		Anim.Pos.Y = -12.0f;
 		Anim.Pos.Z = -24.0f;
 		o_AddEntityToList(GUN3,-1,Anim,true);
+		break;
+
+		// Le lance roquettes. Tenu un peu plus bas et plus en avant
+		// que le lance bombes, pour qu'on distingue les deux d'un coup
+		// d'oeil malgre leur modele commun.
+		case 5:
+		ds_PlaySound(6);
+		o_ClearAnimFields(&Anim);
+		Anim.Pos.Y = -16.0f;
+		Anim.Pos.Z = -19.0f;
+		Anim.Pos.X = +3.0f;
+		Anim.Rot.Z = 8.0f;
+		o_AddEntityToList(GUN4,-1,Anim,true);
 		break;
 	}
 }

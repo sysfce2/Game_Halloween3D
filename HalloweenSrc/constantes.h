@@ -44,7 +44,11 @@
 #define	TEXTURENAMEMAX		255
 #define	MAX_RESPAWN_OBJ		512
 #define	MAX_CLONEMODEL		32
-#define	MAX_ANIMMODEL		4
+// Le .ms3d en imposait exactement quatre, aux noms de fichiers figes.
+// Le format H3D en accepte autant qu'on veut ; les quatre premieres
+// gardent leur sens (MSK_THINK, RUN, ATTACK, DIE), dont depend toute
+// la logique des monstres.
+#define	MAX_ANIMMODEL		16
 #define	JOKER				666
 #define	MAX_MAPFILE			20
 #define	MAX_MAPFILENAME		24
@@ -83,6 +87,9 @@
 #define	TRACK_PRES2			"pres_2.mp3"
 #define	TRACK_PRES3			"pres_3.mp3"
 #define	TRACK_PRES4			"pres_4.mp3"
+
+// Ambiance de la map centrale rebatie en manoir hante.
+#define	TRACK_MANOIR		"manoir.mp3"
 #define	TRACK_0				"Halloween0.mp3"
 #define	TRACK_1				"Halloween1.mp3"
 #define	TRACK_2				"Halloween2.mp3"

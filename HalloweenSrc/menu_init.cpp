@@ -27,9 +27,9 @@ void menu_InitSlot(int slot, int x1, int y1, int x2, int y2, int x3, int y3, int
 	MenuType[slot].alpha = alpha;
 	MenuType[slot].TextureID = texid;
 	MenuType[slot].Activated=false;
-	MenuType[slot].corner_x = x1; 
-	MenuType[slot].corner_y = y1; 
-	MenuType[slot].corner_lx = x2; 
+	MenuType[slot].corner_x = x1;
+	MenuType[slot].corner_y = y1;
+	MenuType[slot].corner_lx = x2;
 	MenuType[slot].corner_ly = y2;
 	MenuType[slot].menu_w = x3;
 	MenuType[slot].menu_h = y3;
@@ -42,77 +42,97 @@ void menu_InitPaused()
 	//saved_ProgramState = ProgramState;
 	ProgramState = PS_PAUSEDGAME;
 
-	menu_InitSlot(0,240,331,320,80,320,80,txid_RESUME,0);
-	menu_InitSlot(1,240,243,320,80,320,80,txid_CONFIG3,0);
-	menu_InitSlot(2,240,156,320,80,320,80,txid_LEAVE,0);
-	menu_InitSlot(3,240,68,320,80,320,80,txid_EXIT,0);
+	paus_Init();
 }
 
+// Le menu principal n'a plus de plaques : il est dessine en code, dans
+// menu_pres.cpp. Il ne reste ici que le nom, appele depuis une dizaine
+// d'endroits qui reviennent au menu.
 void menu_InitPresentation()
 {
-	menu_InitSlot(0,142,208,256,128,140,60,txid_STARTGAME,1);
-	menu_InitSlot(1,172,142,256,128,140,60,txid_HELPORDER,1);
-	menu_InitSlot(2,136,74,256,128,140,60,txid_CONFIG,1);
-	menu_InitSlot(3,153,10,256,128,140,50,txid_ORDERGAME,1);
-	menu_InitSlot(4,178,-44,256,128,140,50,txid_QUITGAME,1);
+	pres_Init();
 }
 
+// La liste des options aussi.
 void menu_InitConfig()
 {
-	menu_InitSlot(0,380,246,512,64,300,40,txid_SOUNDCONFIG,0);
-	menu_InitSlot(1,380,168,512,64,280,40,txid_GAMEOPTIONCONFIG,0);
-	menu_InitSlot(2,380,90,512,64,230,40,txid_INPUTCONFIG,0);
-	menu_InitSlot(3,380,12,512,64,160,40,txid_VIDEOCONFIG,0);
-	menu_InitSlot(4,0,20,120,60,120,160,txid_BUTTONBACK,0);
-
-	menu_InitSlot(5,142,208,256,128,140,60,txid_STARTGAME_G,1);
-	menu_InitSlot(6,172,142,256,128,140,60,txid_HELPORDER_G,1);
-	menu_InitSlot(7,136,74,256,128,140,60,txid_CONFIG,1);
-	menu_InitSlot(8,153,10,256,128,140,50,txid_ORDERGAME_G,1);
-	menu_InitSlot(9,178,-44,256,128,140,50,txid_QUITGAME_G,1);
+	opt_Init();
 }
+
+/*
+ *	La colonne de plaques a flammes en -4000, -4000
+ *
+ *	Les cinq derniers emplacements de plusieurs ecrans ne sont pas des
+ *	commandes : c'est le menu principal redessine en gris derriere
+ *	l'ecran courant, pour decor. Ce sont les memes plaques que le menu
+ *	principal, qui n'en veut plus ; elles n'ont donc plus lieu d'etre
+ *	ici non plus.
+ *
+ *	Elles sont envoyees hors champ plutot que supprimees. Les numeros
+ *	d'emplacement sont ecrits en dur dans les gestionnaires de clic, et
+ *	retirer des lignes ici decalerait une numerotation dont ce fichier
+ *	n'est pas le seul juge. Le -4000 est d'ailleurs la solution deja
+ *	retenue autrefois pour le bouton ORDER.
+ */
+
+/*
+ *	Les boutons + et - des quatre reglages
+ *
+ *	Un emplacement vit en 800x600 ; l'ecran, lui, se dessine en
+ *	640x480. Poser un bouton demandait donc de multiplier sa position
+ *	par 1,25 de tete : d'ou les 605, 645, 385 et 425 qu'on trouvait ici
+ *	sans savoir d'ou ils sortaient, et qu'on ne pouvait plus bouger
+ *	sans tout refaire.
+ *
+ *	CFG_BX et CFG_BY (game.h) font cette conversion. Les nombres ci
+ *	dessous sont donc les MEMES que ceux des libelles qu'ils
+ *	accompagnent, dans menu_pres.cpp : deplacer une ligne, c'est
+ *	changer le meme nombre aux deux endroits.
+ *
+ *	Le bouton BACK de parchemin est parti avec les plaques : le RETOUR
+ *	est dessine en code, au bas du panneau.
+ */
 
 void menu_InitConfig_SOUND()
 {
-	menu_InitSlot(0,605,218,20,20,20,20,txid_BUTTON_M,0);
-	menu_InitSlot(1,645,218,20,20,20,20,txid_BUTTON_P,0);
-	menu_InitSlot(2,605,198,20,20,20,20,txid_BUTTON_M,0);
-	menu_InitSlot(3,645,198,20,20,20,20,txid_BUTTON_P,0);
-	menu_InitSlot(4,0,20,120,60,120,60,txid_BUTTONBACK,0);
+	menu_InitSlot(0,CFG_BX(420),CFG_BY(296),20,20,20,20,txid_BUTTON_M,0);
+	menu_InitSlot(1,CFG_BX(452),CFG_BY(296),20,20,20,20,txid_BUTTON_P,0);
+	menu_InitSlot(2,CFG_BX(420),CFG_BY(264),20,20,20,20,txid_BUTTON_M,0);
+	menu_InitSlot(3,CFG_BX(452),CFG_BY(264),20,20,20,20,txid_BUTTON_P,0);
 
-	menu_InitSlot(5,142,208,256,128,140,60,txid_STARTGAME_G,1);
-	menu_InitSlot(6,172,142,256,128,140,60,txid_HELPORDER_G,1);
-	menu_InitSlot(7,136,74,256,128,140,60,txid_CONFIG,1);
-	menu_InitSlot(8,153,10,256,128,140,50,txid_ORDERGAME_G,1);
-	menu_InitSlot(9,178,-44,256,128,140,50,txid_QUITGAME_G,1);
+	menu_InitSlot(4,-4000,-4000,120,60,120,60,txid_BUTTONBACK,0);
 }
 
 void menu_InitConfig_INPUT()
 {
-	menu_InitSlot(0,525,358,20,20,20,20,txid_BUTTON,0);
-	menu_InitSlot(1,525,338,20,20,20,20,txid_BUTTON_M,0);
-	menu_InitSlot(2,565,338,20,20,20,20,txid_BUTTON_P,0);
-	menu_InitSlot(3,0,20,120,60,120,60,txid_BUTTONBACK,0);
+	int	i;
 
-	menu_InitSlot(4,450,298,20,20,20,20,txid_BUTTON,0);
-	menu_InitSlot(5,450,278,20,20,20,20,txid_BUTTON,0);
-	menu_InitSlot(6,450,258,20,20,20,20,txid_BUTTON,0);
-	menu_InitSlot(7,450,238,20,20,20,20,txid_BUTTON,0);
-	menu_InitSlot(8,450,218,20,20,20,20,txid_BUTTON,0);
-	menu_InitSlot(9,450,198,20,20,20,20,txid_BUTTON,0);
-	menu_InitSlot(10,450,178,20,20,20,20,txid_BUTTON,0);
-	menu_InitSlot(11,450,158,20,20,20,20,txid_BUTTON,0);
-	menu_InitSlot(12,450,138,20,20,20,20,txid_BUTTON,0);
-	menu_InitSlot(13,450,118,20,20,20,20,txid_BUTTON,0);
-	menu_InitSlot(14,450,98,20,20,20,20,txid_BUTTON,0);
-	menu_InitSlot(15,450,78,20,20,20,20,txid_BUTTON,0);
-	menu_InitSlot(16,450,58,20,20,20,20,txid_BUTTON,0);
+	menu_InitSlot(0,CFG_BX(452),CFG_BY(306),20,20,20,20,txid_BUTTON,0);
+	menu_InitSlot(1,CFG_BX(420),CFG_BY(284),20,20,20,20,txid_BUTTON_M,0);
+	menu_InitSlot(2,CFG_BX(452),CFG_BY(284),20,20,20,20,txid_BUTTON_P,0);
 
-	menu_InitSlot(17,142,208,256,128,140,60,txid_STARTGAME_G,1);
-	menu_InitSlot(18,172,142,256,128,140,60,txid_HELPORDER_G,1);
-	menu_InitSlot(19,136,74,256,128,140,60,txid_CONFIG,1);
-	menu_InitSlot(20,153,10,256,128,140,50,txid_ORDERGAME_G,1);
-	menu_InitSlot(21,178,-44,256,128,140,50,txid_QUITGAME_G,1);
+	menu_InitSlot(3,-4000,-4000,120,60,120,60,txid_BUTTONBACK,0);
+
+	// Les treize touches, en deux colonnes. Meme decoupe que
+	// cfg_DrawTOUCHES : sept a gauche, six a droite.
+	//
+	// En une seule colonne, l'interligne tombait sous la hauteur du
+	// bouton : les zones cliquables se chevauchaient, et l'on
+	// reaffectait la touche du dessus en visant celle du dessous.
+	for(i = 0; i < 13; i++)
+	{
+		int	col = (i < 7) ? 0 : 1;
+		int	rang = (i < 7) ? i : (i - 7);
+		int	x = (col == 0) ? 275 : 495;
+		int	y = 250 - rang * 22;
+
+		menu_InitSlot(4 + i, CFG_BX(x), CFG_BY(y),
+			20, 20, 20, 20, txid_BUTTON, 0);
+	}
+
+	// La remise a neuf des touches. L'emplacement 17 est libre : les
+	// treize touches occupent 4 a 16.
+	mc_ZoneSlot(17, 16, 70, CFG_T_X + 8, CFG_T_W - 16);
 }
 
 void menu_InitConfig_VIDEO()
@@ -120,117 +140,79 @@ void menu_InitConfig_VIDEO()
 	new_fullscreen = (int)fullscreen.value;
 	new_videomode = (int)videomode.value;
 	new_colordepth = (int)colordepth.value;
-	
-#ifdef H_MAC
-	menu_InitSlot(7,385,138,20,20,20,20,txid_BUTTON_M,0);
-	menu_InitSlot(8,425,138,20,20,20,20,txid_BUTTON_P,0);
-	menu_InitSlot(9,0,20,120,60,120,60,txid_BUTTONBACK,0);
-#else
-	menu_InitSlot(0,425,238,20,20,20,20,txid_BUTTON,0);
-	menu_InitSlot(1,385,218,20,20,20,20,txid_BUTTON_M,0);
-	menu_InitSlot(2,425,218,20,20,20,20,txid_BUTTON_P,0);
-	menu_InitSlot(3,425,198,20,20,20,20,txid_BUTTON,0);
-	menu_InitSlot(4,425,178,20,20,20,20,txid_BUTTON,0);
-	menu_InitSlot(5,385,158,20,20,20,20,txid_BUTTON_M,0);
-	menu_InitSlot(6,425,158,20,20,20,20,txid_BUTTON_P,0);
-	menu_InitSlot(7,385,138,20,20,20,20,txid_BUTTON_M,0);
-	menu_InitSlot(8,425,138,20,20,20,20,txid_BUTTON_P,0);
-	menu_InitSlot(15,490,90,120,35,120,35,txid_BUTTON,0);
-	menu_InitSlot(9,0,20,120,60,120,60,txid_BUTTONBACK,0);
-#endif
-	
-	menu_InitSlot(10,142,208,256,128,140,60,txid_STARTGAME_G,1);
-	menu_InitSlot(11,172,142,256,128,140,60,txid_HELPORDER_G,1);
-	menu_InitSlot(12,136,74,256,128,140,60,txid_CONFIG,1);
-	menu_InitSlot(13,153,10,256,128,140,50,txid_ORDERGAME_G,1);
-	menu_InitSlot(14,178,-44,256,128,140,50,txid_QUITGAME_G,1);
+
+	menu_InitSlot(0,CFG_BX(452),CFG_BY(296),20,20,20,20,txid_BUTTON,0);
+	menu_InitSlot(1,CFG_BX(420),CFG_BY(264),20,20,20,20,txid_BUTTON_M,0);
+	menu_InitSlot(2,CFG_BX(452),CFG_BY(264),20,20,20,20,txid_BUTTON_P,0);
+	menu_InitSlot(3,CFG_BX(452),CFG_BY(232),20,20,20,20,txid_BUTTON,0);
+	menu_InitSlot(4,CFG_BX(452),CFG_BY(200),20,20,20,20,txid_BUTTON,0);
+	menu_InitSlot(5,CFG_BX(420),CFG_BY(168),20,20,20,20,txid_BUTTON_M,0);
+	menu_InitSlot(6,CFG_BX(452),CFG_BY(168),20,20,20,20,txid_BUTTON_P,0);
+	menu_InitSlot(7,CFG_BX(420),CFG_BY(136),20,20,20,20,txid_BUTTON_M,0);
+	menu_InitSlot(8,CFG_BX(452),CFG_BY(136),20,20,20,20,txid_BUTTON_P,0);
+
+	// APPLY est dessine en code, comme le RETOUR : ligne pleine largeur.
+	// Il ne reste ici que sa zone cliquable.
+	menu_InitSlot(15,CFG_BX(128),CFG_BY(104),CFG_BX(384),27,CFG_BX(384),27,txid_BUTTON,0);
+
+	menu_InitSlot(9,-4000,-4000,120,60,120,60,txid_BUTTONBACK,0);
 }
 
 void menu_InitConfig_GAMEOPTION()
 {
-	menu_InitSlot(0,425,218,20,20,20,20,txid_BUTTON,0);
-	menu_InitSlot(1,425,198,20,20,20,20,txid_BUTTON,0);
-	menu_InitSlot(2,425,178,20,20,20,20,txid_BUTTON,0);
-	menu_InitSlot(3,0,20,120,60,120,60,txid_BUTTONBACK,0);
+	menu_InitSlot(0,CFG_BX(452),CFG_BY(296),20,20,20,20,txid_BUTTON,0);
+	menu_InitSlot(1,CFG_BX(452),CFG_BY(264),20,20,20,20,txid_BUTTON,0);
+	menu_InitSlot(2,CFG_BX(452),CFG_BY(232),20,20,20,20,txid_BUTTON,0);
 
-	menu_InitSlot(4,142,208,256,128,140,60,txid_STARTGAME_G,1);
-	menu_InitSlot(5,172,142,256,128,140,60,txid_HELPORDER_G,1);
-	menu_InitSlot(6,136,74,256,128,140,60,txid_CONFIG,1);
-	menu_InitSlot(7,153,10,256,128,140,50,txid_ORDERGAME_G,1);
-	menu_InitSlot(8,178,-44,256,128,140,50,txid_QUITGAME_G,1);
+	menu_InitSlot(3,-4000,-4000,120,60,120,60,txid_BUTTONBACK,0);
 }
 
 void menu_InitSelectMAP()
 {
-	menu_InitSlot(0,10,4,120,60,120,60,txid_BUTTONBACK,0);
-	menu_InitSlot(1,670,4,120,60,120,60,txid_BUTTONGO,0);
+	mc_BarreInit(0, 1);
 }
 
 void menu_InitYouWin()
 {
-	menu_InitSlot(0,0,20,120,60,120,60,txid_BUTTONBACK,0);
+	win_Init();
 }
 
 void menu_InitStartMAP()
 {
-	menu_InitSlot(0,10,4,120,60,120,60,txid_BUTTONBACK,0);
-	menu_InitSlot(1,670,4,120,60,120,60,txid_BUTTONGO,0);
+	mc_BarreInit(0, 1);
 }
 
+// L'aide aussi est dessinee en code.
 void menu_InitHELP()
 {
-	menu_InitSlot(0,0,20,120,60,120,60,txid_BUTTONBACK,0);
-
-	menu_InitSlot(1,142,208,256,128,140,60,txid_STARTGAME_G,1);
-	menu_InitSlot(2,172,142,256,128,140,60,txid_HELPORDER,1);
-	menu_InitSlot(3,136,74,256,128,140,60,txid_OPTION_G,1);
-	menu_InitSlot(4,153,10,256,128,140,50,txid_ORDERGAME_G,1);
-	menu_InitSlot(5,178,-44,256,128,140,50,txid_QUITGAME_G,1);
+	help_Init();
 }
 
 void menu_InitORDER()
 {
 	menu_InitSlot(0,0,4,120,60,120,60,txid_BUTTONBACK,0);
 
-	menu_InitSlot(1,142,208,256,128,140,60,txid_STARTGAME_G,1);
-	menu_InitSlot(2,172,142,256,128,140,60,txid_HELPORDER_G,1);
-	menu_InitSlot(3,136,74,256,128,140,60,txid_OPTION_G,1);
-	menu_InitSlot(4,153,10,256,128,140,50,txid_ORDERGAME,1);
-	menu_InitSlot(5,178,-44,256,128,140,50,txid_QUITGAME_G,1);
+	menu_InitSlot(1,-4000,-4000,256,128,140,60,txid_STARTGAME_G,1);
+	menu_InitSlot(2,-4000,-4000,256,128,140,60,txid_HELPORDER_G,1);
+	menu_InitSlot(3,-4000,-4000,256,128,140,60,txid_OPTION_G,1);
+	menu_InitSlot(4,-4000,-4000,256,128,140,50,txid_ORDERGAME,1);
+	menu_InitSlot(5,-4000,-4000,256,128,140,50,txid_QUITGAME_G,1);
 }
 
+// Difficulte, confirmation et emplacements : voir menu_pres.cpp. Ils
+// posent eux memes leurs zones cliquables, a la meme geometrie que les
+// lignes qu'ils dessinent.
 void menu_InitConfig_BEGINGAME()
 {
-	menu_InitSlot(0,325,250,256,64,200,40,txid_EASY,0);
-	menu_InitSlot(1,325,185,256,64,200,40,txid_NORMAL,0);
-	menu_InitSlot(2,325,120,256,64,200,40,txid_HARD,0);
-	menu_InitSlot(3,0,20,120,60,120,60,txid_BUTTONBACK,0);
+	diff_Init();
 }
 
 void menu_InitConfig_YESNO()
 {
-	menu_InitSlot(0,355,250,100,42,100,42,txid_YES,0);
-	menu_InitSlot(1,355,150,100,42,100,42,txid_NO,0);
-	menu_InitSlot(2,0,20,120,60,120,60,txid_BUTTONBACK,0);
+	sur_Init();
 }
 
 void menu_InitConfig_SETSLOTGAME()
 {
-	menu_InitSlot(0,380,246,256,64,200,40,txid_EASY,0);
-	menu_InitSlot(1,380,168,256,64,200,40,txid_EASY,0);
-	menu_InitSlot(2,380,90,256,64,200,40,txid_EASY,0);
-	menu_InitSlot(3,380,12,256,64,200,40,txid_EASY,0);
-
-	menu_InitSlot(4,598,250,64,64,32,48,txid_TDM,0);
-	menu_InitSlot(5,598,172,64,64,32,48,txid_TDM,0);
-	menu_InitSlot(6,598,94,64,64,32,48,txid_TDM,0);
-	menu_InitSlot(7,598,16,64,64,32,48,txid_TDM,0);
-
-	menu_InitSlot(8,0,20,120,60,120,60,txid_BUTTONBACK,0);
-
-	menu_InitSlot(9,142,208,256,128,140,60,txid_STARTGAME_G,1);
-	menu_InitSlot(10,172,142,256,128,140,60,txid_HELPORDER_G,1);
-	menu_InitSlot(11,136,74,256,128,140,60,txid_OPTION_G,1);
-	menu_InitSlot(12,153,10,256,128,140,50,txid_ORDERGAME_G,1);
-	menu_InitSlot(13,178,-44,256,128,140,50,txid_QUITGAME_G,1);
+	slot_Init();
 }

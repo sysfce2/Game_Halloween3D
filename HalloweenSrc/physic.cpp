@@ -1,5 +1,6 @@
 
 #include "alloween.cpp"
+#include "net_udp.h"
 
 
 hBool phy_BoundPos(vect_t *Pos)
@@ -243,10 +244,83 @@ void phy_BoundVelocity(vect_t *Vel, float MaxVel)
 	Vel->Z *= (float)NewSpeed;
 }
 
-void phy_SlowMove(vect_t *Vel, float factor)
+/************************************************************************
+ *	Calibration des deplacements					*
+ *									*
+ *	Le modele d'origine raisonnait PAR IMAGE : chaque image	retirait*
+ *	une constante a la vitesse, et l'entree en ajoutait une autre.	*
+ *	Deux defauts, qui se sentaient tous les deux a la manette.	*
+ *									*
+ *	- Tout dependait du nombre d'images par seconde. Le manoir	*
+ *	  tourne autour de 40 im/s, une map legere a 60 : on y glissait	*
+ *	  une fois et demie plus longtemps sans avoir rien change.	*
+ *									*
+ *	- Le frottement etait LINEAIRE : la meme quantite retiree qu'on	*
+ *	  aille vite ou lentement. Une surface reelle mord d'autant plus	*
+ *	  qu'on la frotte vite ; c'est ce mordant qui donne la sensation	*
+ *	  d'appui, et son absence qui donne la patinoire.		*
+ *									*
+ *	Les cvars restent les reglages ; elles alimentent desormais un	*
+ *	modele en temps reel, a deux termes, IDENTIQUE pour le joueur et	*
+ *	pour les creatures. Les gains ci-dessous ne servent qu'a		*
+ *	retrouver l'echelle des valeurs deja reglees a la main.		*
+ ************************************************************************/
+
+// Le premier reglage mordait trop : on s'arretait en 130 ms, ce qui
+// donne un personnage qui colle au sol et se coupe net. On desserre les
+// trois gains ensemble — freiner plus doucement sans relancer plus fort
+// reviendrait a rendre la reprise molle. Environ 210 ms pour couper
+// l'allure, 130 ms pour la lancer : il reste un peu d'inertie, assez
+// pour sentir le poids du personnage, pas assez pour patiner.
+#define PHY_IMAGE_REF	16.6667f	// image de reference : 60 Hz
+#define PHY_ACC_GAIN	1.8f		// l'acceleration doit maintenant
+					// vaincre un frottement proportionnel
+#define PHY_FROT_GAIN	8.0f		// terme de frottement proportionnel
+#define PHY_ARRET	0.022f		// terme d'extinction, en fraction de
+					// la vitesse de pointe de l'entite
+
+
+// Pas de temps, ramene a une image de 60 Hz. Borne des deux cotes : un
+// hoquet de chargement ne doit pas se traduire par un bond.
+float phy_Pas()
+{
+	float	pas;
+
+	pas = gFrameTime_msec * (1.0f / PHY_IMAGE_REF);
+
+	if(pas < 0.15f)
+		pas = 0.15f;
+	if(pas > 4.0f)
+		pas = 4.0f;
+
+	return pas;
+}
+
+
+// Pose-t-on reellement les pieds sur quelque chose ?
+//
+// Ground_Type est renseigne a chaque image par Gravity(), a partir d'un
+// vrai sondage sous l'entite. JumpPossible, lui, ne dit pas ce que son
+// nom laisse croire : il est remis a VRAI des que la touche de saut
+// n'est pas enfoncee (input.cpp), et il n'est JAMAIS mis a vrai pour une
+// creature. S'y fier donnait au joueur le frottement du sol en plein vol
+// — et aux monstres AUCUN frottement du tout, jamais : ils glissaient
+// indefiniment sur leur elan des que l'IA cessait de pousser. C'est la
+// cause principale du decalage de sensation entre eux et nous.
+hBool phy_AuSol(pEntity Ent)
+{
+	if(!Ent)
+		return false;
+
+	return (Ent->Ground_Type != 0);
+}
+
+
+void phy_SlowMove(vect_t *Vel, float factor, float pointe)
 {
 	float	Speed;
 	float	NewSpeed;
+	float	perte;
 	vect_t	velocity;
 
 	velocity.X = Vel->X;
@@ -254,12 +328,39 @@ void phy_SlowMove(vect_t *Vel, float factor)
 	velocity.Z = Vel->Z;
 
 	Speed = (float)Norme(velocity);
-	if(!Speed)
+	if(Speed < 0.00001f)
+	{
+		Vel->X = 0;
+		Vel->Z = 0;
 		return;
+	}
 
-	NewSpeed = Speed - factor;
-	if(NewSpeed<0)
-		NewSpeed=0;
+	// Frottement en deux termes.
+	//
+	// Le terme PROPORTIONNEL mord d'autant plus qu'on va vite : c'est
+	// lui qui rend la main des qu'on lache la touche. Le terme
+	// D'EXTINCTION eteint la fin de course, que le proportionnel seul
+	// ferait trainer sans fin en s'approchant de zero sans l'atteindre.
+	//
+	// L'extinction est prise en fraction de la vitesse de pointe de
+	// l'entite, et non en valeur absolue : sinon une creature lente,
+	// dont la vitesse de croisiere est du meme ordre que ce terme, se
+	// retrouve freinee bien plus fort que le joueur et rampe. C'est
+	// ainsi que tout le monde met le meme temps a demarrer et a
+	// s'arreter, chacun vers SA vitesse.
+	perte = (Speed * factor * PHY_FROT_GAIN + pointe * PHY_ARRET * factor
+			* (1.0f / 0.020f)) * phy_Pas();
+
+	NewSpeed = Speed - perte;
+	if(NewSpeed < 0.0f)
+		NewSpeed = 0.0f;
+
+	// Sous ce seuil on ne rampe pas : on s'arrete net. Une vitesse
+	// residuelle imperceptible suffit a faire deriver le personnage
+	// contre un mur pendant qu'on vise.
+	if(NewSpeed < pointe * 0.01f)
+		NewSpeed = 0.0f;
+
 	NewSpeed /= Speed;
 
 	Vel->X *= NewSpeed;
@@ -291,16 +392,25 @@ void phy_SlowMove_2(vect_t *Vel, float factor)
 	Vel->Z *= NewSpeed;
 }
 
-vect_t phy_Friction(hBool JumpPossible, vect_t speedvel)
+vect_t phy_Friction(pEntity Ent, vect_t speedvel)
 {
 	float	factor;
+	float	pointe;
+	hBool	sol;
 
-	if(JumpPossible)
+	if(!Ent)
+		return speedvel;
+
+	sol = phy_AuSol(Ent);
+
+	if(sol)
 		factor = groundslow.value;
 	else
 		factor = airslow.value;
 
-	phy_SlowMove(&speedvel, factor);
+	pointe = phy_GetEntityMaxSpeed(Ent->entity_id, sol);
+
+	phy_SlowMove(&speedvel, factor, pointe);
 	return speedvel;
 }
 
@@ -315,11 +425,15 @@ float phy_GetEntityMaxSpeed(int entid, hBool JumpPossible)
 	}
 	else if(entid == ZEBAT)
 	{
-		factor *= 0.80f;
+		// Ralenties : on ne lisait ni leur approche ni leurs
+		// atterrissages.
+		factor *= 0.50f;
 	}
 	else if(entid == DEPLA)
 	{
-		factor *= 0.80f;
+		// Ralenti : il porte une arme et doit se lire comme une menace
+		// qui approche, pas comme un sprinteur.
+		factor *= 0.58f;
 	}
 	else if(entid == ZEMUMMY)
 	{
@@ -327,12 +441,22 @@ float phy_GetEntityMaxSpeed(int entid, hBool JumpPossible)
 	}
 	else if(entid == MORBAK)
 	{
+		// Ralenties elles aussi : une araignee qui grimpe une paroi ne
+		// se voit que si elle prend le temps de le faire.
+		factor *= 0.55f;
+
 		if(!gIsMultiplayer)
 		{
 			if(JumpPossible == false)
 				factor *= 1.2f; // 2.0
 		}
 	}
+
+	// Ralentissement d'ensemble, reglable en jeu. Le joueur en est
+	// exclu : c'est l'allure des creatures qu'on regle, pas la sienne.
+	if(entid != PERSO)
+		factor *= monsterspeed.value;
+
 	return factor;
 }
 
@@ -354,10 +478,13 @@ pEntity phy_AdjustGravity(pEntity Ent)
 	return Ent;
 }
 
-vect_t phy_MoveVelocity(int entity_id, hBool JumpPossible, vect_t SpeedVel)
+vect_t phy_MoveVelocity(pEntity Ent, vect_t SpeedVel)
 {
-	SpeedVel = phy_Friction(JumpPossible, SpeedVel);					// WORLD FRICTION
-	SpeedVel = phy_AdjustVelocity(entity_id, JumpPossible, SpeedVel);	// ADJUST VELOCITY
+	if(!Ent)
+		return SpeedVel;
+
+	SpeedVel = phy_Friction(Ent, SpeedVel);						// WORLD FRICTION
+	SpeedVel = phy_AdjustVelocity(Ent->entity_id, phy_AuSol(Ent), SpeedVel);	// ADJUST VELOCITY
 	return SpeedVel;
 }
 
@@ -420,6 +547,30 @@ pEntity phy_UpdateMoves(pEntity CreatureEnt)
 	if(CreatureEnt->Timing == false && CreatureEnt->entity_id == ZEBAT)
 		goto no_grav;
 
+	// Une creature accrochee a une surface est pilotee entierement par
+	// le code de surface : ni gravite, ni velocite, ni deplacement.
+	//
+	// Sauter la seule gravite ne suffisait pas. La suite recalcule la
+	// velocite depuis l'acceleration de l'IA, qui pousse vers le
+	// joueur, puis deplace la creature : elle etait donc arrachee de la
+	// paroi juste apres y avoir ete plaquee, et replaquee a l'image
+	// suivante. Vu de la salle, une vibration tres rapide — ce que
+	// Julien a decrit.
+	if(blockonly.value != 0.0f
+		&& ((CreatureEnt->entity_id == MORBAK
+			&& blk_MorbakAccrochee(CreatureEnt))
+		|| (CreatureEnt->entity_id == ZEBAT
+			&& blk_ZebatOccupee(CreatureEnt))))
+	{
+		CreatureEnt->ent_anim.Pos_Vel.X = 0.0f;
+		CreatureEnt->ent_anim.Pos_Vel.Y = 0.0f;
+		CreatureEnt->ent_anim.Pos_Vel.Z = 0.0f;
+		CreatureEnt->ent_anim.Pos_Acc.X = 0.0f;
+		CreatureEnt->ent_anim.Pos_Acc.Y = 0.0f;
+		CreatureEnt->ent_anim.Pos_Acc.Z = 0.0f;
+		goto no_physic;
+	}
+
 	CreatureEnt = phy_AdjustGravity(CreatureEnt);
 	if(!CreatureEnt)
 		return NULL;
@@ -427,10 +578,85 @@ pEntity phy_UpdateMoves(pEntity CreatureEnt)
 no_grav:
 
 	phy_UpdateVelocity(CreatureEnt);
-	CreatureEnt->ent_anim.Pos_Vel = phy_MoveVelocity(CreatureEnt->entity_id, CreatureEnt->JumpPossible, CreatureEnt->ent_anim.Pos_Vel);
+	CreatureEnt->ent_anim.Pos_Vel = phy_MoveVelocity(CreatureEnt, CreatureEnt->ent_anim.Pos_Vel);
 	MoveCreature(CreatureEnt, CreatureEnt->ent_anim.Pos_Vel);
 
+	// Les monstres ne doivent plus traverser le joueur. Sans contact
+	// ils le transpercent, se retrouvent derriere lui et deviennent
+	// tres difficiles a frapper. Au contact, le monstre est arrete et
+	// le joueur bouscule — assez pour le sentir, pas assez pour etre
+	// projete.
+	if(CreatureEnt->entity_id == MORBAK || CreatureEnt->entity_id == ZEBAT
+		|| CreatureEnt->entity_id == SUBZERAT
+		|| CreatureEnt->entity_id == ZEMUMMY)
+	{
+		pEntity	Joueur = o_FindEntity(PERSO);
+
+		if(Joueur && Joueur != CreatureEnt && ProgramState == PS_GAME)
+		{
+			float	dx = CreatureEnt->ent_anim.Pos.X - Joueur->ent_anim.Pos.X;
+			float	dz = CreatureEnt->ent_anim.Pos.Z - Joueur->ent_anim.Pos.Z;
+			float	dy = CreatureEnt->ent_anim.Pos.Y - Joueur->ent_anim.Pos.Y;
+			float	d = (float)sqrt(dx * dx + dz * dz);
+			float	ecart = (Joueur->Radius.X + CreatureEnt->Radius.X) * 0.8f;
+			float	hauteur = Joueur->Radius.Y + CreatureEnt->Radius.Y;
+
+			// On ne separe que s'ils se chevauchent aussi en hauteur :
+			// une chauve-souris qui passe au dessus de la tete n'a
+			// aucune raison de bousculer quoi que ce soit.
+			if(d > 0.01f && d < ecart && (float)fabs(dy) < hauteur)
+			{
+				float	ux = dx / d;
+				float	uz = dz / d;
+				float	chevauchement = ecart - d;
+
+				// Le monstre encaisse toute la separation. Deplacer le
+				// joueur d'autorite le ferait entrer dans un mur ; on
+				// se contente de lui donner une impulsion, qui passera
+				// par la detection de collision normale.
+				if(chevauchement > 4.0f)
+					chevauchement = 4.0f;
+
+				CreatureEnt->ent_anim.Pos.X += ux * chevauchement;
+				CreatureEnt->ent_anim.Pos.Z += uz * chevauchement;
+
+				// Il perd son elan vers le joueur, sinon il repousse en
+				// continu et vibre contre lui.
+				CreatureEnt->ent_anim.Pos_Vel.X *= 0.25f;
+				CreatureEnt->ent_anim.Pos_Vel.Z *= 0.25f;
+
+				Joueur->ent_anim.Pos_Vel.X -= ux * 0.012f;
+				Joueur->ent_anim.Pos_Vel.Z -= uz * 0.012f;
+			}
+		}
+	}
+
 no_physic:
+
+	// Mesure de l'allure reelle. Les reglages de deplacement ne se jugent
+	// pas a l'oeil : on veut voir la vitesse atteinte, l'etat du sol et
+	// la duree de l'image, puisque c'est elle qui faussait tout.
+	if(developer.value && CreatureEnt->entity_id == PERSO)
+	{
+		static float	tic = 0.0f;
+
+		tic += gFrameTime_msec;
+
+		if(tic > 500.0f)
+		{
+			vect_t	h;
+
+			tic = 0.0f;
+			h.X = CreatureEnt->ent_anim.Pos_Vel.X;
+			h.Y = 0.0f;
+			h.Z = CreatureEnt->ent_anim.Pos_Vel.Z;
+
+			m_ConsPrint((char *)"phy: image %.1f ms, sol %d, vitesse %.4f / %.4f\n",
+				gFrameTime_msec, (int)phy_AuSol(CreatureEnt),
+				(float)Norme(h),
+				phy_GetEntityMaxSpeed(PERSO, phy_AuSol(CreatureEnt)));
+		}
+	}
 
 	if(developer.value)
 	{
@@ -535,6 +761,15 @@ no_physic:
 	return CreatureEnt;
 }
 
+// Origine de tir imposee pour le prochain Launch. Sans elle un
+// projectile part du centre de la creature ; avec elle, il peut partir
+// de la gueule de son arme. Elle est consommee par le tir qui suit, pour
+// qu'aucun autre n'en herite par megarde.
+vect_t	phy_TirOrigine;
+float	phy_TirAuteur = 0.0f;
+hBool	phy_TirOrigineValide = false;
+
+
 void Launch(pEntity CreatureEnt, int id, float Speed)
 {
 	ANIMENTITY	anim;
@@ -590,10 +825,11 @@ void Launch(pEntity CreatureEnt, int id, float Speed)
 
 	if(CreatureEnt->entity_id == PERSO)
 	{
-		if(developer.value || terminator.value)
+		if(game_ToutArme())
 		{
 			game_fleches = 100;
 			game_bombes = 100;
+			game_roquettes = 100;
 			game_bullet = 100;
 		}
 
@@ -656,6 +892,27 @@ void Launch(pEntity CreatureEnt, int id, float Speed)
 			}
 			break;
 
+			// Le lance roquettes : recharge plus lente et recul plus
+			// fort que le lance bombes, pour que sa puissance se paie.
+			case 5:
+			{
+				ReloadValue = TROMBLON_RELOADTIME * 1.6f;
+				CreatureEnt->ReloadTime = ReloadValue;
+
+				if(game_roquettes==0)
+				{
+					ds_PlaySound(5);
+					return;
+				}
+				else
+				{
+					gPlayerGunRecul = 5200.0f;
+					ds_PlaySound(13);
+					game_roquettes--;
+				}
+			}
+			break;
+
 			default:
 			return;
 		}
@@ -663,12 +920,39 @@ void Launch(pEntity CreatureEnt, int id, float Speed)
 
 	CreatureEnt->fxTime_msec = 0;
 
+	// En reseau, le tir du joueur local doit partir aussi chez les
+	// autres. On n'envoie pas le projectile : on incremente un compteur
+	// que l'etat transporte, et chacun rejoue ce qui lui manque.
+	if(CreatureEnt->entity_id == PERSO || CreatureEnt->entity_id == MORBAK)
+		if(net_EstAvatarDistant(CreatureEnt) == false)
+			net_udp_DeclareTir(gPlayerHasGun);
+
 	CreatureEnt->ReloadTime=ReloadValue;
 	o_ClearAnimFields(&anim);
+
+	// L'AUTEUR du tir, marque une fois pour toutes.
+	//
+	// Le moteur ne retient de son tireur que le TYPE d'entite, ce qui
+	// ne distingue pas deux invites : ils portent la meme morbak. Sans
+	// marque, un tir mortel ne saurait a qui crediter le point.
+	//
+	// Pose ICI, apres l'effacement et avant le choix du projectile, elle
+	// vaut pour les neuf sortes de munitions d'un coup — les marquer une
+	// par une reviendrait a en oublier une.
+	anim.id_list = phy_TirAuteur;
+	phy_TirAuteur = 0.0f;
+
 	if(CreatureEnt->entity_id != PERSO)
-		ProjectileStartPos = CreatureEnt->ent_anim.Pos;
+	{
+		if(phy_TirOrigineValide)
+			ProjectileStartPos = phy_TirOrigine;
+		else
+			ProjectileStartPos = CreatureEnt->ent_anim.Pos;
+	}
 	else
 		ProjectileStartPos = gCamera.Pos;
+
+	phy_TirOrigineValide = false;
 
 	if(id == DEPLASPIKE)
 	{
@@ -679,9 +963,11 @@ void Launch(pEntity CreatureEnt, int id, float Speed)
 	{
 		anim.Rot.Y = cam_RotationCycle(CreatureEnt->ent_anim.Rot.Y + 180.0f);
 
-		anim.Siz_Vel.X = 0.02f;
-		anim.Siz_Vel.Y = 0.02f;
-		anim.Siz_Vel.Z = 0.02f;
+		// Elle s'ouvre plus vite : une toile qui s'etale se voit
+		// arriver, une toile qui grandit lentement passe inapercue.
+		anim.Siz_Vel.X = 0.034f;
+		anim.Siz_Vel.Y = 0.034f;
+		anim.Siz_Vel.Z = 0.034f;
 	}
 	else
 	{
@@ -847,6 +1133,44 @@ void JumpCreature(int id)
 	JumpEntity(CreatureEnt);
 }
 
+// Poussee d'une entite pendant l'image, dans la loi commune.
+//
+// Le joueur et les creatures utilisaient deux formules sans rapport :
+// celle des creatures multipliait par le temps ecoule, celle du joueur
+// non, et les gains n'avaient pas la meme echelle. D'ou deux allures qui
+// ne se ressemblaient pas. La montee en vitesse est desormais reglee sur
+// la vitesse de pointe de l'entite : chacun met le MEME TEMPS a lancer
+// sa propre allure, et le meme temps a l'eteindre. C'est cela, et non
+// l'egalite des vitesses, qui fait que les deplacements se repondent.
+float phy_Poussee(pEntity Ent)
+{
+	float	factor;
+	float	pointe;
+	hBool	sol;
+
+	if(!Ent)
+		return 0.0f;
+
+	sol = phy_AuSol(Ent);
+
+	if(sol)
+		factor = groundacc.value;
+	else
+		factor = airacc.value;
+
+	factor *= PHY_ACC_GAIN * phy_Pas();
+
+	if(Ent->entity_id == PERSO)
+		return factor;
+
+	pointe = phy_GetEntityMaxSpeed(Ent->entity_id, sol);
+
+	if(maxspeed.value > 0.0001f)
+		factor *= pointe / maxspeed.value;
+
+	return factor;
+}
+
 void MoveEntity_Forward(pEntity Entity)
 {
 	float	factor;
@@ -858,16 +1182,7 @@ void MoveEntity_Forward(pEntity Entity)
 //	if(Entity->JumpPossible)
 //		ds_PlaySound3D(22,Entity->ent_anim.Pos,Entity->ent_anim.Pos_Vel);
 
-	if(Entity->JumpPossible)
-	{
-		factor = groundacc.value;
-	}
-	else
-	{
-		factor = airacc.value;
-	}
-
-	factor = factor * gFrameTime_msec * 0.6f;
+	factor = phy_Poussee(Entity);
 
 	acceleration.X = Sin(Entity->ent_anim.Rot.Y) * factor;
 	acceleration.Y = 0;

@@ -23,6 +23,7 @@
 
 #include "KMiscTools.h"
 #include "Foundation/Foundation.h"
+#include <AppKit/AppKit.h>
 #include <assert.h>
 //#include <CoreServices/CoreServices.h>
 #include <mach/mach.h>
@@ -242,24 +243,38 @@ char * KMiscTools::makeFilePath(const	char *filename)
 	long		index ;
 	char *builtPath = currentPath; //new char [MAX_PATH*2]; //[MAX_PATH*];
 	memset(builtPath, 0, MAX_PATH*2);
-	if ( filename[0] == '\\' )	
+	if ( filename[0] == '\\' )
 		filename++ ;
-	if( filename[0] == '/' ) 
+	if( filename[0] == '/' )
 	{
-		snprintf( builtPath, MAX_PATH, "%s", filename );		
+		snprintf( builtPath, MAX_PATH, "%s", filename );
 	}
-	else {	
-		//snprintf(builtPath, MAX_PATH, "%s/%s", currentAppPath, filename);
-		snprintf(builtPath, MAX_PATH, "%s/Contents/Resources/%s", currentAppPath, filename);
-		//snprintf( builtPath, MAX_PATH , "%s/Contents/Resources" ,currentAppPath ) ;	
+	else {
+		// Check if we're running from a .app bundle or standalone executable
+		size_t pathLen = strlen(currentAppPath);
+		bool isAppBundle = (pathLen > 4 && strcmp(currentAppPath + pathLen - 4, ".app") == 0);
+
+		if (isAppBundle) {
+			// Running from .app bundle - use Contents/Resources
+			snprintf(builtPath, MAX_PATH, "%s/Contents/Resources/%s", currentAppPath, filename);
+		} else {
+			// Running as standalone executable - use current working directory
+			char cwd[MAX_PATH];
+			if (getcwd(cwd, sizeof(cwd)) != NULL) {
+				snprintf(builtPath, MAX_PATH, "%s/%s", cwd, filename);
+			} else {
+				// Fallback to relative path
+				snprintf(builtPath, MAX_PATH, "%s", filename);
+			}
+		}
 	}
 	//pour mac, conversion de fichier en :
 	i = strlen(builtPath ) ;
-	for ( index = 0 ; index <  i ; index++ ) 
+	for ( index = 0 ; index <  i ; index++ )
 	{
-		if ( builtPath[index] == '\\' )		
-			builtPath[index] = '/' ;			
-	}	
+		if ( builtPath[index] == '\\' )
+			builtPath[index] = '/' ;
+	}
 	return	builtPath;
 }
 
@@ -344,6 +359,15 @@ char * KMiscTools::concatePath(char * path1, char * path2)
 	 
 	 appendPath(resultPath, path2);
 	 
-	 return resultPath;	 
+	 return resultPath;
+}
+
+
+//#################################################################################
+void KMiscTools::getMainScreenSize(int *width, int *height)
+{
+	NSRect screenRect = [[NSScreen mainScreen] frame];
+	*width = (int)screenRect.size.width;
+	*height = (int)screenRect.size.height;
 }
 

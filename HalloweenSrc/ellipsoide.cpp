@@ -45,7 +45,17 @@ void col_Handle(vect_t *pos, vect_t nextpos, CTRACE *trace)
 
 	if(MapDataFormat == MAP_BSP)
 	{
-		if(!trace->NoRadius)
+		// Mode cubise : le decor statique est desormais la grille de
+		// blocs. On vide la liste de feuilles pour que la passe
+		// suivante ne teste plus que les actionbrush — portes,
+		// plateformes, lave : de la geometrie animee que la grille
+		// ne sait pas representer et qui doit rester solide.
+		if(blockonly.value)
+		{
+			NLlist.NbNL = 0;
+			trace->solidspace = false;
+		}
+		else if(!trace->NoRadius)
 		{
 			MaxRadius = o_GetMaxRadius(trace->ellipsoid) + (float)Norme(dir);
 			//m_ConsPrint(">MaxRadius: %f\n", MaxRadius);
@@ -91,6 +101,15 @@ void col_Handle(vect_t *pos, vect_t nextpos, CTRACE *trace)
 	else
 	{
 		col_Unstuck(&collision, trace, pos, nextpos);		
+	}
+
+	// Les blocs poses par le joueur s'ajoutent a la geometrie BSP : on
+	// rabote la position resolue contre la grille.
+	{
+		vect_t	dest = *pos;
+
+		blk_ClipMoveTrace(VeryLastPos, &dest, trace->ellipsoid, trace);
+		*pos = dest;
 	}
 
 ok:
@@ -207,8 +226,12 @@ return destinationPoint; //
 	collision->nPass++;
 	if(collision->nPass > 4) // 6
 	{
-	//	if(developer.value)
-		m_ConsPrint("recusive error\n");
+		// Un monstre coince declenche ce cas a chaque frame. Le
+		// message inondait la console, et chaque ecriture reparcourt
+		// tout le tampon : a 166 images par seconde et plusieurs
+		// monstres, ca devient un cout reel.
+		if(developer.value)
+			m_ConsPrint("recusive error\n");
 //		collision->stuck = true;
 
 		/*
@@ -244,7 +267,11 @@ return destinationPoint; //
 	collision->foundCollision = false;
 	collision->nearestDistance = -1;
 
-	if(MapDataFormat == MAP_POLYGONS)
+	// Mode cubise : la grille remplace le decor, y compris sur une map
+	// de polygones. Ce cas n'avait ete traite que pour les BSP, ou la
+	// liste de feuilles est videe plus haut — l'ancien batiment restait
+	// donc solide sous le manoir, invisible mais infranchissable.
+	if(MapDataFormat == MAP_POLYGONS && blockonly.value == 0.0f)
 	{
 		CheckCollision(collision,PolyList,NULL,NULL);
 	}
@@ -325,6 +352,12 @@ return destinationPoint; //
 		//	position = collision->lastSafePosition;
 		//	velocity = collision->lastSafeVelocity;
 		//	collision->stuck = false;
+			// Traces de mise au point d'origine. Elles sont dans la boucle
+		// de resolution des collisions : collé contre un mur, le jeu
+		// ecrit des milliers de lignes par seconde, chacune passant par
+		// la console et par la sortie standard. Reservees au mode
+		// developpeur.
+		if(developer.value)
 			m_ConsPrint("stuck (!)\n");
 			return position;
 		}
@@ -333,14 +366,16 @@ return destinationPoint; //
 		
 		if(collision->nearestDistance >= 0.05f) //0.10   0.05f )
 		{
-			m_ConsPrint("A");
+			if(developer.value)
+				m_ConsPrint("A");
 			V = velocity;
 			setLength(&V, (float)collision->nearestDistance-0.05f); // 0.10   0.05f
 			newSourcePoint = m_Vector_Add(collision->sourcePoint,V);
 		}
 		else
 		{
-			m_ConsPrint("B");
+			if(developer.value)
+				m_ConsPrint("B");
 			newSourcePoint = collision->sourcePoint;
 		}
 

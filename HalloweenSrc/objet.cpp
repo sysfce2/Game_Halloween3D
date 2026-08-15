@@ -1,5 +1,6 @@
 
 #include "alloween.cpp"
+#include "net_udp.h"
 
 #ifdef H_MAC
 #include "KMiscTools.h"
@@ -82,6 +83,8 @@ void o_FreeEntity(pEntity Ent)
 		msk_uncloneAnimModelData(&gModel_subzerat,Ent->parent_id);
 	else if(Ent->entity_id == ZEMUMMY)
 		msk_uncloneAnimModelData(&gModel_zemummy,Ent->parent_id);
+	else if(Ent->entity_id == FANTOME)
+		msk_uncloneAnimModelData(&gModel_fantome,Ent->parent_id);
 
 	s_free(Ent);
 }
@@ -128,6 +131,13 @@ void o_UpdateEntities()
 		nb_entity++;
 		pTemp = pEntityList;
 		pEntityList=pEntityList->Next;
+
+		// Un avatar distant porte l'apparence d'un monstre mais n'en
+		// est pas un : c'est le reseau qui le deplace. Le laisser
+		// passer par l'IA le ferait courir apres le joueur local
+		// entre deux paquets, puis sauter en arriere au suivant.
+		if(net_EstAvatarDistant(pTemp))
+			continue;
 
 		pTemp = UpdateMonster(PlayerEnt,pTemp);
 		pTemp = FlecheProcess(PlayerEnt,pTemp);
@@ -184,6 +194,7 @@ void o_UpdateEntities()
 			pTemp->entity_id == ZEBAT		||	//
 			pTemp->entity_id == SUBZERAT	||	//
 			pTemp->entity_id == ZEMUMMY		||	//
+			pTemp->entity_id == ROQUETTE	||	// elle trace sa course
 			pTemp->entity_id == BOMBE)
 			continue;
 
@@ -222,6 +233,70 @@ hBool o_IsVisible(pEntity Ent)
 	{
 		if(visent.value)
 			return true;
+
+		// En mode cubise, la visibilite BSP ne decrit plus le monde :
+		// une entite posee sur un bloc se retrouve en espace solide.
+		// On la remplace par une ligne de vue dans la grille, sinon
+		// toutes les entites de la map seraient visibles a travers
+		// les murs.
+		if(blockonly.value)
+		{
+			// Le joueur reste soumis au traitement d'origine : en
+			// vue subjective son propre modele ne doit pas etre
+			// dessine autour de la camera.
+			if(Ent->entity_id == PERSO)
+				return false;
+
+			// Tres proche : toujours visible. La ligne de vue
+			// traverserait le sol sur lequel l'objet repose et le
+			// masquerait a tort — c'est le cas des lettres a
+			// ramasser, posees au ras du sol.
+			if(m_Distance(gCamera.Pos, Ent->ent_anim.Pos) < blocksize.value * 3.0f)
+				return true;
+
+			// Les projectiles ne passent pas par la ligne de vue. Ils
+			// volent vite, frolent les murs et traversent des cellules
+			// que la grille declare pleines : un seul test rate les
+			// fait disparaitre en plein vol. Or c'est justement leur
+			// trajectoire qu'on veut suivre des yeux.
+			if(Ent->entity_id == BOMBE || Ent->entity_id == SMOKE
+				|| Ent->entity_id == EXPLOSION
+				|| Ent->entity_id == FLECHE
+				|| Ent->entity_id == SPIKE)
+				return true;
+
+			{
+				hBool	vu = blk_LineOfSight(gCamera.Pos, Ent->ent_anim.Pos);
+
+				// Trace ciblee : Julien ne voit ni la bombe ni sa
+				// fumee. On veut savoir si elles existent et si c'est
+				// la ligne de vue qui les ecarte.
+				// Les exemplaires tenus par le joueur restent a
+				// l'origine, leur position etant calculee au dessin :
+				// ils saturaient la trace avant que les vrais
+				// projectiles n'y apparaissent.
+				if((Ent->entity_id == BOMBE || Ent->entity_id == SMOKE
+					|| Ent->entity_id == EXPLOSION)
+					&& Ent->player_holded == false)
+				{
+					static int	dit = 0;
+
+					if(dit < 30)
+					{
+						dit++;
+						fprintf(stderr, "projectile: id %d en (%.0f,%.0f,%.0f) "
+							"distance %.0f, ligne de vue %s\n",
+							Ent->entity_id,
+							Ent->ent_anim.Pos.X, Ent->ent_anim.Pos.Y,
+							Ent->ent_anim.Pos.Z,
+							m_Distance(gCamera.Pos, Ent->ent_anim.Pos),
+							vu ? "OK" : "BLOQUEE");
+					}
+				}
+
+				return vu;
+			}
+		}
 		leaf_ent = bsp_FindCamera(Ent->ent_anim.Pos);
 		if(leaf_ent == -1)
 		{
@@ -280,6 +355,12 @@ hBool o_IsVisible(pEntity Ent)
 
 void o_RendSkyObj()
 {
+	// Le ciel procedural remplace le dome d'origine la ou il est
+	// actif : les dessiner tous les deux reviendrait a peindre la
+	// vieille texture par dessus le shader.
+	if(blk_CielActif())
+		return;
+
 	pEntity SkyDomeEnt1;
 	pEntity SkyDomeEnt2;
 	pEntity PlayerEnt;
@@ -786,6 +867,65 @@ void o_RenderEntitiesList()
 }
 
 
+// Arme portee par une creature, tiree au sort a la premiere demande.
+//
+// Elle etait attribuee a la naissance, mais toutes les naissances ne
+// passent pas par le meme chemin — une creature qui reapparait se
+// retrouvait les mains vides. On la tire donc au moment ou l'on en a
+// besoin, et une seule fois : le tirage s'appuie sur sa position, si
+// bien qu'il ne change plus ensuite.
+int o_ArmeDeCreature(pEntity Ent)
+{
+	if(!Ent || Ent->entity_id != DEPLA)
+		return 0;
+
+	// Negatif : cette creature ne porte RIEN, et ce n'est pas un oubli.
+	// Zero dit « pas encore tire au sort », ce qui n'est pas la meme
+	// chose et rendait une arme a qui n'en avait pas.
+	if(Ent->mst_arme < 0)
+		return 0;
+
+	if(Ent->mst_arme == 0)
+	{
+		long	graine = (long)(Ent->ent_anim.id_list * 7.0f)
+				+ (long)(Ent->ent_anim.Pos.X)
+				+ (long)(Ent->ent_anim.Pos.Z) * 31;
+
+		Ent->mst_arme = (graine & 1) ? GUN3 : GUN1;
+	}
+
+	return Ent->mst_arme;
+}
+
+
+// Hauteur de l'arme portee au dessus de la tete, creature par creature.
+//
+// Une valeur unique ne pouvait pas convenir, et trois series d'essais
+// l'ont montre : une chauve-souris rasante et une mommie dressee ne
+// portent pas leur arme au meme endroit. Ces chiffres ont ete regles a
+// l'oeil dans la galerie, ou ils se mesurent depuis l'origine du modele.
+//
+// armetete s'AJOUTE a cette base au lieu de la remplacer : G et B de la
+// galerie restent donc utilisables pour affiner, et le reglage vaut pour
+// la creature affichee sans effacer les autres.
+float o_HauteurArmeTete(int entity_id)
+{
+	float	base;
+
+	switch(entity_id)
+	{
+		case MORBAK:		base =  5.0f; break;
+		case ZEBAT:		base = -9.0f; break;
+		case SUBZERAT:		base =  7.0f; break;
+		case ZEMUMMY:		base = 13.0f; break;
+		case FANTOME:		base =  7.0f; break;
+		default:		base =  5.0f; break;
+	}
+
+	return base + armetete.value;
+}
+
+
 void o_ClearAnimFields(ANIMENTITY *anim)
 {
 	memset(anim,0,sizeof(ANIMENTITY));
@@ -795,6 +935,23 @@ void o_ClearAnimFields(ANIMENTITY *anim)
 
 hBool o_AddEntityToList(int id, int parent_id, ANIMENTITY anim, hBool PlayerHolded)
 {
+	// Trace ciblee : Julien ne voit ni la bombe ni sa fumee. On veut
+	// savoir si l'entite est seulement creee, avant de chercher plus
+	// loin dans le rendu.
+	// Les pieges a pics tirent en continu et saturaient la trace : on
+	// ne garde que ce qui concerne le bazooka.
+	if(id == BOMBE || id == SMOKE || id == EXPLOSION)
+	{
+		static int	dit = 0;
+
+		if(dit < 40)
+		{
+			dit++;
+			fprintf(stderr, "projectile: creation id %d en (%.0f,%.0f,%.0f)\n",
+				id, anim.Pos.X, anim.Pos.Y, anim.Pos.Z);
+		}
+	}
+
 	pEntity	pNewEntity = NULL;
 	int		diff;
 
@@ -825,10 +982,17 @@ hBool o_AddEntityToList(int id, int parent_id, ANIMENTITY anim, hBool PlayerHold
 	pNewEntity->parent_id = parent_id;
 	pNewEntity->FaceList = gEntitiesLoadedList[id].FaceList;
 	pNewEntity->ent_anim = anim;
+
 	pNewEntity->ent_anim.net_OldPos = pNewEntity->ent_anim.Pos;	//
 	pNewEntity->Boundaries = gEntitiesLoadedList[id].Boundaries;
 	pNewEntity->snd_channel = -1;
 	pNewEntity->Animation_ID = MSK_THINK;
+
+	// Le Deplat nait avec une arme, tiree au sort : tromblon ou
+	// arbalete. Ici plutot qu'au chargement de la map, pour que toutes
+	// les naissances en profitent — celles du fichier comme celles
+	// lachees dans l'herbe du hub.
+	pNewEntity->mst_arme = 0;
 	pNewEntity->IsChanged_Animation = true;
 	pNewEntity->BlendVal = 0;
 
@@ -870,9 +1034,40 @@ hBool o_AddEntityToList(int id, int parent_id, ANIMENTITY anim, hBool PlayerHold
 		pNewEntity->parent_id = msk_cloneAnimModelData(&gModel_zemummy);
 		pNewEntity->Monster_Life = MonsterLife[4][diff];
 	}
+	else if(id==FANTOME)
+	{
+		// Sans ce clonage, l'entite garde le parent_id par defaut et
+		// msk_PeauSommet lit un squelette absent : le jeu tombait des
+		// que le premier fantome entrait dans le champ.
+		pNewEntity->parent_id = msk_cloneAnimModelData(&gModel_fantome);
+		pNewEntity->Monster_Life = MonsterLife[2][diff];
+	}
 	else if(id==PERSO)
 	{
 		pNewEntity->saveradiusY = pNewEntity->Radius.Y;
+	}
+
+	// Le Deplat etait trop grand : on lui regardait le nombril et son
+	// arme passait au dessus de la tete du joueur. On le reduit de 35 %.
+	//
+	// ICI, et pas plus haut : Radius est reaffecte par les branches
+	// propres a chaque creature. Reduire l'entite sans sa boite la
+	// faisait flotter — pieds a -13,9 quand le bas de la boite etait a
+	// -23,2, soit plusieurs unites de vide sous les semelles.
+	//
+	// L'arme suit d'elle-meme : elle est dessinee dans le repere de la
+	// creature, et le calcul de sa gueule tient compte de Siz.
+	if(id == DEPLA)
+	{
+		float	k = 0.65f;
+
+		pNewEntity->ent_anim.Siz.X *= k;
+		pNewEntity->ent_anim.Siz.Y *= k;
+		pNewEntity->ent_anim.Siz.Z *= k;
+
+		pNewEntity->Radius.X *= k;
+		pNewEntity->Radius.Y *= k;
+		pNewEntity->Radius.Z *= k;
 	}
 
 	pNewEntity->Next = gEntitiesList;
@@ -923,6 +1118,13 @@ pEntity o_FindEntityFromID(float id)
 	pEntity	pTemp = NULL;
 
 	if(!id)
+		return NULL;
+
+	// La liste peut etre VIDE : le moteur dessine des images pendant le
+	// chargement, et tout ce qui s'y greffe tourne donc avant que la
+	// moindre entite existe. La ligne suivante dereference gEntitiesList
+	// sans detour ; sans cette garde, un appel a ce moment la plante.
+	if(gEntitiesList == NULL)
 		return NULL;
 
 	if(gEntitiesList->ent_anim.id_list == id && gEntitiesList->player_holded == false)
@@ -1009,6 +1211,22 @@ void o_RemoveEntityFromList_ID(float id)
 
 void o_RemoveEntityFromList(pEntity remove)
 {
+	// Trace bornee : les araignees disparaissent au lieu de tomber. On
+	// veut savoir si le moteur les retire ou si elles quittent le
+	// monde.
+	if(remove && remove->entity_id == MORBAK)
+	{
+		static int	dit = 0;
+
+		if(dit < 10)
+		{
+			dit++;
+			fprintf(stderr, "araignee: RETIREE en (%.0f,%.0f,%.0f)\n",
+				remove->ent_anim.Pos.X, remove->ent_anim.Pos.Y,
+				remove->ent_anim.Pos.Z);
+		}
+	}
+
 	pEntity	pTemp = NULL;
 
 	if(!remove)
@@ -1329,6 +1547,14 @@ void o_UpdateBound(BOUNDINGBOX bbox, int ID, pFace List)
 
 	if(ID == PERSO)
 	{
+		// Le gabarit vient de la boite englobante du modele, bras leves
+		// et chapeau compris. Mesure en jeu : 39 unites de haut pour un
+		// bloc de 12, soit 3,25 blocs — alors qu'en monde cubise les
+		// ouvertures font un nombre entier de blocs, ici 3. Le joueur
+		// ne passait donc pas les portes sans s'accroupir. On le ramene
+		// a 2,9 blocs, ce qui laisse une marge sans le rendre nain.
+		gEntitiesLoadedList[ID].Radius.Y *= 0.75f;
+
 		if(gEntitiesLoadedList[ID].Radius.X < gEntitiesLoadedList[ID].Radius.Z)
 			gEntitiesLoadedList[ID].Radius.Z = gEntitiesLoadedList[ID].Radius.X;
 		else
@@ -1545,6 +1771,37 @@ void o_RespawnProcess()
 			anim.Pos = RespawnTab[i].entity_pos;
 			anim.Rot_Vel.Y = 0.15f;
 			o_AddEntityToList(GUN3,-1,anim,false);
+			break;
+
+			// Le lance roquettes et ses munitions.
+			//
+			// Sans ces deux cas, la table de reapparition les portait
+			// bien mais rien ne les instanciait : l'arme etait posee
+			// dans la map et pourtant invisible.
+			case GUN4:
+			o_ClearAnimFields(&anim);
+			anim.id_list = RespawnTab[i].list_id;
+			anim.Pos = RespawnTab[i].entity_pos;
+			anim.Rot_Vel.Y = 0.15f;
+			o_AddEntityToList(GUN4,-1,anim,false);
+			break;
+
+			case AMO4:
+			o_ClearAnimFields(&anim);
+			anim.id_list = RespawnTab[i].list_id;
+			anim.Pos = RespawnTab[i].entity_pos;
+			o_AddEntityToList(AMO4,-1,anim,false);
+			break;
+
+			// La massue posee au sol. Le meme modele que celle qu'on
+			// tient en main, mais libre : elle tourne sur elle-meme
+			// comme les autres armes a ramasser.
+			case SABRE:
+			o_ClearAnimFields(&anim);
+			anim.id_list = RespawnTab[i].list_id;
+			anim.Pos = RespawnTab[i].entity_pos;
+			anim.Rot_Vel.Y = 0.15f;
+			o_AddEntityToList(SABRE,-1,anim,false);
 			break;
 
 			case AMO1:
@@ -1822,6 +2079,20 @@ void o_GetLightningIntensity(int obj_id, vect_t ObjPos, float *R, float *G, floa
 		*R = 1;
 		*G = 1;
 		*B = 1;
+		return;
+	}
+
+	// Le lance roquettes partage le modele du lance bombes : sans une
+	// teinte a lui, rien ne les distingue au sol ni en main. On le
+	// passe au rouge sombre — la couleur d'une crosse laquee.
+	// La caisse a desormais sa propre texture : la teinter en plus
+	// l'assombrirait pour rien. Seule l'arme, qui partage encore le
+	// modele du lance bombes, garde sa couleur.
+	if(obj_id == GUN4)
+	{
+		*R = 1.0f;
+		*G = 0.28f;
+		*B = 0.22f;
 		return;
 	}
 

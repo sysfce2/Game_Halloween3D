@@ -225,9 +225,9 @@ int tga_Load(char *name, int id, int picmip, hBool map_tex)
 
 #ifdef H_MAC
 	char * fullpath = KMiscTools::makeFilePath(fullname);
-	s = fopen(fullpath, "r"); // r+bt
+	s = fopen(fullpath, "rb");
 #else
-	s = fopen(fullname, "r+b"); // r+bt
+	s = fopen(fullname, "rb");
 #endif
 
 	if(!s)
@@ -319,6 +319,64 @@ int tga_Load(char *name, int id, int picmip, hBool map_tex)
 		s_free(imageData);
 		m_ConsPrint("too much loaded texture. max : %d", TEXTURELOADED);
 		return -1;
+	}
+
+	// Police : faire deborder la couleur dans les texels transparents.
+	//
+	// font.tga a un fond transparent NOIR. En agrandissement, le
+	// filtrage lineaire melange le blanc du glyphe avec ce noir et
+	// cerne chaque lettre d'un liseré sombre : le texte « bave ». On ne
+	// peut pas se contenter d'ignorer le RGB de la texture, car dans
+	// cette police l'alpha est quasi binaire et tout l'anticrénelage
+	// vit justement dans le RGB.
+	//
+	// On propage donc la couleur des texels opaques vers leurs voisins
+	// transparents, sans toucher a l'alpha. Ce qui etait invisible le
+	// reste, mais le filtrage n'a plus de noir a melanger. Reserve a la
+	// police : ailleurs, un rendu additif tient compte du RGB meme la
+	// ou l'alpha est nul.
+	if(imageBits == 32 && strstr(name, "font"))
+	{
+		int	passe, px, py;
+
+		for(passe = 0; passe < 2; passe++)
+		for(py = 0; py < imageHeight; py++)
+		for(px = 0; px < imageWidth; px++)
+		{
+			unsigned char	*t = imageData + (py * imageWidth + px) * 4;
+			int		dx, dy, n = 0, r = 0, g = 0, b = 0;
+
+			if(t[3] != 0)
+				continue;
+
+			for(dy = -1; dy <= 1; dy++)
+			for(dx = -1; dx <= 1; dx++)
+			{
+				unsigned char	*v;
+				int		nx = px + dx, ny = py + dy;
+
+				if(nx < 0 || nx >= imageWidth) continue;
+				if(ny < 0 || ny >= imageHeight) continue;
+
+				v = imageData + (ny * imageWidth + nx) * 4;
+
+				// Un voisin deja traite a garde son alpha nul mais
+				// porte desormais une couleur : on ne le distingue
+				// que par le fait qu'il n'est plus noir.
+				if(v[3] == 0 && v[0] == 0 && v[1] == 0 && v[2] == 0)
+					continue;
+
+				r += v[0]; g += v[1]; b += v[2];
+				n++;
+			}
+
+			if(n == 0)
+				continue;
+
+			t[0] = (unsigned char)(r / n);
+			t[1] = (unsigned char)(g / n);
+			t[2] = (unsigned char)(b / n);
+		}
 	}
 
 	TextureList[k].used = true;

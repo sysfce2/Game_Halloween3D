@@ -12,8 +12,13 @@
 #import "imageUtil.h"
 #import "modelUtil.h"
 #import "sourceUtil.h"
+#import <AppKit/AppKit.h>
 
 #import "halloweenbridge.h"
+#include <unistd.h>
+
+// Include game headers for accessing screen dimensions
+#include "alloween.h"
 
 
 // Toggle this to disable vertex buffer objects
@@ -60,12 +65,52 @@ enum {
 
 	_viewWidth = width;
 	_viewHeight = height;
+
+	// Update ALL entries in the game's screen dimension arrays with actual view size
+	// This ensures gl_ChangeFOV() uses correct dimensions for glViewport
+	// regardless of which videomode is selected
+	for (int i = 0; i < 5; i++) {
+		ScreenX[i] = (int)width;
+		ScreenY[i] = (int)height;
+	}
+	NSLog(@"Updated game screen dimensions to %dx%d for all video modes", (int)width, (int)height);
 }
 
 - (void) render
 {
+	// Ensure viewport and screen dimensions are correct before rendering
+	// This fixes the issue where initial values are wrong during startup
+	int w = (int)_viewWidth;
+	int h = (int)_viewHeight;
+
+	// If view dimensions not set yet, calculate from visible screen
+	if (w <= 100 || h <= 100) {
+		NSRect visibleRect = [[NSScreen mainScreen] visibleFrame];
+		CGFloat padding = 40.0;
+		CGFloat maxWidth = visibleRect.size.width - padding;
+		CGFloat maxHeight = visibleRect.size.height - padding;
+
+		// Maintain 16:9 aspect ratio
+		CGFloat targetAspect = 16.0 / 9.0;
+		if (maxWidth / maxHeight > targetAspect) {
+			maxWidth = maxHeight * targetAspect;
+		} else {
+			maxHeight = maxWidth / targetAspect;
+		}
+		w = (int)maxWidth;
+		h = (int)maxHeight;
+	}
+
+	if (w > 100 && h > 100) {
+		glViewport(0, 0, w, h);
+		for (int i = 0; i < 5; i++) {
+			ScreenX[i] = w;
+			ScreenY[i] = h;
+		}
+	}
+
 	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-	
+
 	// Use the program for rendering our character
 	//glUseProgram(_characterPrgName);
 
@@ -268,7 +313,57 @@ static GLsizei GetGLTypeSize(GLenum type)
 
 - (void) readyRenderer
 {
+	char cwd[1024];
+	if (getcwd(cwd, sizeof(cwd)) != NULL) {
+		NSLog(@"Current working directory before initGame: %s", cwd);
+	}
+
+	// Set screen dimensions BEFORE initGame() based on visible frame (excluding dock/menu bar)
+	// This ensures gl_ChangeFOV() uses correct dimensions during initialization
+	NSRect visibleRect = [[NSScreen mainScreen] visibleFrame];
+	CGFloat backingScale = [[NSScreen mainScreen] backingScaleFactor];
+	CGFloat titleBarHeight = 22.0;
+	CGFloat padding = 20.0;
+
+	CGFloat maxWidth = visibleRect.size.width - padding * 2;
+	CGFloat maxHeight = visibleRect.size.height - titleBarHeight - padding * 2;
+
+	// Maintain 16:9 aspect ratio
+	CGFloat targetAspect = 16.0 / 9.0;
+	CGFloat windowWidth = maxWidth;
+	CGFloat windowHeight = maxHeight;
+	CGFloat currentAspect = windowWidth / windowHeight;
+
+	if (currentAspect > targetAspect) {
+		windowWidth = windowHeight * targetAspect;
+	} else {
+		windowHeight = windowWidth / targetAspect;
+	}
+
+	// Use point dimensions (not pixels) to match window size
+	int screenWidth = (int)windowWidth;
+	int screenHeight = (int)windowHeight;
+
+	NSLog(@"Screen calc: visible=%.0fx%.0f, final=%dx%d (scale=%.1f)",
+		  visibleRect.size.width, visibleRect.size.height, screenWidth, screenHeight, backingScale);
+
+	// Set viewport and screen dimensions BEFORE game init
+	glViewport(0, 0, screenWidth, screenHeight);
+	for (int i = 0; i < 5; i++) {
+		ScreenX[i] = screenWidth;
+		ScreenY[i] = screenHeight;
+	}
+	_viewWidth = screenWidth;
+	_viewHeight = screenHeight;
+
+	NSLog(@"=== BEFORE initGame ===");
+	NSLog(@"visibleFrame: %.0fx%.0f, calculated: %dx%d",
+		   visibleRect.size.width, visibleRect.size.height, screenWidth, screenHeight);
+	NSLog(@"Set glViewport and ScreenX/ScreenY to %dx%d", screenWidth, screenHeight);
+
 	initGame();
+
+	NSLog(@"=== AFTER initGame ===");
 }
 
 - (void) cleanupRenderer

@@ -139,6 +139,7 @@ enum
 
 
 hBool	LoadMap();
+extern hBool	gChargementEnCours;
 void	UnloadMap();
 
 void	bsp_InitStartPosition(vect_t pos, int AngleView);

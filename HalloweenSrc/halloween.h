@@ -1,5 +1,4 @@
 
-#include <bass.h>
 #include <windows.h>
 
 

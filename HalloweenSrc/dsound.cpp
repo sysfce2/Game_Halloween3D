@@ -22,7 +22,7 @@ hBool ds_LoadSounds()
 	for(i=0 ; i<MAX_SAMPLE ; i++)
 	{
 		gSoundObjet[i].sound3D = false;
-		gSoundObjet[i].bass_sample = 0;
+		gSoundObjet[i].al_buffer = 0;
 		gSoundObjet[i].nChannel = 0;
 		for(j=0 ; j<MAX_CLONESAMPLE ; j++)
 		{
@@ -151,7 +151,7 @@ void ds_UnloadSounds()
 
 	for(i=0 ; i<gNb_Sounds ; i++)
 	{
-		lb_FreeSound(i);
+		au_FreeSound(i);
 	}
 	gNb_Sounds = 0;
 }
@@ -170,7 +170,7 @@ hBool ds_LoadWAVE(char *FolderPath, char *lpzFileName, int nChannel,  hBool soun
 
 	sprintf(path,"%s%s",FolderPath,lpzFileName);
 
-	if(!lb_LoadSound(path,nChannel,sound3D))
+	if(!au_LoadSound(path,nChannel,sound3D))
 	{
 		m_ConsPrint("load wave error: %s\n",path);
 		return false;
@@ -242,8 +242,29 @@ hBool ds_LoadStreamWAVE( char *lpzFileName)
 	sprintf(path,"%s%s%s",SYSDIR,MUSDIR,tmp);
 	m_ConsPrint("ds_LoadStreamWAVE %s\n",path);
 
-	return lb_PlayMP3(path,(int)musicvol.value);
+	return au_PlayMP3(path,(int)ds_VolumeMusique());
 }
+
+// La SOURDINE.
+//
+// Elle n'eteint pas le systeme sonore : couper soundsys arreterait la
+// machinerie et laisserait la musique en cours, en plus de perdre les
+// sons 3D deja places. On ramene les VOLUMES a zero, ce qui vaut pour
+// tout ce qui passe par ici — et tout passe par ici.
+//
+// Les reglages du joueur ne sont pas touches : ils reviennent intacts
+// en coupant la sourdine, ce qu'une remise a zero des cvars aurait
+// detruit.
+float ds_VolumeSon()
+{
+	return mute.value ? 0.0f : soundvol.value;
+}
+
+float ds_VolumeMusique()
+{
+	return mute.value ? 0.0f : musicvol.value;
+}
+
 
 void ds_AdjustSoundVolumes()
 {
@@ -255,7 +276,7 @@ void ds_AdjustMusicVolumes()
 	if(gIsServer && net_dedicated.value)
 		return;
 
-	lb_SetChannelVol((int)musicvol.value);
+	au_SetChannelVol((int)ds_VolumeMusique());
 }
 
 hBool ds_PlaySound(int SoundID)
@@ -266,19 +287,55 @@ hBool ds_PlaySound(int SoundID)
 	if(soundsys.value == 0)
 		return true;
 
-	lb_PlaySound(SoundID,(int)soundvol.value);
+	// Le tonnerre est mixe plus fort que le reste des effets.
+	//
+	// Ces trois echantillons couvraient toute l'ambiance sonore a
+	// chaque coup. On les attenue ici plutot que de retoucher les
+	// fichiers : le reglage reste visible et modifiable en jeu.
+	if(SoundID == 19 || SoundID == 22 || SoundID == 30)
+	{
+		int	v = (int)(ds_VolumeSon() * orageson.value);
+
+		if(v < 0)
+			v = 0;
+
+		au_PlaySound(SoundID, v);
+		return true;
+	}
+
+	au_PlaySound(SoundID,(int)ds_VolumeSon());
 	return true;
 }
 
 hBool ds_PlaySound3D(int SoundID, vect_t pos, vect_t vel)
 {
+	// Les cris de monstres sont mixes trop fort.
+	//
+	// Attenues ici, comme le tonnerre, plutot que dans les fichiers :
+	// le reglage reste modifiable en jeu par « monstreson ».
+	{
+		static const int	cris[] = { 43, 44, 45, 46, 47, 53 };
+		int			k;
+
+		for(k = 0; k < (int)(sizeof(cris) / sizeof(cris[0])); k++)
+		if(SoundID == cris[k])
+		{
+			if(soundsys.value == 0)
+				return true;
+
+			au_PlaySound3D(SoundID, pos,
+				(int)(ds_VolumeSon() * monstreson.value));
+			return true;
+		}
+	}
+
 	if(gIsServer && net_dedicated.value)
 		return true;
 
 	if(soundsys.value == 0)
 		return true;
 
-	lb_PlaySound3D(SoundID, pos, (int)soundvol.value);
+	au_PlaySound3D(SoundID, pos, (int)ds_VolumeSon());
 	return true;
 }
 
@@ -287,8 +344,8 @@ hBool ds_PlayBuffer( void )
 	if(gIsServer && net_dedicated.value)
 		return true;
 
-	lb_UpdateSound3D((int)soundvol.value);
-	lb_UpdateMP3();
+	au_UpdateSound3D((int)ds_VolumeSon());
+	au_UpdateMP3();
 	return true;
 }
 
@@ -298,7 +355,7 @@ hBool ds_Init()
 	if(gIsServer && net_dedicated.value)
 		return true;
                 
-	if(!lb_Init())
+	if(!au_Init())
 	{
 		m_ConsPrint("sound system ini FAILED\n");
 		return false;
@@ -315,7 +372,7 @@ hBool ds_Init(HWND hWnd, HINSTANCE hInstance)
 	if(gIsServer && net_dedicated.value)
 		return true;
 
-	if(!lb_Init(hWnd))
+	if(!au_Init(hWnd))
 	{
 		m_ConsPrint("sound system ini FAILED\n");
 		return false;
@@ -333,9 +390,9 @@ void ds_Cleanup( void )
 	if(gIsServer && net_dedicated.value)
 		return;
 
-	lb_StopMusic();
+	au_StopMusic();
 	ds_UnloadSounds();
-	lb_UnInit();
+	au_UnInit();
 	return;
 }
 

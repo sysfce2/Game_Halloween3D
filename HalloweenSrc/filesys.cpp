@@ -2,8 +2,13 @@
 #include "alloween.h"
 
 
-#ifdef H_WINDOWS
+// En-tetes systeme : ils dependent de l'OS, pas du chemin de rendu.
+#ifdef _WIN32
 #include <io.h>
+#include <direct.h>
+#else
+#include <sys/stat.h>
+#include <sys/types.h>
 #endif
 
 #ifdef H_MAC
@@ -65,16 +70,23 @@ void fs_launchURL(char *url)
 #endif
 }
 
+// Creation d'un repertoire.
+//
+// Le test portait sur H_WINDOWS, qui n'est plus defini sous Windows
+// depuis que la plateforme compile par le chemin SDL : on y serait donc
+// tombe dans la branche vide, et le repertoire n'aurait jamais ete cree.
+// La branche non Windows etait de toute facon commentee, ce qui rendait
+// la fonction inoperante partout ailleurs.
 void fs_makedir(char *dirname)
 {
     if(dirname == NULL)
         return;
-    
-    #ifdef H_WINDOWS
-        _mkdir(dirname);
-    #else
-        //mkdir(dirname);
-    #endif
+
+#ifdef _WIN32
+    _mkdir(dirname);
+#else
+    mkdir(dirname, 0755);
+#endif
 }
 
 char *fs_RenameFileExtension(char *name, char *extension)
@@ -116,22 +128,31 @@ char *fs_RenameFileExtension(char *name, char *extension)
 
 #else
 
-	long	l ;
-	int		hPtr = 0;
 	static	char	renamed[260];
-	
-	strcpy ( renamed, name ) ;
-	 
+	char		*point;
+
 	if(!name || !extension)
-			return name;
-	
-	l = strlen( renamed ) ;
-	
-	renamed[l-3] = extension[0];
-	renamed[l-2] = extension[1];
-	renamed[l-1] = extension[2];
-	
-	m_ConsPrint("%s\n", renamed);
+		return name;
+
+	// On remplace ce qui suit le dernier point, et on ajoute ce point
+	// s'il manque.
+	//
+	// L'ancienne version ecrasait les TROIS DERNIERS caracteres du nom,
+	// quel qu'il soit. « h1m1. » devenait donc « h1map » — un nom de
+	// fichier qui n'existe pas — et la console de chargement de map
+	// affichait ce mot sans qu'on comprenne d'ou il sortait.
+	strncpy(renamed, name, sizeof(renamed) - 8);
+	renamed[sizeof(renamed) - 8] = '\0';
+
+	point = strrchr(renamed, '.');
+
+	if(point == NULL)
+	{
+		point = renamed + strlen(renamed);
+		*point = '.';
+	}
+
+	strcpy(point + 1, extension);
 
 	return (char*)renamed;
 #endif
@@ -402,4 +423,130 @@ hBool fs_OrderName(char *nameA, char *nameB)
 		}
 	}
 	return false;
+}
+
+
+/*======================================================================*
+ *	Ou le jeu a le droit d'ECRIRE					*
+ *======================================================================*/
+
+/*
+ *	Le dossier du jeu ne convient pas, et ce n'est pas un detail de
+ *	confort.
+ *
+ *	Sous macOS, ce dossier est A L'INTERIEUR de l'application, et
+ *	l'application tourne en bac a sable : le systeme lui refuse toute
+ *	ecriture chez elle. fopen(..., "wb") renvoie NULL, remove() echoue,
+ *	et rien dans le jeu ne le disait. Trois symptomes en decoulaient,
+ *	qui semblaient sans rapport :
+ *
+ *	  - le nom du joueur n'etait pas retenu d'un lancement a l'autre ;
+ *	  - « supprimer cet emplacement » ne supprimait rien ;
+ *	  - creer une partie dans un emplacement vide ne creait rien.
+ *
+ *	Ajoutons que chaque compilation recopie distrib/system dans
+ *	l'application : meme si l'ecriture passait, elle serait effacee au
+ *	build suivant.
+ *
+ *	Tout ce que le jeu ecrit va donc dans le dossier de l'utilisateur.
+ *	block.cpp y range deja ses cartes modifiees ; c'est le meme endroit.
+ */
+void sys_CheminUtilisateur(char *out, int taille, const char *nom)
+{
+	const char	*home = blk_DossierUtilisateur();
+	char		dossier[400];
+
+	if(home && *home && strcmp(home, ".") != 0)
+		snprintf(dossier, sizeof(dossier), "%s/.halloween", home);
+	else
+		snprintf(dossier, sizeof(dossier), "%s%s", SYSDIR, SVGDIR);
+
+#ifdef _WIN32
+	_mkdir(dossier);
+#else
+	mkdir(dossier, 0755);
+#endif
+
+	snprintf(out, taille, "%s/%s", dossier, nom);
+}
+
+
+// Le chemin d'un emplacement de sauvegarde.
+void sys_CheminSlot(char *out, int taille, int slot)
+{
+	char	nom[64];
+
+	snprintf(nom, sizeof(nom), "game%d.svg", slot);
+	sys_CheminUtilisateur(out, taille, nom);
+}
+
+
+static void sys_Copie(const char *de, const char *vers)
+{
+	FILE	*src;
+	FILE	*dst;
+	char	tampon[1024];
+	size_t	n;
+
+	src = fopen(de, "rb");
+	if(src == NULL)
+		return;
+
+	dst = fopen(vers, "wb");
+	if(dst)
+	{
+		while((n = fread(tampon, 1, sizeof(tampon), src)) > 0)
+			fwrite(tampon, 1, n, dst);
+
+		fclose(dst);
+	}
+
+	fclose(src);
+}
+
+
+/*
+ *	Reprise des parties livrees avec le jeu. A appeler UNE FOIS, au
+ *	demarrage.
+ *
+ *	Le temoin n'est pas une precaution : c'est ce qui rend la
+ *	suppression possible. La reprise etait d'abord faite a la volee,
+ *	chaque fois qu'on demandait le chemin d'un emplacement. Or l'ecran
+ *	des emplacements demande ces chemins a chaque image : la partie
+ *	effacee etait donc recopiee dans la seconde qui suivait, et l'on
+ *	pouvait cliquer sur OUI autant qu'on voulait, elle revenait.
+ */
+void sys_RepriseSauvegardes()
+{
+	char	temoin[400];
+	FILE	*f;
+	int	i;
+
+	sys_CheminUtilisateur(temoin, sizeof(temoin), "reprises");
+
+	f = fopen(temoin, "rb");
+	if(f)
+	{
+		fclose(f);
+		return;
+	}
+
+	for(i = 1; i <= 4; i++)
+	{
+		char	livre[400];
+		char	chez_nous[400];
+
+		snprintf(livre, sizeof(livre), "%s%sgame%d.svg",
+			SYSDIR, SVGDIR, i);
+
+		sys_CheminSlot(chez_nous, sizeof(chez_nous), i);
+		sys_Copie(livre, chez_nous);
+	}
+
+	f = fopen(temoin, "wb");
+	if(f)
+	{
+		fputs("parties livrees avec le jeu deja reprises\n", f);
+		fclose(f);
+	}
 }

@@ -7,6 +7,21 @@
 extern KWindow *fenetre;
 #endif
 
+// Forward declaration for controller function (used in both H_LINUX and H_MAC)
+static hBool IN_IsControllerActionPressed(int gameKeyIndex);
+
+#ifdef H_LINUX
+extern SDL_Window *sdlWindow;
+
+// Game Controller globals
+static SDL_GameController* gGameController = NULL;
+hBool gControllerButtons[SDL_CONTROLLER_BUTTON_MAX];
+int gControllerAxes[SDL_CONTROLLER_AXIS_MAX];
+#define CONTROLLER_DEADZONE 8000
+#define CONTROLLER_LOOK_SENSITIVITY_GAME 0.15f
+#define CONTROLLER_LOOK_SENSITIVITY_MENU 0.04f
+#endif
+
 
 int		KeyBuffer[KEY_BUFFER_MAX];
 hBool		*KeyMask=NULL;
@@ -25,6 +40,9 @@ int		gIdScannedKey;
 hBool		gPlayerCrouch=false;
 float		gPlayerCrouchStep = 0;
 hBool		gPlayerRun=false;
+// La touche de saut a-t-elle ete relachee depuis le dernier saut ?
+static hBool	gJumpRelache = true;
+
 hBool		gClientJumpKey;
 KEYSINPUT	KeysInput[K_MAXKEYS+4];
 hMOUSEINPUT	MouseInput;
@@ -193,7 +211,7 @@ hBool IN_Init()
 #endif
 
 #ifdef H_LINUX
-    SDL_EnableUNICODE(1);
+    // SDL_EnableUNICODE was removed in SDL2
 #endif
 	gKeyHasBeenPressed = false;
 	MouseX = 0;
@@ -213,6 +231,47 @@ hBool IN_Init()
 	{
 		KeysInput[i].key = 0;
 		strcpy(KeysInput[i].keyname, "");
+	}
+
+	// Les noms de touches, pour l'ecran d'options.
+	//
+	// Sur Mac rien ne remplissait ce champ — c'est IN_SetKeyboard qui
+	// s'en charge ailleurs, et sa branche H_MAC est vide — si bien que
+	// l'ecran de configuration affichait « Attack [] » alors que la
+	// touche etait bel et bien reglee. On nomme donc la table une fois
+	// pour toutes.
+#ifdef H_MAC
+	{
+		static const struct { int id; const char *nom; } noms[] =
+		{
+			{ 0, "Left" }, { 1, "Up" }, { 2, "Down" }, { 3, "Right" },
+			{ 4, "Space" }, { 5, "Left Shift" }, { 6, "Right Shift" },
+			{ 7, "Return" }, { 8, "Right Ctrl" }, { 9, "Left Ctrl" },
+			{ 22, "Backspace" }, { 23, "Tab" }, { 24, "Escape" },
+			{ 101, "Mouse Left" }, { 102, "Mouse Right" },
+			{ 103, "Mouse Middle" }
+		};
+		int	k;
+
+		// Les lettres, A a Z, puis les chiffres 0 a 9.
+		for(k = 0; k < 26; k++)
+		{
+			KeysInput[25 + k].keyname[0] = (char)('A' + k);
+			KeysInput[25 + k].keyname[1] = '\0';
+		}
+
+		for(k = 0; k < 10; k++)
+		{
+			KeysInput[51 + k].keyname[0] = (char)('0' + k);
+			KeysInput[51 + k].keyname[1] = '\0';
+		}
+
+		for(k = 0; k < (int)(sizeof(noms) / sizeof(noms[0])); k++)
+		if(noms[k].id < K_MAXKEYS + 4)
+			strncpy(KeysInput[noms[k].id].keyname, noms[k].nom, 31);
+	}
+#endif
+	{
 	}
 	for(i=0 ; i<KEY_BUFFER_MAX ; i++)
 	{
@@ -236,11 +295,10 @@ void IN_SetCursorPos(int x, int y)
 #ifdef H_MAC
 	KInput::mousePointerTo(x, y);
 #endif
-
 #ifdef H_LINUX
-	SDL_WarpMouse(x, y);
+	SDL_WarpMouseInWindow(sdlWindow, x, y);
 #endif
-	
+
 	Last_MouseX = x;
 	Last_MouseY = y;
 }
@@ -293,23 +351,91 @@ hBool IN_IsMousePressed(unsigned short mbutton)
 {
 	if(gIsServer && net_dedicated.value)
 		return false;
-                
+
 	switch((int)mbutton)
 	{
 		case 0:
 		if(msclic_A) return true;
+		// Controller A button also acts as left mouse click in menus
+		if(ProgramState != PS_GAME && IN_IsControllerConnected())
+		{
+#ifdef H_LINUX
+			extern hBool gControllerButtons[];
+			if(gControllerButtons[SDL_CONTROLLER_BUTTON_A]) return true;
+#endif
+		}
 		break;
 
 		case 2:
 		if(msclic_B) return true;
+		// Controller B button also acts as right mouse click in menus
+		if(ProgramState != PS_GAME && IN_IsControllerConnected())
+		{
+#ifdef H_LINUX
+			extern hBool gControllerButtons[];
+			if(gControllerButtons[SDL_CONTROLLER_BUTTON_B]) return true;
+#endif
+		}
 		break;
 	}
 
 	return false;
 }
 
+/*
+ *	Les touches par defaut, et la reparation d'une configuration folle.
+ *
+ *	gGameIdKeys ne contient pas des index dans une table a nous : ce sont
+ *	des SCANCODES SDL. Les anciennes versions y rangeaient des codes
+ *	DirectInput, sans rapport. Une configuration ecrite a cette epoque
+ *	donnait donc n'importe quoi : � avancer � sur E, � attaquer � sur une
+ *	touche qui n'existe pas, et des points d'interrogation dans l'ecran
+ *	des commandes.
+ *
+ *	On ne repare pas touche par touche. Une configuration a moitie
+ *	ancienne est pire que les valeurs d'usine : elle a l'air reglee.
+ */
+static const int	IN_touche_defaut[MAX_GAMEKEY] =
+{
+	26,	// avancer	W
+	22,	// reculer	S
+	4,	// a gauche	A
+	7,	// a droite	D
+	44,	// sauter	espace
+	6,	// s'accroupir	C
+	20,	// attaquer	Q
+	30,	// massue	1
+	31,	// arbalete	2
+	32,	// lance bombe	3
+	33,	// tromblon	4
+	8,	// action	E
+	225	// courir	maj gauche
+};
+
+
+void IN_ToucheDefaut()
+{
+	int	i;
+
+	for(i = 0; i < MAX_GAMEKEY; i++)
+		gGameIdKeys[i] = IN_touche_defaut[i];
+
+	m_ConsPrint((char *)"input: touches remises aux valeurs d'usine\n");
+}
+
+
+// Un scancode SDL valide tient dans [1, 511]. Zero veut dire � aucune
+// touche �, et tout ce qui depasse vient d'une autre table.
+static hBool IN_ToucheSaine(int code)
+{
+	return (code > 0 && code < 512);
+}
+
+
 void IN_LoadKeys()
 {
+	int	i;
+
 	gGameIdKeys[0] = (int)gamekey_up.value;
 	gGameIdKeys[1] = (int)gamekey_down.value;
 	gGameIdKeys[2] = (int)gamekey_left.value;
@@ -323,6 +449,37 @@ void IN_LoadKeys()
 	gGameIdKeys[10] = (int)gamekey_tromblon.value;
 	gGameIdKeys[11] = (int)gamekey_action.value;
 	gGameIdKeys[12] = (int)gamekey_run.value;
+
+	// Le jeu de touches n'est pas celui de cette version : on repart des
+	// valeurs d'usine, et on l'ecrit pour ne pas recommencer a chaque
+	// lancement. Un controle de validite ne suffisait pas : les anciens
+	// codes tombent dans la plage des scancodes, ils sont donc valides
+	// et pourtant faux.
+	if((int)gk_version.value != IN_VERSION_TOUCHES)
+	{
+		char	chemin[400];
+
+		m_ConsPrint((char *)"input: jeu de touches %d, le notre est le %d\n",
+			(int)gk_version.value, IN_VERSION_TOUCHES);
+
+		IN_ToucheDefaut();
+
+		gk_version.value = (float)IN_VERSION_TOUCHES;
+		sprintf(gk_version.string, "%d", IN_VERSION_TOUCHES);
+
+		sprintf(chemin, "%s%s", SYSDIR, CONFIG);
+		cons_SaveConfig(chemin);
+		return;
+	}
+
+	for(i = 0; i < MAX_GAMEKEY; i++)
+	if(IN_ToucheSaine(gGameIdKeys[i]) == false)
+	{
+		m_ConsPrint((char *)"input: touche %d hors table (%d), "
+			"configuration remise a neuf\n", i, gGameIdKeys[i]);
+		IN_ToucheDefaut();
+		return;
+	}
 }
 
 void IN_SaveKey(int nKey, int KeyId, char *KeyName)
@@ -333,13 +490,11 @@ void IN_SaveKey(int nKey, int KeyId, char *KeyName)
 void IN_ReadKeyboard()
 {
 	int i;
-	#ifdef H_MAC //todo...farox
+#ifdef H_MAC
 	gKeyHasBeenPressed = false;
 	for(i=0 ; i<93+8 ; i++)
 	{
-        //#ifdef H_MAC		
         if(KInput::isPressed( (EKeyboardLayout)i))
-        //#endif
 		{
 			gKeyHasBeenPressed = true;
 			KeysInput[i].key = true;
@@ -347,10 +502,27 @@ void IN_ReadKeyboard()
 		else
 		{
 			KeysInput[i].key = false;
-		} 
+		}
 	}
-    #endif
+#endif
+	// For H_LINUX, keyboard is handled via SDL events in sys_GameEvent
 }
+
+// Relache TOUTES les touches.
+//
+// Quand la fenetre perd le focus, les relachements partent ailleurs :
+// l'application croit alors la touche toujours enfoncee, pour toujours.
+// C'est particulierement genant avec Command, qui sert justement a
+// quitter la fenetre : on la croyait tenue a jamais, et le jeu refusait
+// de reprendre la souris au retour.
+void IN_OublieTouches()
+{
+	int	i;
+
+	for(i = 0; i < K_MAXKEYS; i++)
+		KeysInput[i].key = 0;
+}
+
 
 void IN_SetKeyboard(int keysym, hBool keydir)
 {
@@ -359,23 +531,21 @@ void IN_SetKeyboard(int keysym, hBool keydir)
 #ifdef H_MAC
 
 #else
-	key = keysym;//.scancode;
+	// In SDL2, convert keycode to scancode for array indexing
+	key = SDL_GetScancodeFromKey((SDL_Keycode)keysym);
+
+	if(key < 0 || key >= K_MAXKEYS)
+		return;
 
 	if(keydir)
 	{
-	//	{
-		//m_ConsPrint("key: %d\n", (int)key); //
 			KeysInput[key].key = true;
 			KeysInput[key].keysym = keysym;
-			strncpy(KeysInput[key].keyname, SDL_GetKeyName((SDLKey)keysym), 32); //
-	//	}
+			strncpy(KeysInput[key].keyname, SDL_GetKeyName((SDL_Keycode)keysym), 32);
 	}
 	else
 	{
-	//	{
-		//m_ConsPrint("Unkey: %d\n", (int)key); //
 			KeysInput[key].key = false;
-	//	}
 	}
 #endif
 }
@@ -440,6 +610,10 @@ void IN_WarpMouse()
 
 long IN_ReadMouse()
 {
+#ifdef H_LINUX
+	// SDL mouse handling is done via events in sys_GameEvent (halloween_linux.cpp)
+	return 0;
+#endif
 #ifdef H_MAC
 	float 		msx = (float)(KInput::getMouseX());
 	float 		msy = (float)(KInput::getMouseY());
@@ -599,17 +773,38 @@ void IN_GetMouse(hMOUSEINPUT *Mouse)
 {
 	if(gIsServer && net_dedicated.value)
 		return;
-	
+
 	//printf("msoffsetX=%f ; msoffsetY=%f\n", msoffsetX, msoffsetY);
 
-	Mouse->offset_X = 2.0f * msoffsetX * player_rvel.value;
-	Mouse->offset_Y = 2.0f * msoffsetY * player_rvel.value;
+	// mouselook ne doit couper QUE la souris. Le stick droit de la
+	// manette arrive dans le meme offset quelques lignes plus bas :
+	// filtrer plus loin coupait aussi la visee a la manette.
+	if(mouselook.value)
+	{
+		Mouse->offset_X = 2.0f * msoffsetX * player_rvel.value;
+		Mouse->offset_Y = 2.0f * msoffsetY * player_rvel.value;
+	}
+	else
+	{
+		Mouse->offset_X = 0.0f;
+		Mouse->offset_Y = 0.0f;
+	}
+
 	msoffsetX = 0;
 	msoffsetY = 0;
 
+	// Add controller right stick for camera look (only in game, not menus)
+	if(ProgramState == PS_GAME)
+	{
+		float ctrlLookX, ctrlLookY;
+		IN_GetControllerLook(&ctrlLookX, &ctrlLookY);
+		Mouse->offset_X += ctrlLookX * 50.0f * player_rvel.value;
+		Mouse->offset_Y += ctrlLookY * 50.0f * player_rvel.value;
+	}
+
 	//printf("Mouse->offset_X=%f ; Mouse->offset_Y=%f\n", Mouse->offset_X, Mouse->offset_Y);
 
-	
+
 	if(ProgramState == PS_GAME)
 	if(invert_mouse.value != 0)
 		Mouse->offset_Y = -Mouse->offset_Y;
@@ -681,6 +876,26 @@ int IN_GetIdKey()
 	return -1;
 }
 
+// SDL nomme les touches en MAJUSCULES : « A », « B »... La console
+// recopiait ce nom tel quel, si bien qu'elle n'ecrivait qu'en capitales
+// et qu'aucune commande ne repondait — elles sont toutes enregistrees en
+// minuscules, et la comparaison tient compte de la casse.
+//
+// La casse reelle depend de la touche majuscule, pas du nom de la
+// touche.
+static int IN_CasseTouche(int Key)
+{
+	if(Key < 'A' || Key > 'Z')
+		return Key;
+
+	if(IN_IsPressed(SDL_SCANCODE_LSHIFT) || IN_IsPressed(SDL_SCANCODE_RSHIFT)
+		|| IN_IsPressed(SDL_SCANCODE_CAPSLOCK))
+		return Key;
+
+	return Key - 'A' + 'a';
+}
+
+
 int ReadKey()
 {
 	int		index;
@@ -750,15 +965,20 @@ int ReadKey()
 			if(strlen(KeyName) == 1)
 			{
 				Key = (int)KeyName[0];
-				//m_ConsPrint("%c\n", Key);
+				Key = IN_CasseTouche(Key);
 			}
 			else if(strlen(KeyName) == 3 && KeyName[0] == '[' && KeyName[2] == ']')
 			{
 				Key = (int)KeyName[1];
-				//m_ConsPrint("%c\n", Key);
+				Key = IN_CasseTouche(Key);
 			}
-			else if(!strcmp(KeyName, "space"))
+			else if(!h_stricmp(KeyName, "space")
+				|| !strcmp(KeyName, " "))
 			{
+				// SDL nomme la barre « Space », avec une majuscule.
+				// Compare a « space », elle ne correspondait a rien et
+				// la console refusait tout espace — le meme piege que
+				// pour les noms de commandes.
 				Key = ' ';
 			}
 			else
@@ -824,6 +1044,19 @@ hBool di_IsKeyActivated(int id, hMOUSEINPUT Mouse)
 			break;
 		}
 	}
+
+	// Also check controller for game actions
+	// Find which game action this key ID corresponds to
+	for(int i = 0; i <= 12; i++)
+	{
+		if(gGameIdKeys[i] == id)
+		{
+			if(IN_IsControllerActionPressed(i))
+				return true;
+			break;
+		}
+	}
+
 	return false;
 }
 
@@ -858,7 +1091,7 @@ char *IN_GetKeyStringName(int IdScannedKey)
     #ifdef H_MAC
         if(IdScannedKey < 0) IdScannedKey = 0;
         if(IdScannedKey > K_MAXKEYS+1) IdScannedKey = 0;
-	printf("IdScannedKey %d\n", IdScannedKey);
+	// (trace retiree : elle se declenchait par ligne et par image)
         return NomDeTouches2[IdScannedKey];
     #else
 		return (char*)KeyToStringName[IdScannedKey-8];
@@ -882,10 +1115,62 @@ char *IN_GetKeyStringName(int IdScannedKey)
 
 
 
+// Controller cursor movement speed
+static float gControllerCursorX = 320.0f;
+static float gControllerCursorY = 240.0f;
+
 void m_UpdateCursor(hMOUSEINPUT Mouse, float *pCursor_x, float *pCursor_y)
 {
+	// Add controller left stick for cursor movement in menus
+#ifdef H_LINUX
+	if(IN_IsControllerConnected() && ProgramState != PS_GAME)
+	{
+		extern int gControllerAxes[];
+		int lx = gControllerAxes[SDL_CONTROLLER_AXIS_LEFTX];
+		int ly = gControllerAxes[SDL_CONTROLLER_AXIS_LEFTY];
+
+		// If using controller stick, use controller cursor
+		// Time-based movement for consistent speed regardless of frame rate
+		if(abs(lx) > 12000 || abs(ly) > 12000)
+		{
+			// Slower on PS_SELECTMAP and PS_STARTMAP (map screens), faster on other menus
+			float baseSpeed = (ProgramState == PS_SELECTMAP || ProgramState == PS_STARTMAP) ? 0.010f : 0.15f;
+			float speedFactor = baseSpeed * gFrameTime_msec;
+
+			if(abs(lx) > 12000)
+				gControllerCursorX += (float)lx / 32768.0f * speedFactor;
+			if(abs(ly) > 12000)
+				gControllerCursorY -= (float)ly / 32768.0f * speedFactor;
+
+			// Clamp controller cursor
+			if(gControllerCursorX < 0) gControllerCursorX = 0;
+			if(gControllerCursorX > 640) gControllerCursorX = 640;
+			if(gControllerCursorY < 0) gControllerCursorY = 0;
+			if(gControllerCursorY > 480) gControllerCursorY = 480;
+
+			*pCursor_x = gControllerCursorX;
+			*pCursor_y = gControllerCursorY;
+			MouseX = (int)gControllerCursorX;
+			MouseY = (int)gControllerCursorY;
+		}
+		else
+		{
+			// Not using stick - use mouse and sync controller cursor
+			*pCursor_x = MouseX;
+			*pCursor_y = MouseY;
+			gControllerCursorX = MouseX;
+			gControllerCursorY = MouseY;
+		}
+	}
+	else
+	{
+		*pCursor_x = MouseX;
+		*pCursor_y = MouseY;
+	}
+#else
 	*pCursor_x = MouseX;
 	*pCursor_y = MouseY;
+#endif
 
 	if(*pCursor_x<0)
 		*pCursor_x=0;
@@ -936,12 +1221,46 @@ void IN_Process(hMOUSEINPUT Mouse, pEntity PlayerEnt)
 		MouseKeyB_clicked=false;
 	}
 
+	// ECHAP RECULE, dans tous les menus.
+	//
+	// Les ecrans d'origine reculent au clic DROIT, l'ecran de mode a
+	// la touche Echap : selon l'ecran ou l'on se trouvait, le geste
+	// pour revenir en arriere changeait sans prevenir. Une touche vaut
+	// desormais partout, sans rien retirer a la souris.
+	//
+	// Sur RELACHEMENT : maintenue, Echap traverserait toute la pile
+	// d'ecrans en une fraction de seconde.
+	{
+		static hBool	echap_tenue = false;
+
+		if(IN_IsPressed(SDL_SCANCODE_ESCAPE))
+			echap_tenue = true;
+		else if(echap_tenue)
+		{
+			echap_tenue = false;
+
+			switch(ProgramState)
+			{
+				case PS_CONFIG:
+				case PS_CONFIG_INPUT:
+				case PS_CONFIG_GAMEOPTION:
+				case PS_CONFIG_VIDEO:
+				case PS_CONFIG_SOUND:
+				menu_ClickedB_CONFIG();
+				break;
+
+				default:
+				break;
+			}
+		}
+	}
+
 	switch(ProgramState)
 	{
 		case PS_HELP:
 		m_UpdateCursor(Mouse,&cursor_x,&cursor_y);
 		if(MouseKeyA)
-			menu_ClickedA_HELP();
+			help_Clic();
 		if(MouseKeyB)
 		{
 			//ds_PlaySound(4);
@@ -1031,20 +1350,28 @@ void IN_Process(hMOUSEINPUT Mouse, pEntity PlayerEnt)
 		case PS_PRES:
 		m_UpdateCursor(Mouse,&cursor_x,&cursor_y);
 		if(MouseKeyA)
-			menu_ClickedA_PRES();
+			pres_Clic();
+		break;
+
+		// L'ecran de mode se naviguait au clavier seulement : il etait
+		// le seul menu du jeu ou la souris ne servait a rien.
+		case PS_MODEJEU:
+		m_UpdateCursor(Mouse,&cursor_x,&cursor_y);
+		if(MouseKeyA)
+			mode_Clic();
 		break;
 
 		case PS_CONFIG:
 		m_UpdateCursor(Mouse,&cursor_x,&cursor_y);
 		if(MouseKeyA)
-			menu_ClickedA_CONFIG();
+			opt_Clic();
 		if(MouseKeyB)
 			menu_ClickedB_CONFIG();
 		break;
 
 		case PS_CONFIG_INPUT:
 		m_UpdateCursor(Mouse,&cursor_x,&cursor_y);
-		if(MouseKeyA)
+		if(MouseKeyA && cfg_ClicRetour() == false)
 			menu_ClickedA_CONFIG_INPUT();
 		if(gScanKeyActivated && MouseKeyA_clicked == false)
 		{
@@ -1071,7 +1398,7 @@ void IN_Process(hMOUSEINPUT Mouse, pEntity PlayerEnt)
 
 		case PS_CONFIG_GAMEOPTION:
 		m_UpdateCursor(Mouse,&cursor_x,&cursor_y);
-		if(MouseKeyA)
+		if(MouseKeyA && cfg_ClicRetour() == false)
 			menu_ClickedA_CONFIG_GAMEOPTION();
 		if(MouseKeyB)
 			menu_ClickedB_CONFIG();
@@ -1079,7 +1406,7 @@ void IN_Process(hMOUSEINPUT Mouse, pEntity PlayerEnt)
 
 		case PS_CONFIG_VIDEO:
 		m_UpdateCursor(Mouse,&cursor_x,&cursor_y);
-		if(MouseKeyA)
+		if(MouseKeyA && cfg_ClicRetour() == false)
 			menu_ClickedA_CONFIG_VIDEO();
 		if(MouseKeyB)
 			menu_ClickedB_CONFIG();
@@ -1087,7 +1414,7 @@ void IN_Process(hMOUSEINPUT Mouse, pEntity PlayerEnt)
 
 		case PS_CONFIG_SOUND:
 		m_UpdateCursor(Mouse,&cursor_x,&cursor_y);
-		if(MouseKeyA)
+		if(MouseKeyA && cfg_ClicRetour() == false)
 			menu_ClickedA_CONFIG_SOUND();
 		if(MouseKeyB)
 			menu_ClickedB_CONFIG();
@@ -1126,7 +1453,15 @@ void IN_Process(hMOUSEINPUT Mouse, pEntity PlayerEnt)
 		{
 			if(player_view.value)
 			{
-				if(di_IsKeyActivated(gGameIdKeys[6],Mouse))
+				// La manette est testee directement ici. Le detour par
+				// di_IsKeyActivated ne peut pas marcher pour le tir :
+				// il retrouve l'action a partir du code de touche, or
+				// gk_attack et gk_up portent le meme code dans la
+				// config, et la recherche s'arrete au premier index
+				// trouve — toujours « avancer ». Aucun bouton ne
+				// pouvait donc tirer.
+				if(di_IsKeyActivated(gGameIdKeys[6],Mouse)
+					|| IN_IsControllerAttack())
 				{
 					// PLAYER SHOOT
 					switch(gPlayerHasGun)
@@ -1143,6 +1478,13 @@ void IN_Process(hMOUSEINPUT Mouse, pEntity PlayerEnt)
 						LaunchPlayer(BOMBE,0.5f);
 						break;
 
+						// Le lance roquettes, arme a part entiere.
+						case 5:
+						// Moins vive : a 1,4 elle traversait la piece
+						// avant qu'on ait vu partir la trainee.
+						LaunchPlayer(ROQUETTE,0.75f);
+						break;
+
 						case 4:
 						LaunchPlayer(SPINE,2.0f);
 						break;
@@ -1156,16 +1498,31 @@ void IN_Process(hMOUSEINPUT Mouse, pEntity PlayerEnt)
 				if(!gIsMultiplayer || gIsServer)
 				{
 					// PLAYER JUMP
+					//
+					// Un verrou sur le RELACHEMENT de la touche.
+					//
+					// La branche « touche enfoncee » etait evaluee a
+					// chaque frame : garder le doigt dessus rappelait
+					// JumpCreature indefiniment, et l'on montait sans
+					// fin. Remettre JumpPossible a faux ne suffisait
+					// pas, puisque la branche ne le consultait meme
+					// pas. Il faut donc avoir lache la touche pour
+					// sauter a nouveau.
 					if(di_IsKeyActivated(gGameIdKeys[4],Mouse))
 					{
-						if(PlayerEnt)
+						if(PlayerEnt && gJumpRelache
+							&& PlayerEnt->JumpPossible)
 						{
 							JumpCreature(PERSO);
-							PlayerEnt->JumpPossible = false; 
+							PlayerEnt->JumpPossible = false;
 						}
+
+						gJumpRelache = false;
 					}
 					else
 					{
+						gJumpRelache = true;
+
 						if(PlayerEnt)
 							PlayerEnt->JumpPossible = true;
 					}
@@ -1186,8 +1543,10 @@ void IN_Process(hMOUSEINPUT Mouse, pEntity PlayerEnt)
 					}
 				}
 			}
-			r_TourneY(&gCamera, Mouse.offset_X, PlayerEnt);
-			r_TourneX(&gCamera, Mouse.offset_Y, PlayerEnt);
+				// La visee est deja filtree a la source : la souris est
+				// neutralisee quand mouselook vaut 0, la manette non.
+				r_TourneY(&gCamera, Mouse.offset_X, PlayerEnt);
+				r_TourneX(&gCamera, Mouse.offset_Y, PlayerEnt);
 		}
 		break;
 	}
@@ -1204,10 +1563,35 @@ void m_ReadInputs(hMOUSEINPUT *Mouse)
 	
 	IN_GetMouse(Mouse);
 
+	// F2 : la galerie des creatures. Ici, et pas dans la boucle de jeu :
+	// blk_ProcessInput n'est appele que pendant une partie, si bien que
+	// le raccourci ne repondait pas depuis le menu — l'ecran ou l'on
+	// arrive au demarrage.
+	{
+		static hBool	f2_arme = true;
+
+		if(IN_IsPressed(SDL_SCANCODE_F2))
+		{
+			if(f2_arme && ProgramState != PS_CREATURES && !IsConsoleActive)
+			{
+				f2_arme = false;
+				ProgramState = PS_CREATURES;
+				return;
+			}
+		}
+		else
+			f2_arme = true;
+	}
+
 	//==================================================//
-	//	GESTION DU CLAVIER
+	//	GESTION DU CLAVIER ET CONTROLLER
 	//==================================================//
-	if(IN_IsPressed(DIK_ESCAPE))
+	// Echap n'est pas suivi de facon fiable sur macOS, et l'ecran de fin
+	// de partie n'attend que lui : Julien s'y est retrouve bloque. On
+	// accepte donc aussi le scancode SDL de la touche, et la lettre P,
+	// qui elle est toujours vue.
+	if(IN_IsPressed(DIK_ESCAPE) || IN_IsControllerStartPressed()
+		|| IN_IsPressed(SDL_SCANCODE_ESCAPE) || IN_IsPressed(SDL_SCANCODE_P))
 	{
 		if(gIsMultiplayer && gMultiPodium)
 		{
@@ -1331,7 +1715,7 @@ void m_ReadInputs(hMOUSEINPUT *Mouse)
 	}
 
 	// ACTION KEY
-	if(di_IsKeyActivated(gGameIdKeys[11],*Mouse))
+	if(di_IsKeyActivated(gGameIdKeys[11],*Mouse) || IN_IsControllerAction())
 	{
 		if(ProgramState == PS_GAME)
 		{
@@ -1421,6 +1805,40 @@ void m_ReadInputs(hMOUSEINPUT *Mouse)
 
 no_input_move:;
 	}
+}
+
+// Arme voisine REELLEMENT possedee, dans un sens ou dans l'autre.
+//
+// Le cycle des gachettes hautes passait d'un numero au suivant sans
+// regarder l'inventaire. Il tombait donc sur une arme qu'on ne porte
+// pas, PlayerSwapWeapon refusait en silence, et la gachette paraissait
+// morte — d'autant plus qu'en debut de partie on n'en a qu'une ou deux
+// sur les cinq. On enjambe ce qu'on n'a pas ramasse.
+static int IN_ArmeVoisine(int sens)
+{
+	int	arme;
+	int	i;
+	hBool	tout;
+
+	arme = gPlayerHasGun;
+	tout = game_ToutArme();
+
+	for(i = 0; i < 5; i++)
+	{
+		arme += sens;
+
+		if(arme > 5)	arme = 1;
+		if(arme < 1)	arme = 5;
+
+		if(tout)			return arme;
+		if(arme == 1)			return arme;	// la massue, toujours la
+		if(arme == 2 && game_weapon1)	return arme;
+		if(arme == 3 && game_weapon2)	return arme;
+		if(arme == 4 && game_weapon3)	return arme;
+		if(arme == 5 && game_weapon4)	return arme;
+	}
+
+	return gPlayerHasGun;
 }
 
 void IN_PlayerInputMove(hMOUSEINPUT *Mouse, pEntity PlayerEnt)
@@ -1840,5 +2258,266 @@ no_bobroll:
 		{
 			PlayerSwapWeapon(4);
 		}
+
+		// Le lance roquettes, sur sa propre touche.
+		//
+		// gGameIdKeys ne va que jusqu'a l'index 12 des armes connues :
+		// on lit donc directement la variable, sans passer par le
+		// tableau, ce qui evite d'en changer la taille et le format de
+		// sauvegarde.
+		if(player_view.value
+			&& di_IsKeyActivated((int)gamekey_roquette.value, *Mouse))
+		{
+			PlayerSwapWeapon(5);
+		}
 //	}
+
+	// Gachettes hautes de la manette : on change d'arme.
+#ifdef H_LINUX
+	if(player_view.value && IN_IsControllerConnected())
+	{
+		static hBool lbWasPressed = false;
+		static hBool rbWasPressed = false;
+
+		// RB — arme suivante
+		if(gControllerButtons[SDL_CONTROLLER_BUTTON_RIGHTSHOULDER])
+		{
+			if(!rbWasPressed)
+			{
+				rbWasPressed = true;
+				PlayerSwapWeapon(IN_ArmeVoisine(1));
+			}
+		}
+		else
+		{
+			rbWasPressed = false;
+		}
+
+		// LB — arme precedente
+		if(gControllerButtons[SDL_CONTROLLER_BUTTON_LEFTSHOULDER])
+		{
+			if(!lbWasPressed)
+			{
+				lbWasPressed = true;
+				PlayerSwapWeapon(IN_ArmeVoisine(-1));
+			}
+		}
+		else
+		{
+			lbWasPressed = false;
+		}
+	}
+#endif
 }
+
+// ============================================================================
+// GAME CONTROLLER SUPPORT
+// ============================================================================
+
+#ifdef H_LINUX
+
+void IN_InitGameController()
+{
+	if (gGameController != NULL)
+		return;
+
+	// Clear button/axis state
+	memset(gControllerButtons, 0, sizeof(gControllerButtons));
+	memset(gControllerAxes, 0, sizeof(gControllerAxes));
+
+	// Find and open first available controller
+	for (int i = 0; i < SDL_NumJoysticks(); i++)
+	{
+		if (SDL_IsGameController(i))
+		{
+			gGameController = SDL_GameControllerOpen(i);
+			if (gGameController)
+			{
+				m_ConsPrint("Game Controller: %s\n", SDL_GameControllerName(gGameController));
+				return;
+			}
+		}
+	}
+}
+
+void IN_CloseGameController()
+{
+	if (gGameController)
+	{
+		SDL_GameControllerClose(gGameController);
+		gGameController = NULL;
+	}
+}
+
+hBool IN_IsControllerConnected()
+{
+	return (gGameController != NULL);
+}
+
+void IN_SetControllerButton(int button, hBool pressed)
+{
+	if (button >= 0 && button < SDL_CONTROLLER_BUTTON_MAX)
+	{
+		gControllerButtons[button] = pressed;
+	}
+}
+
+void IN_SetControllerAxis(int axis, int value)
+{
+	if (axis >= 0 && axis < SDL_CONTROLLER_AXIS_MAX)
+	{
+		gControllerAxes[axis] = value;
+	}
+}
+
+void IN_GetControllerLook(float *lookX, float *lookY)
+{
+	*lookX = 0;
+	*lookY = 0;
+
+	if (!gGameController)
+		return;
+
+	// Right stick for camera look
+	int rx = gControllerAxes[SDL_CONTROLLER_AXIS_RIGHTX];
+	int ry = gControllerAxes[SDL_CONTROLLER_AXIS_RIGHTY];
+
+	// Use different sensitivity for game vs menu
+	float sensitivity = (ProgramState == PS_GAME) ? CONTROLLER_LOOK_SENSITIVITY_GAME : CONTROLLER_LOOK_SENSITIVITY_MENU;
+
+	// Apply deadzone and non-linear curve for smoother control
+	if (abs(rx) > CONTROLLER_DEADZONE)
+	{
+		float normalized = (float)rx / 32768.0f;
+		// Apply quadratic curve: slow at small inputs, faster at full deflection
+		float curved = normalized * fabsf(normalized);
+		*lookX = curved * sensitivity;
+	}
+	if (abs(ry) > CONTROLLER_DEADZONE)
+	{
+		float normalized = (float)ry / 32768.0f;
+		// Apply quadratic curve: slow at small inputs, faster at full deflection
+		float curved = normalized * fabsf(normalized);
+		*lookY = curved * sensitivity;
+	}
+}
+
+// Check if a controller button maps to a game action
+static hBool IN_IsControllerActionPressed(int gameKeyIndex)
+{
+	if (!gGameController)
+		return false;
+
+	// Left stick for movement (analog)
+	int lx = gControllerAxes[SDL_CONTROLLER_AXIS_LEFTX];
+	int ly = gControllerAxes[SDL_CONTROLLER_AXIS_LEFTY];
+
+	switch(gameKeyIndex)
+	{
+		case 0: // Forward
+			return (ly < -CONTROLLER_DEADZONE);
+
+		case 1: // Backward
+			return (ly > CONTROLLER_DEADZONE);
+
+		case 2: // Strafe Left
+			return (lx < -CONTROLLER_DEADZONE);
+
+		case 3: // Strafe Right
+			return (lx > CONTROLLER_DEADZONE);
+
+		case 4: // Jump - A button
+			return gControllerButtons[SDL_CONTROLLER_BUTTON_A];
+
+		case 5: // Crouch - B button
+			return gControllerButtons[SDL_CONTROLLER_BUTTON_B];
+
+		case 6: // Attack - Right trigger or X button
+			return (gControllerAxes[SDL_CONTROLLER_AXIS_TRIGGERRIGHT] > 8000) ||
+			       gControllerButtons[SDL_CONTROLLER_BUTTON_X];
+
+		case 7: // Axe - D-pad left
+			return gControllerButtons[SDL_CONTROLLER_BUTTON_DPAD_LEFT];
+
+		case 8: // Crossbow - D-pad up
+			return gControllerButtons[SDL_CONTROLLER_BUTTON_DPAD_UP];
+
+		case 9: // Bomb - D-pad right
+			return gControllerButtons[SDL_CONTROLLER_BUTTON_DPAD_RIGHT];
+
+		case 10: // Tromblon - D-pad down
+			return gControllerButtons[SDL_CONTROLLER_BUTTON_DPAD_DOWN];
+
+		case 11: // Action - Y button
+			return gControllerButtons[SDL_CONTROLLER_BUTTON_Y];
+
+		case 12: // Run - Left trigger
+			return (gControllerAxes[SDL_CONTROLLER_AXIS_TRIGGERLEFT] > 8000);
+
+		default:
+			return false;
+	}
+}
+
+// Check if Start button is pressed (for pause menu)
+// Tir et action a la manette, sans passer par la table des codes de
+// touches : voir le commentaire au point de tir.
+hBool IN_IsControllerAttack()
+{
+	return IN_IsControllerActionPressed(6);
+}
+
+hBool IN_IsControllerAction()
+{
+	return IN_IsControllerActionPressed(11);
+}
+
+hBool IN_IsControllerStartPressed()
+{
+	if (!gGameController)
+		return false;
+	return gControllerButtons[SDL_CONTROLLER_BUTTON_START];
+}
+
+// Check if Back/Select button is pressed
+hBool IN_IsControllerBackPressed()
+{
+	if (!gGameController)
+		return false;
+	return gControllerButtons[SDL_CONTROLLER_BUTTON_BACK];
+}
+
+// Update controller state by reading directly from SDL (for XCODE_BUILD)
+void IN_UpdateControllerState()
+{
+	if (!gGameController)
+		return;
+
+	// Update all buttons
+	for (int i = 0; i < SDL_CONTROLLER_BUTTON_MAX; i++)
+	{
+		gControllerButtons[i] = SDL_GameControllerGetButton(gGameController, (SDL_GameControllerButton)i);
+	}
+
+	// Update all axes
+	for (int i = 0; i < SDL_CONTROLLER_AXIS_MAX; i++)
+	{
+		gControllerAxes[i] = SDL_GameControllerGetAxis(gGameController, (SDL_GameControllerAxis)i);
+	}
+}
+
+#else
+// Stubs for non-Linux platforms
+void IN_InitGameController() {}
+void IN_CloseGameController() {}
+hBool IN_IsControllerConnected() { return false; }
+void IN_SetControllerButton(int button, hBool pressed) {}
+void IN_UpdateControllerState() {}
+void IN_SetControllerAxis(int axis, int value) {}
+void IN_GetControllerLook(float *lookX, float *lookY) { *lookX = 0; *lookY = 0; }
+static hBool IN_IsControllerActionPressed(int gameKeyIndex) { return false; }
+hBool IN_IsControllerAttack() { return false; }
+hBool IN_IsControllerAction() { return false; }
+hBool IN_IsControllerStartPressed() { return false; }
+hBool IN_IsControllerBackPressed() { return false; }
+#endif

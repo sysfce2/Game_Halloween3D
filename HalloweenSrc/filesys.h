@@ -16,5 +16,11 @@ void	s_free(void *mem);
 hBool	fs_GetFileNames(char *out, int n);
 hBool	fs_OrderName(char *nameA, char *nameB);
 
+// Ou le jeu a le droit d'ecrire. Voir le commentaire dans filesys.cpp :
+// le dossier de l'application est en lecture seule sous macOS.
+void	sys_CheminUtilisateur(char *out, int taille, const char *nom);
+void	sys_CheminSlot(char *out, int taille, int slot);
+void	sys_RepriseSauvegardes();
+
 
 #endif //FILESYS_INCLUDED
