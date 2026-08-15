@@ -2227,7 +2227,11 @@ void blk_Draw()
 	{
 		blk_auto_done = true;
 
+		chg_Etape(0.55f, "cubisation du monde");
+
 		blk_BlockifyMap();
+
+		chg_Etape(0.75f, "monde cubise");
 
 		if(blk_chunk_count > 0)
 		{
@@ -2247,11 +2251,15 @@ void blk_Draw()
 		// L'ETAT d'abord. Le vieux journal ne sert plus qu'a REPRENDRE
 		// les mondes d'avant : on le rejoue une derniere fois, on ecrit
 		// l'etat qui en resulte, et il ne sera plus jamais lu.
+		chg_Etape(0.78f, "blocs poses par le joueur");
+
 		if(blk_EtatCharge() == false)
 		{
 			blk_JournalReplay();
 			blk_EtatSauve();
 		}
+
+		chg_Etape(0.85f, "lueur de la lave");
 
 		blk_ComputeLavaGlow();
 	}
@@ -2299,6 +2307,44 @@ void blk_Draw()
 			blk_journal_replayed = false;
 
 			m_ConsPrint((char *)"block: taille changee, recubisation");
+		}
+	}
+
+	/*
+	 *	Maillage des morceaux en retard, AVANT de dessiner.
+	 *
+	 *	Il se faisait au fil de la boucle de dessin. On etait donc au
+	 *	milieu d'une image, un nuanceur en service et un tampon lie :
+	 *	impossible d'envoyer quoi que ce soit a l'ecran entre deux
+	 *	morceaux. Et comme le maillage est le plus long des travaux du
+	 *	chargement (trois cents morceaux de terrain, chacun parcouru bloc
+	 *	par bloc), c'est justement la que le jeu paraissait mort.
+	 *
+	 *	Sorti de la boucle, il peut donner des nouvelles. La boucle de
+	 *	dessin garde son filet de securite ; il ne sert plus qu'aux
+	 *	morceaux salis par une edition en cours de partie.
+	 */
+	{
+		int	sales = 0;
+		int	fait = 0;
+
+		for(i = 0; i < blk_chunk_count; i++)
+			if(blk_chunks[i].used && blk_chunks[i].dirty)
+				sales++;
+
+		for(i = 0; i < blk_chunk_count && sales > 0; i++)
+		{
+			if(blk_chunks[i].used == false || blk_chunks[i].dirty == false)
+				continue;
+
+			blk_BuildChunkMesh(&blk_chunks[i]);
+			fait++;
+
+			// Une image tous les seize morceaux : en donner une par
+			// morceau couterait plus cher que le maillage lui meme.
+			if((fait % 16) == 0)
+				chg_Etape(0.85f + 0.15f * (float)fait / (float)sales,
+					"terrain");
 		}
 	}
 

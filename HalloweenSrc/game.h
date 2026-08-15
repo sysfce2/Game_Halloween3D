@@ -168,6 +168,12 @@ void	paus_Process();
 // La barre du bas des ecrans d'objectifs : RETOUR a gauche, JOUER a droite.
 void	mc_LigneSlotBoite(int slot, int police, int ligne, int x, int w,
 		const char *texte);
+// Le prechargeur. chg_Etape rend la main a l'ecran entre deux etapes du
+// chargement, qui sans elle se fait en une seule image.
+void	chg_Ouvre();
+void	chg_Etape(float part, const char *quoi);
+void	chg_Ferme();
+
 void	mc_BarreInit(int slot_g, int slot_d);
 void	mc_BarreDraw(int slot_g, int slot_d, const char *droite);
 

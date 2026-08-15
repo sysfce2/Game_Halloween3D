@@ -57,17 +57,24 @@ static hBool LoadMap_interne()
 
 	game_Load2D_game_icons();
 
-	menu_DispLoadMapSplash();
-	gl_SwapBuffer();
+	chg_Etape(0.05f, "icones");
 
 	if(!gLoad3Dstuff)
 	{
+		chg_Etape(0.10f, "textures et decors");
+
 		if(!game_Load3Dstuff())
 			return false;
+
+		chg_Etape(0.25f, "creatures et armes");
+
 		if(!game_LoadModels())
 			return false;
+
 		gLoad3Dstuff = true;
 	}
+
+	chg_Etape(0.35f, "lecture de la carte");
 
 //	if(!game_LoadModels())
 //		return false;
@@ -86,6 +93,8 @@ static hBool LoadMap_interne()
 	}
 	else
 		result = false;
+
+	chg_Etape(0.45f, "carte lue");
 
 	if(!result)
 	{
@@ -140,6 +149,11 @@ static hBool LoadMap_interne()
 	{
 		gMenu_InitFirstSel = false;
 		WorldColorR = WorldColorG = WorldColorB = 0;
+
+		// C'est ICI que le monde de blocs se batit : la cubisation, le
+		// rejeu des editions et le maillage sont declenches par le
+		// premier dessin, pas par la lecture du fichier. Les etapes qui
+		// suivent viennent donc de block.cpp.
 		for(i=0 ; i<30 ; i++)
 		{
 			gl_ClearScreen();
@@ -169,7 +183,11 @@ hBool LoadMap()
 	hBool	resultat;
 
 	gChargementEnCours = true;
+	chg_Ouvre();
+
 	resultat = LoadMap_interne();
+
+	chg_Ferme();
 	gChargementEnCours = false;
 
 	// Le reseau a pris du retard, pas un coup de couteau.

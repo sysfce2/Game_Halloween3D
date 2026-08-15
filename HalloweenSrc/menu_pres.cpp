@@ -1328,16 +1328,35 @@ void paus_Process()
 #define MC_BAR_XD	470		// a droite
 
 
+// La largeur d'un texte dans la belle fonte, en pixels.
+//
+// Chaque lettre a sa propre avance : c'est une fonte proportionnelle, et
+// sans cette mesure on ne peut pas la centrer ailleurs qu'au milieu de
+// l'ecran.
+static int mc_LargeurTexte(int police, const char *texte)
+{
+	float		echelle = (float)police / 32.0f;
+	const char	*c;
+	int		l = 0;
+
+	for(c = texte; *c; c++)
+		l += (int)(NiceFont.xdecal[disp_GetCarIndex(*c)] * echelle);
+
+	return l;
+}
+
+
 // Comme mc_LigneSlot, mais centre dans SA boite.
 //
-// text_Disp centre ajoute (640 - largeur)/2 a l'abscisse qu'on lui donne.
-// Pour tomber au milieu de [x, x+w] il faut donc lui passer
-// x + w/2 - 320 : la largeur du texte se simplifie, et le calcul tient
-// quel que soit le libelle.
+// Le centrage de text_Disp ne sert a rien ici : il RABOTE a zero toute
+// abscisse negative avant de centrer. Le bouton de gauche demandait un
+// decalage negatif, se retrouvait a zero, et son libelle repartait au
+// milieu de l'ecran pendant que son bandeau restait dans le coin. On
+// mesure donc le texte et on le pose nous memes.
 void mc_LigneSlotBoite(int slot, int police, int ligne, int x, int w,
 	const char *texte)
 {
-	int	decal = x + w / 2 - 320;
+	int	decal = x + (w - mc_LargeurTexte(police, texte)) / 2;
 	float	f = 1.0f - gFadingTime;
 	int	r, v, b;
 
@@ -1351,9 +1370,9 @@ void mc_LigneSlotBoite(int slot, int police, int ligne, int x, int w,
 		r = 165; v = 150; b = 140;
 	}
 
-	text_Disp(police, (char *)texte, decal + 2, ligne - 2, 0, 0, 0, true);
+	text_Disp(police, (char *)texte, decal + 2, ligne - 2, 0, 0, 0, false);
 	text_Disp(police, (char *)texte, decal, ligne,
-		(int)(r * f), (int)(v * f), (int)(b * f), true);
+		(int)(r * f), (int)(v * f), (int)(b * f), false);
 }
 
 
@@ -1371,4 +1390,86 @@ void mc_BarreDraw(int slot_g, int slot_d, const char *droite)
 		"BACK");
 	mc_LigneSlotBoite(slot_d, MC_BAR_P, MC_BAR_L, MC_BAR_XD, MC_BAR_W,
 		droite);
+}
+
+
+/*======================================================================*
+ *	Le chargement							*
+ *======================================================================*/
+
+/*
+ *	Charger une carte fige tout, et l'ecran ne dit rien.
+ *
+ *	Ce n'est pas un defaut d'affichage : le chargement se fait bel et
+ *	bien en une seule image. Lire la carte, batir les modeles, cubiser
+ *	le monde, relire les blocs poses par le joueur, calculer la lueur
+ *	de la lave et mailler trois cents morceaux de terrain se suivent
+ *	sans que rien ne soit envoye a l'ecran entre temps. La derniere
+ *	image affichee reste donc plantee la, plusieurs secondes, et l'on
+ *	ne sait pas si le jeu travaille ou s'il est mort.
+ *
+ *	chg_Etape rend la main a l'ecran entre deux etapes. Ce n'est pas
+ *	une barre qui avance toute seule au dessus d'un calcul : chaque
+ *	appel est pose APRES un travail reellement termine, et son nom dit
+ *	lequel. Une barre qui ment est pire que pas de barre.
+ */
+
+#define CHG_X		120
+#define CHG_W		400
+#define CHG_Y		150
+#define CHG_H		92
+
+static hBool	chg_actif = false;
+static float	chg_part = 0.0f;
+
+
+void chg_Ouvre()
+{
+	chg_actif = true;
+	chg_part = 0.0f;
+}
+
+
+void chg_Ferme()
+{
+	chg_actif = false;
+}
+
+
+void chg_Etape(float part, const char *quoi)
+{
+	if(chg_actif == false)
+		return;
+
+	// La barre ne recule jamais. Les etapes ne se suivent pas toujours
+	// dans l'ordre ou on les a ecrites : la cubisation est declenchee
+	// par le dessin, donc apres des etapes plus tardives sur d'autres
+	// cartes.
+	if(part > chg_part)
+		chg_part = part;
+
+	if(chg_part > 1.0f)
+		chg_part = 1.0f;
+
+	gl_ClearScreen();
+
+	// Le meme fond que l'ecran d'objectifs : on ne change pas de decor
+	// entre le moment ou l'on clique sur JOUER et la partie.
+	menu_DispLoadMapSplash();
+
+	mc_Panneau(CHG_X, CHG_Y, CHG_W, CHG_H);
+	mc_Titre(CHG_X, CHG_W, CHG_Y + CHG_H - 30, (char *)"LOADING");
+
+	// Le fut de la barre, puis ce qui est fait.
+	disp_DrawRect(CHG_X + 24, CHG_Y + 24, CHG_W - 48, 10,
+		0.20f, 0.16f, 0.14f, 0.9f);
+
+	disp_DrawRect(CHG_X + 24, CHG_Y + 24,
+		(int)((float)(CHG_W - 48) * chg_part), 10,
+		0.95f, 0.45f, 0.10f, 1.0f);
+
+	if(quoi && *quoi)
+		mc_TexteCentre(13, CHG_Y + 44, 200, 190, 180, quoi);
+
+	gl_SwapBuffer();
 }
