@@ -199,6 +199,7 @@ void menu_SelectProcess_CONFIG_INPUT()
 	menu_SlotProcess(15,txid_BUTTON,txid_BUTTON_P_SEL,"CLICK THEN PRESS A KEY",39,12);
 	menu_SlotProcess(16,txid_BUTTON,txid_BUTTON_P_SEL,"CLICK THEN PRESS A KEY",39,12);
 
+	menu_SlotProcess(17,txid_GRIS,txid_GRIS,"W A S D, espace, C, Q, 1 a 4, E, maj",39,12);
 }
 
 void menu_SelectProcess_CONFIG_VIDEO()

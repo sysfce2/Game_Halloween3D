@@ -1735,31 +1735,51 @@ hBool GameProcess()
 	return false;
 }
 
+/*
+ *	Les remerciements.
+ *
+ *	Ils etaient poses en numeros de LIGNE, une ligne par role et une par
+ *	liste de noms. Les listes debordaient : « VIANNEY DEVOIZE, THOMAS
+ *	BERNOS, JULIEN CHABROLLES » sort de l'ecran des deux cotes a la
+ *	fois, et l'on ne lisait ni le premier ni le dernier.
+ *
+ *	Un nom par ligne, dans la meme forme que les ecrans de reglages :
+ *	le role a gauche, ce qu'il vaut a droite. Rien ne deborde plus, et
+ *	l'on ajoute quelqu'un en ajoutant une ligne au tableau.
+ */
 void game_DrawAuthorNames()
 {
-	int	line = 8;
-	int	fnt = 17;
+	static const struct { const char *role; const char *nom; } credits[] =
+	{
+		{ "CODING",		"JULIEN MEYER" },
+		{ "MAPS",		"GWENAEL BEGO" },
+		{ NULL,			"ALEXIS MAURICE" },
+		{ "GAME DESIGN",	"VIANNEY DEVOIZE" },
+		{ NULL,			"THOMAS BERNOS" },
+		{ NULL,			"JULIEN CHABROLLES" },
+		{ "MUSIC",		"OLIVIER SOUBIELE" },
+		{ NULL,			"SEBASTIEN CHOQUENE" },
+		{ "SOUND",		"THIERRY DUTRUC-ROSSET" },
+		{ "MODELS",		"SYLVAIN THIEBAUT" },
+		{ "STORYBOARD",		"BENJAMIN DETROYE" }
+	};
 
-	g_DispCenterString(fnt,line++,"coding");
-	g_DispCenterString(fnt,line++,"JULIEN MEYER");
-	line++;
-	g_DispCenterString(fnt,line++,"map conception");
-	g_DispCenterString(fnt,line++,"GWENAEL BEGO, ALEXIS MAURICE");
-	line++;
-	g_DispCenterString(fnt,line++,"game design");
-	g_DispCenterString(fnt,line++,"VIANNEY DEVOIZE, THOMAS BERNOS, JULIEN CHABROLLES");
-	line++;
-	g_DispCenterString(fnt,line++,"music");
-	g_DispCenterString(fnt,line++,"OLIVIER SOUBIELE, SEBASTIEN CHOQUENE");
-	line++;
-	g_DispCenterString(fnt,line++,"sound");
-	g_DispCenterString(fnt,line++,"THIERRY DUTRUC-ROSSET");
-	line++;
-	g_DispCenterString(fnt,line++,"model");
-	g_DispCenterString(fnt,line++,"SYLVAIN THIEBAUT");
-	line++;
-	g_DispCenterString(fnt,line++,"storyboard");
-	g_DispCenterString(fnt,line++,"BENJAMIN DETROYE");
+	int	nb = (int)(sizeof(credits) / sizeof(credits[0]));
+	int	y = 205;
+	int	i;
+
+	mc_Panneau(100, 20, 440, 250);
+	mc_Titre(100, 440, 240, (char *)"CREDITS");
+
+	for(i = 0; i < nb; i++)
+	{
+		if(credits[i].role)
+			mc_Texte(13, 130, y, 200, 190, 180, credits[i].role);
+
+		mc_Texte(13, 280, y, 255, 200, 110, credits[i].nom);
+
+		y -= 17;
+	}
 }
 
 void DrawGreetings()

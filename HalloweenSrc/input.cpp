@@ -382,8 +382,60 @@ hBool IN_IsMousePressed(unsigned short mbutton)
 	return false;
 }
 
+/*
+ *	Les touches par defaut, et la reparation d'une configuration folle.
+ *
+ *	gGameIdKeys ne contient pas des index dans une table a nous : ce sont
+ *	des SCANCODES SDL. Les anciennes versions y rangeaient des codes
+ *	DirectInput, sans rapport. Une configuration ecrite a cette epoque
+ *	donnait donc n'importe quoi : « avancer » sur E, « attaquer » sur une
+ *	touche qui n'existe pas, et des points d'interrogation dans l'ecran
+ *	des commandes.
+ *
+ *	On ne repare pas touche par touche. Une configuration a moitie
+ *	ancienne est pire que les valeurs d'usine : elle a l'air reglee.
+ */
+static const int	IN_touche_defaut[MAX_GAMEKEY] =
+{
+	26,	// avancer	W
+	22,	// reculer	S
+	4,	// a gauche	A
+	7,	// a droite	D
+	44,	// sauter	espace
+	6,	// s'accroupir	C
+	20,	// attaquer	Q
+	30,	// massue	1
+	31,	// arbalete	2
+	32,	// lance bombe	3
+	33,	// tromblon	4
+	8,	// action	E
+	225	// courir	maj gauche
+};
+
+
+void IN_ToucheDefaut()
+{
+	int	i;
+
+	for(i = 0; i < MAX_GAMEKEY; i++)
+		gGameIdKeys[i] = IN_touche_defaut[i];
+
+	m_ConsPrint((char *)"input: touches remises aux valeurs d'usine\n");
+}
+
+
+// Un scancode SDL valide tient dans [1, 511]. Zero veut dire « aucune
+// touche », et tout ce qui depasse vient d'une autre table.
+static hBool IN_ToucheSaine(int code)
+{
+	return (code > 0 && code < 512);
+}
+
+
 void IN_LoadKeys()
 {
+	int	i;
+
 	gGameIdKeys[0] = (int)gamekey_up.value;
 	gGameIdKeys[1] = (int)gamekey_down.value;
 	gGameIdKeys[2] = (int)gamekey_left.value;
@@ -397,6 +449,15 @@ void IN_LoadKeys()
 	gGameIdKeys[10] = (int)gamekey_tromblon.value;
 	gGameIdKeys[11] = (int)gamekey_action.value;
 	gGameIdKeys[12] = (int)gamekey_run.value;
+
+	for(i = 0; i < MAX_GAMEKEY; i++)
+	if(IN_ToucheSaine(gGameIdKeys[i]) == false)
+	{
+		m_ConsPrint((char *)"input: touche %d hors table (%d), "
+			"configuration remise a neuf\n", i, gGameIdKeys[i]);
+		IN_ToucheDefaut();
+		return;
+	}
 }
 
 void IN_SaveKey(int nKey, int KeyId, char *KeyName)

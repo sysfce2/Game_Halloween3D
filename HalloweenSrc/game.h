@@ -138,6 +138,11 @@ void	help_Clic();
 #define CFG_BX(gx)	((int)((gx) * 1.25f))
 #define CFG_BY(gy)	((int)(((gy) - 3) * 1.25f))
 
+// La geometrie de l'ecran des commandes est partagee : menu_init.cpp y
+// pose les zones cliquables, menu_pres.cpp y dessine les lignes.
+#define CFG_T_X		80
+#define CFG_T_W		480
+
 void	cfg_DrawSON();
 void	cfg_DrawJEU();
 void	cfg_DrawTOUCHES();

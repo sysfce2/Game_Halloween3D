@@ -689,6 +689,14 @@ void menu_ClickedA_CONFIG_INPUT()
 		menu_InitConfig();
 		ProgramState = PS_CONFIG;
 	}
+	else if(MenuType[17].Activated)
+	{
+		// Se teste AVANT la boucle des touches : celle ci va de
+		// l'emplacement 4 a 16, et un test place apres n'aurait jamais
+		// ete atteint si les numeros venaient a se croiser.
+		ds_PlaySound(MC_SON_VALIDE);
+		IN_ToucheDefaut();
+	}
 	else
 	{
 		for(i=0 ; i<MAX_GAMEKEY ; i++)

@@ -906,9 +906,6 @@ void cfg_DrawVIDEO()
 }
 
 
-#define CFG_T_X		80
-#define CFG_T_W		480
-
 /*
  *	Les commandes tiennent en DEUX colonnes.
  *
@@ -921,8 +918,42 @@ void cfg_DrawVIDEO()
 #define CFG_T_PAS	22
 #define CFG_T_NB1	7		// touches de la colonne de gauche
 
+#define CFG_T_RAZ	17		// emplacement du bouton de remise a neuf
+#define CFG_T_RAZ_L	70
+
 static const int	cfg_t_lib[2] = { 100, 320 };
-static const int	cfg_t_val[2] = { 205, 425 };
+static const int	cfg_t_val[2] = { 200, 420 };
+
+
+/*
+ *	Le nom d'une touche, tel qu'il est ECRIT DESSUS.
+ *
+ *	gGameIdKeys contient des scancodes, c'est a dire des positions sur le
+ *	clavier. SDL_GetScancodeName en donnerait le nom QWERTY : sur un
+ *	clavier francais, la touche marquee A s'appellerait Q. On passe donc
+ *	par la disposition en cours.
+ *
+ *	L'ecran lisait auparavant KeysInput[scancode].keysym, une table qui
+ *	n'est remplie que par les frappes : les touches jamais pressees s'y
+ *	affichaient en point d'interrogation.
+ */
+static const char *cfg_NomTouche(int scancode)
+{
+	const char	*nom;
+
+	if(scancode <= 0 || scancode >= 512)
+		return "-";
+
+	nom = SDL_GetKeyName(SDL_GetKeyFromScancode((SDL_Scancode)scancode));
+
+	if(nom == NULL || *nom == 0)
+		nom = SDL_GetScancodeName((SDL_Scancode)scancode);
+
+	if(nom == NULL || *nom == 0)
+		return "-";
+
+	return nom;
+}
 
 
 void cfg_DrawTOUCHES()
@@ -957,19 +988,22 @@ void cfg_DrawTOUCHES()
 
 	for(i = 0; i < 13; i++)
 	{
-		const char	*touche =
-			SDL_GetKeyName((SDL_Keycode)KeysInput[gGameIdKeys[i]].keysym);
 		int	col = (i < CFG_T_NB1) ? 0 : 1;
 		int	rang = (i < CFG_T_NB1) ? i : (i - CFG_T_NB1);
 		int	y = CFG_T_L0 - rang * CFG_T_PAS;
 
 		mc_Texte(12, cfg_t_lib[col], y, 200, 190, 180, nom[i]);
 		mc_Texte(12, cfg_t_val[col], y, 255, 200, 110,
-			(touche && *touche) ? touche : "?");
+			cfg_NomTouche(gGameIdKeys[i]));
 	}
 
-	mc_Texte(12, cfg_t_lib[0], CFG_T_L0 - CFG_T_NB1 * CFG_T_PAS - 8,
-		150, 140, 132, "CLIC SUR UNE TOUCHE PUIS FRAPPE POUR LA CHANGER");
+	// La remise a neuf a la meme forme que le RETOUR : c'est une action,
+	// pas un reglage de plus.
+	if(MenuType[CFG_T_RAZ].Activated)
+		mc_Bande(cfg_retour_x, cfg_retour_w, CFG_T_RAZ_L, 16);
+
+	mc_Libelle(16, CFG_T_RAZ_L, MenuType[CFG_T_RAZ].Activated,
+		"RESET TO DEFAULT KEYS");
 
 	for(i = 0; i < 17; i++)
 		menu_drawslot(i);

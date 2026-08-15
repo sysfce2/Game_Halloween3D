@@ -170,6 +170,9 @@ void	IN_UnInit();
 void 	IN_ReadKeyboard();
 long 	IN_ReadMouse();
 void 	IN_LoadKeys();
+
+// Remet les touches aux valeurs d'usine.
+void 	IN_ToucheDefaut();
 void 	IN_SaveKey(int nKey, int KeyId, char *KeyName);
 void 	IN_SetCursorPos(int x, int y);
 void 	IN_SetMouseButons(int bstate);

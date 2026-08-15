@@ -129,6 +129,10 @@ void menu_InitConfig_INPUT()
 		menu_InitSlot(4 + i, CFG_BX(x), CFG_BY(y),
 			20, 20, 20, 20, txid_BUTTON, 0);
 	}
+
+	// La remise a neuf des touches. L'emplacement 17 est libre : les
+	// treize touches occupent 4 a 16.
+	mc_ZoneSlot(17, 16, 70, CFG_T_X + 8, CFG_T_W - 16);
 }
 
 void menu_InitConfig_VIDEO()
