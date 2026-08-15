@@ -1063,8 +1063,16 @@ void net_DrawBandeau()
 
 	if(reste >= 0.0f)
 	{
-		min = (int)(reste / 60000.0f);
-		sec = (int)(reste / 1000.0f) % 60;
+		// Arrondi vers le HAUT.
+		//
+		// Tronquer affichait 9:59 des la premiere image d'une partie de
+		// dix minutes : il s'etait ecoule un millieme de seconde. Une
+		// horloge qui n'atteint jamais son chiffre de depart donne
+		// l'impression d'avoir deja perdu du temps.
+		int	total = (int)((reste + 999.0f) / 1000.0f);
+
+		min = total / 60;
+		sec = total % 60;
 
 		// LE CHRONOMETRE EN GRAND.
 		//

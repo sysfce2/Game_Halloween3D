@@ -554,6 +554,14 @@ float net_udp_TempsRestant()
 	if(net_debut_partie <= 0.0f)
 		return -1.0f;
 
+	// Seul : la duree PLEINE, pas ce qu'il en reste.
+	//
+	// On repoussait le depart a chaque image, mais le calcul comptait
+	// quand meme les quelques millisecondes ecoulees depuis — d'ou un
+	// 9:59 fige, qui laisse croire que le temps court deja.
+	if(net_udp_NbJoueurs() <= 1)
+		return NET_DUREE_PARTIE;
+
 	reste = NET_DUREE_PARTIE - (net_Horloge() - net_debut_partie);
 
 	return (reste > 0.0f) ? reste : 0.0f;
