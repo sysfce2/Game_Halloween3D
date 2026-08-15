@@ -134,6 +134,23 @@ void	net_ChatProcess();
 void	net_ChatDraw();
 hBool	net_ChatOuvert();
 
+
+// LA GRILLE, tenue par l'hote seul.
+//
+// Nombre de changements gardes en memoire et repetes a chaque etat. A
+// vingt etats par seconde, soixante-quatre changements couvrent trois
+// secondes de pertes — et absorbent d'un coup le cratere entier
+// d'une roquette, qui casse des dizaines de cases dans la meme image.
+#define NET_BLOC_MEM	64
+
+hBool	net_udp_EstHote();
+void	net_udp_NoteBloc(int x, int y, int z, int type, int shape);
+
+// Applique un changement venu de l'hote. Definie dans block.cpp : elle
+// seule sait lever la garde qui interdit aux invites de toucher la
+// grille.
+void	blk_AppliqueReseau(int x, int y, int z, int type, int shape);
+
 // Fait entrer dans le monde des que la place en reseau est acquise.
 // A appeler a chaque image.
 void	net_PretProcess();

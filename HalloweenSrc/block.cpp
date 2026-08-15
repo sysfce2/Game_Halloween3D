@@ -8544,6 +8544,15 @@ void blk_ReparationProcess()
 	if(blk_repare_nb == 0 || blk_ready == false)
 		return;
 
+	// La repousse aussi appartient a l'hote.
+	//
+	// C'est le CHEMIN JUMEAU de blk_Edit, et il ne passe pas par elle :
+	// poser la regle sur l'une sans l'autre aurait laisse les invites
+	// faire repousser leurs blocs quand bon leur semble, ce qui divergait
+	// tout autant que de les casser.
+	if(net_udp_Actif() && net_udp_EstHote() == false)
+		return;
+
 	if(ProgramState != PS_GAME)
 		return;
 
@@ -8578,6 +8587,8 @@ void blk_ReparationProcess()
 		blk_SetShaped(e->x, e->y, e->z, e->type, e->shape);
 		blk_Journalise(e->x, e->y, e->z);
 
+		net_udp_NoteBloc(e->x, e->y, e->z, e->type, e->shape);
+
 		e->used = false;
 		blk_repare_nb--;
 	}
@@ -8594,8 +8605,46 @@ void blk_ReparationReset()
 }
 
 
+// Vrai le temps d'appliquer un changement venu de l'hote.
+//
+// Sans ce drapeau, la garde qui interdit aux invites de toucher la
+// grille refuserait aussi les changements qu'on leur envoie — ils
+// n'auraient jamais de carte a jour.
+static hBool	blk_reseau_applique = false;
+
+
+// Un invite a-t-il le droit de modifier la grille de lui meme ?
+//
+// Non. Chaque machine simulait sa propre copie des projectiles, et deux
+// trajectoires a un cheveu pres creusaient deux crateres differents. Une
+// seule grille fait foi, celle de l'hote ; les autres la suivent.
+static hBool blk_ModifInterdite()
+{
+	if(blk_reseau_applique)
+		return false;
+	if(net_udp_Actif() == false)
+		return false;
+
+	return (hBool)(net_udp_EstHote() == false);
+}
+
+
+void blk_AppliqueReseau(int x, int y, int z, int type, int shape)
+{
+	blk_reseau_applique = true;
+
+	blk_SetShaped(x, y, z, (byte)type, (byte)shape);
+	blk_Journalise(x, y, z);
+
+	blk_reseau_applique = false;
+}
+
+
 void blk_Edit(int x, int y, int z, byte type)
 {
+	if(blk_ModifInterdite())
+		return;
+
 	// Un bloc casse pendant une partie repousse ; un bloc casse dans
 	// l'editeur reste casse.
 	if(type == BLK_AIR && editmode.value == 0.0f)
@@ -8604,6 +8653,9 @@ void blk_Edit(int x, int y, int z, byte type)
 	blk_Set(x, y, z, type);
 
 	blk_Journalise(x, y, z);
+
+	// L'hote dit aux autres ce qu'il vient de faire.
+	net_udp_NoteBloc(x, y, z, type, blk_GetShape(x, y, z));
 }
 
 

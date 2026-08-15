@@ -111,6 +111,32 @@ typedef struct
 
 } net_mort_t;
 
+// Un changement de bloc : la case, et son etat APRES coup.
+//
+// On transporte le resultat, pas le geste. Rejouer « une roquette a
+// explose ici » demanderait a chacun de refaire le meme calcul et
+// ramenerait la divergence qu'on veut supprimer.
+typedef struct
+{
+	int	seq;
+
+	// Des SHORTS, pas des entiers, et ce n'est pas de l'avarice.
+	//
+	// Un cratere de roquette casse plusieurs dizaines de cases dans la
+	// MEME image : l'anneau doit etre plus grand que la plus grosse
+	// bouffee, sinon le surplus est perdu sans retour. Or il voyage dans
+	// chaque etat, vingt fois par seconde, et un paquet qui depasse
+	// l'unite de transmission se fait couper en deux — deux fois plus
+	// d'occasions de le perdre en entier.
+	//
+	// Douze octets par case tiennent soixante-quatre changements dans un
+	// paquet d'un millier d'octets, loin de la limite.
+	short	x, y, z;
+	byte	type;
+	byte	shape;
+
+} net_bloc_t;
+
 // Une ligne de conversation.
 //
 // Elle passe TOUJOURS par l'hote, meme entre deux invites : eux ne se
@@ -166,6 +192,19 @@ typedef struct
 	// de plus par paquet, vingt fois par seconde : negligeable devant
 	// ce que coute d'ignorer qui l'on affronte.
 	char		nom[NET_MAX_JOUEURS][NET_NOM_MAX];
+
+	// LES BLOCS CASSES ET REPOUSSES.
+	//
+	// Chaque machine simulait sa propre copie des projectiles : deux
+	// trajectoires a un cheveu pres creusaient deux crateres differents,
+	// et les deux cartes divergeaient sans retour.
+	//
+	// L'hote seul touche desormais la grille. Il tient un numero d'ordre
+	// et emet les DERNIERS changements a chaque etat, vingt fois par
+	// seconde : un invite qui perd un paquet retrouve l'evenement dans
+	// les suivants sans qu'on ait a le lui renvoyer.
+	int		bloc_seq;
+	net_bloc_t	bloc[NET_BLOC_MEM];
 
 	// Le temps qui reste, decide par l'HOTE.
 	//
@@ -531,6 +570,82 @@ void net_udp_LancePartie()
 
 // La victime previent l'hote. Chez l'hote, on se marque soi-meme.
 // Envoie une ligne. L'hote la diffuse, l'invite la lui confie.
+// L'anneau des derniers changements, et le numero d'ordre courant.
+static net_bloc_t	net_bloc[NET_BLOC_MEM];
+static int		net_bloc_seq = 0;
+
+// Chez l'invite : le dernier numero applique.
+static int		net_bloc_vu = 0;
+
+
+hBool net_udp_EstHote()
+{
+	return (hBool)(net_ouvert && net_hote);
+}
+
+
+// L'hote note un changement de grille. Sans effet ailleurs.
+void net_udp_NoteBloc(int x, int y, int z, int type, int shape)
+{
+	net_bloc_t	*e;
+
+	if(net_udp_EstHote() == false)
+		return;
+
+	net_bloc_seq++;
+
+	e = &net_bloc[net_bloc_seq % NET_BLOC_MEM];
+
+	e->seq = net_bloc_seq;
+	e->x = (short)x;
+	e->y = (short)y;
+	e->z = (short)z;
+	e->type = (byte)type;
+	e->shape = (byte)shape;
+}
+
+
+// L'invite applique ce qu'il n'a pas encore vu, dans l'ordre.
+static void net_BlocsApplique(const net_etat_tous_t *p)
+{
+	int	seq;
+
+	if(p->bloc_seq <= net_bloc_vu)
+		return;
+
+	// Premier etat recu : on se cale sans rien rejouer. La carte est
+	// celle du depart, les changements d'avant ne nous concernent pas.
+	if(net_bloc_vu == 0)
+	{
+		net_bloc_vu = p->bloc_seq;
+		return;
+	}
+
+	// Trop de retard : l'anneau a tourne, des changements sont perdus
+	// pour de bon. On le DIT plutot que de faire comme si de rien
+	// n'etait — une carte silencieusement fausse est pire qu'une carte
+	// fausse et signalee.
+	if(p->bloc_seq - net_bloc_vu > NET_BLOC_MEM)
+	{
+		net_Log("%d changements de blocs perdus",
+			p->bloc_seq - net_bloc_vu - NET_BLOC_MEM);
+		net_bloc_vu = p->bloc_seq - NET_BLOC_MEM;
+	}
+
+	for(seq = net_bloc_vu + 1; seq <= p->bloc_seq; seq++)
+	{
+		const net_bloc_t	*e = &p->bloc[seq % NET_BLOC_MEM];
+
+		if(e->seq != seq)
+			continue;
+
+		blk_AppliqueReseau(e->x, e->y, e->z, e->type, e->shape);
+	}
+
+	net_bloc_vu = p->bloc_seq;
+}
+
+
 void net_udp_EnvoieChat(const char *texte)
 {
 	net_chat_t	p;
@@ -602,6 +717,8 @@ static void net_HoteDiffuse()
 	p.e.protocole = NET_PROTOCOLE;
 	p.e.nb = (byte)net_udp_NbJoueurs();
 	p.reste_ms = (int)net_udp_TempsRestant();
+	p.bloc_seq = net_bloc_seq;
+	memcpy(p.bloc, net_bloc, sizeof(p.bloc));
 
 	for(i = 0; i < NET_MAX_JOUEURS; i++)
 	if(net_places[i].used)
@@ -833,6 +950,7 @@ static void net_Recoit()
 				&& n >= (int)sizeof(net_etat_tous_t))
 			{
 				net_reste_recu = (float)((net_etat_tous_t *)tampon)->reste_ms;
+				net_BlocsApplique((net_etat_tous_t *)tampon);
 				net_etat_tous_t	*p = (net_etat_tous_t *)tampon;
 				int		i;
 
