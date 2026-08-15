@@ -23,6 +23,23 @@
 // Cubiser une map entiere demande beaucoup plus de chunks qu'une simple
 // zone de construction : 4096 chunks = 16 Mo de blocs, ce qui reste
 // raisonnable et couvre largement les maps du jeu.
+// VERSION DU GENERATEUR DE MONDE.
+//
+// A INCREMENTER des que la cubisation change de resultat : taille des
+// blocs, choix des matieres, formes posees, hauteur du sol.
+//
+// Un fichier .blocks ne decrit pas un monde entier — il s'applique par
+// dessus ce que le generateur vient de produire. Deux generateurs
+// differents donnent donc deux mondes differents sous les memes
+// editions : des murs dans le vide, des trous dans la pierre.
+//
+// Ce numero permet de refuser proprement une carte trop ancienne. Sans
+// lui, le jour ou des joueurs s'echangeront des cartes, chaque
+// changement de cubisation les casserait toutes en silence — deux lignes
+// aujourd'hui, un probleme insoluble une fois que des gens auront
+// publie.
+#define BLK_GEN_VERSION		1
+
 #define BLK_MAX_CHUNKS		4096
 #define BLK_HASH_SIZE		8192
 

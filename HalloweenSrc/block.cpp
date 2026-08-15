@@ -8744,7 +8744,7 @@ void blk_JournalReplay()
 // identiques — de l'air, de la pierre. Un octet de compte pour un octet
 // de valeur suffit a les reduire, sans dependre d'une bibliotheque.
 
-#define BLK_ETAT_MAGIC		0x314B4C42	// « BLK1 »
+#define BLK_ETAT_MAGIC		0x324B4C42	// « BLK2 »
 
 
 
@@ -8834,7 +8834,13 @@ void blk_EtatSauve()
 		if(blk_chunks[i].used)
 			nb++;
 
-	fwrite(&magic, sizeof(magic), 1, f);
+	{
+		int	version = BLK_GEN_VERSION;
+
+		fwrite(&magic, sizeof(magic), 1, f);
+		fwrite(&version, sizeof(version), 1, f);
+	}
+
 	fwrite(&nb, sizeof(nb), 1, f);
 
 	for(i = 0; i < blk_chunk_count; i++)
@@ -8882,6 +8888,36 @@ hBool blk_EtatCharge()
 		fclose(f);
 		m_ConsPrint((char *)"block: etat illisible, ignore (%s)", path);
 		return false;
+	}
+
+	// LA VERSION DU GENERATEUR.
+	//
+	// Ce fichier ne decrit pas un monde entier : il s'applique PAR
+	// DESSUS la cubisation, recalculee a chaque chargement. Le jour ou
+	// celle-ci change, toutes les cartes ecrites avant se retrouvent
+	// decalees — des murs dans le vide, des trous dans la pierre.
+	//
+	// On refuse alors proprement, et le monde reste celui que le
+	// generateur vient de produire. Appliquer quand meme donnerait un
+	// resultat faux sans rien dire, ce qui est bien pire que de perdre
+	// des editions.
+	{
+		int	version = 0;
+
+		if(fread(&version, sizeof(version), 1, f) != 1)
+		{
+			fclose(f);
+			return false;
+		}
+
+		if(version != BLK_GEN_VERSION)
+		{
+			fclose(f);
+			m_ConsPrint((char *)"block: etat ecrit pour le generateur %d, "
+				"le notre est le %d — ignore",
+				version, BLK_GEN_VERSION);
+			return false;
+		}
 	}
 
 	if(fread(&nb, sizeof(nb), 1, f) != 1)
