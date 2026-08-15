@@ -165,8 +165,7 @@ void menu_InitConfig_GAMEOPTION()
 
 void menu_InitSelectMAP()
 {
-	menu_InitSlot(0,10,4,120,60,120,60,txid_BUTTONBACK,0);
-	menu_InitSlot(1,670,4,120,60,120,60,txid_BUTTONGO,0);
+	mc_BarreInit(0, 1);
 }
 
 void menu_InitYouWin()
@@ -176,8 +175,7 @@ void menu_InitYouWin()
 
 void menu_InitStartMAP()
 {
-	menu_InitSlot(0,10,4,120,60,120,60,txid_BUTTONBACK,0);
-	menu_InitSlot(1,670,4,120,60,120,60,txid_BUTTONGO,0);
+	mc_BarreInit(0, 1);
 }
 
 // L'aide aussi est dessinee en code.

@@ -165,6 +165,12 @@ void	win_Process();
 void	paus_Init();
 void	paus_Process();
 
+// La barre du bas des ecrans d'objectifs : RETOUR a gauche, JOUER a droite.
+void	mc_LigneSlotBoite(int slot, int police, int ligne, int x, int w,
+		const char *texte);
+void	mc_BarreInit(int slot_g, int slot_d);
+void	mc_BarreDraw(int slot_g, int slot_d, const char *droite);
+
 int		game_Load2D(char *name);
 void	game_Load2D_game_icons();
 void	game_Load2Dicons();

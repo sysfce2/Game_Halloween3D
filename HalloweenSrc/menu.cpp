@@ -777,8 +777,7 @@ void DrawGameConfig_SelectMAP()
 	//	g_DispString(14,"gTotalTime_msec: %f",gTotalTime_msec);
 	//	g_DispString(14,"clock: %f",(float)disp_GetClock());
 
-	menu_drawslot(0);
-	menu_drawslot(1);
+	mc_BarreDraw(0, 1, (char *)"PLAY");
 	disp_DrawSprite(txid_CURSOR, (int)cursor_x-16, (int)cursor_y-16, 32, 32, true);
 }
 
@@ -838,8 +837,7 @@ void DrawGameConfig_StartMAP_goals()
 	{
 		if(gIsServer)
 		{
-			text_Disp(30,"TOURNAMENT",2,342,0,0,0,true);
-			text_Disp(30,"TOURNAMENT",0,340,255,255,255,true);
+			mc_Titre(60, 520, 340, (char *)"TOURNAMENT");
 		}
 		else
 		{
@@ -848,9 +846,9 @@ void DrawGameConfig_StartMAP_goals()
 		return;
 	}
 
-	// affiche les textes
-	text_Disp(30,"YOU HAVE TO KILL",2,342,0,0,0,true);
-	text_Disp(30,"YOU HAVE TO KILL",0,340,255,255,255,true);
+	// Le titre et la note du bas passent par le kit : c'est ce qui
+	// rattache cet ecran peint au reste des menus.
+	mc_Titre(60, 520, 340, (char *)"YOU HAVE TO KILL");
 
 	// affiche les icones des objectifs
 	n_goal = MapGoals[0][diff][game_MapID];
@@ -861,23 +859,20 @@ void DrawGameConfig_StartMAP_goals()
 		{
 			// hack
 			sprintf(str,"you found all letters");
-			text_Disp(14,str,0+2,50+2,0,0,0,true);
-			text_Disp(14,str,0,50+0,255,255,255,true);
+			mc_Aide(50, (char *)str);
 		}
 		else
 		{
 			AllGoalCleared = false;
 			sprintf(str,"-find and pickup all the letters-");
-			text_Disp(14,str,0+2,50+2,0,0,0,true);
-			text_Disp(14,str,0,50+0,255,255,255,true);
+			mc_Aide(50, (char *)str);
 		}
 	}
 	else
 	{
 		// hack
 		sprintf(str,"-no letters to pickup here-");
-		text_Disp(14,str,0+2,50+2,0,0,0,true);
-		text_Disp(14,str,0,50+0,255,255,255,true);
+		mc_Aide(50, (char *)str);
 	}
 
 	// calcul le centrage des N icones de goals en largeur
@@ -1071,10 +1066,9 @@ void DrawGameConfig_StartMAP()
 
 	// affiche le fond et les boutons
 	disp_DrawSprite_2(txid_LOADINGMAP,0,0,800,600,false);
-	for(i=0 ; i<2 ; i++)
-		menu_drawslot(i);
 
 	DrawGameConfig_StartMAP_goals();
+	mc_BarreDraw(0, 1, (char *)"PLAY");
 	disp_DrawSprite(txid_CURSOR,(int)cursor_x-16,(int)cursor_y-16,32,32,true);
 }
 

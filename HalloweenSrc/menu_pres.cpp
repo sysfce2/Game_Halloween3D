@@ -1305,3 +1305,70 @@ void paus_Process()
 	disp_DrawSprite(txid_CURSOR, (int)cursor_x - 16, (int)cursor_y - 16,
 		32, 32, true);
 }
+
+
+/*======================================================================*
+ *	La barre du bas : RETOUR a gauche, JOUER a droite			*
+ *======================================================================*/
+
+/*
+ *	Les ecrans d'objectifs et de choix de carte gardent leur fond
+ *	peint : c'est un tableau, pas un element d'interface. Seuls leurs
+ *	deux boutons changent, qui etaient les dernieres plaques de
+ *	parchemin du jeu.
+ *
+ *	Ils sont dans les coins, donc mc_Libelle ne convient pas : il centre
+ *	sur l'ECRAN. mc_LigneSlotBoite centre dans la boite.
+ */
+
+#define MC_BAR_L	26		// hauteur des deux boutons
+#define MC_BAR_P	18
+#define MC_BAR_W	150
+#define MC_BAR_XG	20		// a gauche
+#define MC_BAR_XD	470		// a droite
+
+
+// Comme mc_LigneSlot, mais centre dans SA boite.
+//
+// text_Disp centre ajoute (640 - largeur)/2 a l'abscisse qu'on lui donne.
+// Pour tomber au milieu de [x, x+w] il faut donc lui passer
+// x + w/2 - 320 : la largeur du texte se simplifie, et le calcul tient
+// quel que soit le libelle.
+void mc_LigneSlotBoite(int slot, int police, int ligne, int x, int w,
+	const char *texte)
+{
+	int	decal = x + w / 2 - 320;
+	float	f = 1.0f - gFadingTime;
+	int	r, v, b;
+
+	if(MenuType[slot].Activated)
+	{
+		mc_Bande(x, w, ligne, police);
+		r = 255; v = 200; b = 110;
+	}
+	else
+	{
+		r = 165; v = 150; b = 140;
+	}
+
+	text_Disp(police, (char *)texte, decal + 2, ligne - 2, 0, 0, 0, true);
+	text_Disp(police, (char *)texte, decal, ligne,
+		(int)(r * f), (int)(v * f), (int)(b * f), true);
+}
+
+
+void mc_BarreInit(int slot_g, int slot_d)
+{
+	mc_Reveille();
+	mc_ZoneSlot(slot_g, MC_BAR_P, MC_BAR_L, MC_BAR_XG, MC_BAR_W);
+	mc_ZoneSlot(slot_d, MC_BAR_P, MC_BAR_L, MC_BAR_XD, MC_BAR_W);
+}
+
+
+void mc_BarreDraw(int slot_g, int slot_d, const char *droite)
+{
+	mc_LigneSlotBoite(slot_g, MC_BAR_P, MC_BAR_L, MC_BAR_XG, MC_BAR_W,
+		"BACK");
+	mc_LigneSlotBoite(slot_d, MC_BAR_P, MC_BAR_L, MC_BAR_XD, MC_BAR_W,
+		droite);
+}
