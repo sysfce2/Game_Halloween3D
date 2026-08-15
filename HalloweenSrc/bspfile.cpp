@@ -1,6 +1,7 @@
 
 #include "alloween.h"
 #include "net_udp.h"
+#include "block.h"
 #ifdef NEW_COLLISION_DETECT
 #include "collision2.h"
 #endif
@@ -181,6 +182,12 @@ void UnloadMap()
 {
 	if(MapDataFormat == MAP_NULL)
 		return;
+	// L'etat du monde AVANT de le defaire.
+	//
+	// L'ecriture de loin en loin peut avoir jusqu'a vingt secondes de
+	// retard ; quitter proprement une map ne doit rien perdre.
+	blk_EtatSauve();
+
 	m_ConsPrint("UnLoading Map\n");
 	o_ClearEntityList();
 	au_StopSound3D();

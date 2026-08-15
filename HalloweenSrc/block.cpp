@@ -144,6 +144,12 @@ cvar_t		viseurcible = { VISEURCIBLEVAR, "1", 1.0f, NULL };
 float		blk_nuit = 0.0f;
 
 
+// L'etat du monde attend-il d'etre ecrit, et quand au plus tot.
+// Declares ICI, en tete : blk_Journalise les marque bien avant
+// l'endroit ou l'ecriture est definie.
+static hBool	blk_etat_sale = false;
+static float	blk_etat_prochain = 0.0f;
+
 static blkchunk_t	*blk_chunks = NULL;
 static int		blk_chunk_count = 0;
 static int		blk_hash_head[BLK_HASH_SIZE];
@@ -2237,7 +2243,16 @@ void blk_Draw()
 	if(blk_journal_replayed == false)
 	{
 		blk_journal_replayed = true;
-		blk_JournalReplay();
+
+		// L'ETAT d'abord. Le vieux journal ne sert plus qu'a REPRENDRE
+		// les mondes d'avant : on le rejoue une derniere fois, on ecrit
+		// l'etat qui en resulte, et il ne sera plus jamais lu.
+		if(blk_EtatCharge() == false)
+		{
+			blk_JournalReplay();
+			blk_EtatSauve();
+		}
+
 		blk_ComputeLavaGlow();
 	}
 
@@ -7732,6 +7747,7 @@ void blk_ProcessInput()
 	// Le decor se recoud : les cavites creusees pendant la partie se
 	// rebouchent au bout d'une vingtaine de secondes.
 	blk_ReparationProcess();
+	blk_EtatProcess();
 
 
 	// Lave sous les pieds : elle brule. En mode cubise la lave est un
@@ -8413,14 +8429,14 @@ static hBool blk_JournalOpen()
 // Ecrit l'etat courant d'une cellule dans le journal.
 static void blk_Journalise(int x, int y, int z)
 {
-	if(blk_JournalOpen() == false)
-		return;
+	// Plus rien n'est ecrit ICI.
+	//
+	// Une ligne par changement faisait 2,4 Mo pour 44 655 cases, et le
+	// fichier ne cessait de croitre. On note seulement qu'il y a de quoi
+	// ecrire ; blk_EtatProcess s'en charge de loin en loin.
+	(void)x; (void)y; (void)z;
 
-	// Ecriture immediate : un journal append-only n'a d'interet que
-	// s'il survit a une fermeture brutale.
-	fprintf(blk_journal, "%d %d %d %d %d\n", x, y, z, (int)blk_Get(x, y, z),
-		(int)blk_GetShape(x, y, z));
-	fflush(blk_journal);
+	blk_etat_sale = true;
 }
 
 
@@ -8705,6 +8721,229 @@ void blk_JournalReplay()
 
 	if(applied)
 		m_ConsPrint((char *)"block: %d editions rejouees", applied);
+}
+
+
+//======================================================================
+//	L'ETAT DU MONDE, VIDE D'UN BLOC
+//======================================================================
+//
+// Le journal ecrivait une ligne de texte a CHAQUE changement et ne
+// reecrivait jamais. Sur la map centrale il pesait 2,4 Mo pour 44 655
+// cases reellement differentes : presque quatre ecritures par case, la
+// meme case revenant a chaque fois qu'elle est cassee puis repoussee.
+// Et il grossissait sans fin, la repousse automatique en produisant en
+// continu.
+//
+// On ecrit desormais l'ETAT, pas son histoire. Le fichier ne depend plus
+// du nombre de coups portes mais de la taille du monde, et le
+// chargement lit d'un bloc au lieu de rejouer cent soixante-dix mille
+// lignes.
+//
+// Compression par PLAGES : un monde est fait de longues suites
+// identiques — de l'air, de la pierre. Un octet de compte pour un octet
+// de valeur suffit a les reduire, sans dependre d'une bibliotheque.
+
+#define BLK_ETAT_MAGIC		0x314B4C42	// « BLK1 »
+
+
+
+static void blk_EtatPath(char *out, int size)
+{
+	char	dir[400];
+	char	base[256];
+	char	*dot;
+
+	strncpy(base, mapfile.string, sizeof(base) - 1);
+	base[sizeof(base) - 1] = '\0';
+
+	dot = strrchr(base, '.');
+	if(dot)
+		*dot = '\0';
+
+	blk_JournalDir(dir, sizeof(dir));
+
+	snprintf(out, size, "%s/%s.blocks", dir, base);
+}
+
+
+// Une suite d'octets, reduite a des couples (compte, valeur).
+static void blk_EtatEcritPlages(FILE *f, const byte *src, int n)
+{
+	int	i = 0;
+
+	while(i < n)
+	{
+		byte	v = src[i];
+		int	k = 1;
+
+		// 255 au plus : le compte tient sur un octet, et depasser
+		// couterait plus cher a coder qu'a couper la plage en deux.
+		while(i + k < n && src[i + k] == v && k < 255)
+			k++;
+
+		fputc(k, f);
+		fputc((int)v, f);
+
+		i += k;
+	}
+}
+
+
+static hBool blk_EtatLitPlages(FILE *f, byte *dst, int n)
+{
+	int	i = 0;
+
+	while(i < n)
+	{
+		int	k = fgetc(f);
+		int	v = fgetc(f);
+
+		if(k == EOF || v == EOF || k <= 0 || i + k > n)
+			return false;
+
+		memset(dst + i, v, k);
+		i += k;
+	}
+
+	return true;
+}
+
+
+void blk_EtatSauve()
+{
+	char	path[512];
+	FILE	*f;
+	int	i;
+	int	nb = 0;
+	int	magic = BLK_ETAT_MAGIC;
+
+	if(blk_chunks == NULL || blk_ready == false)
+		return;
+
+	blk_EtatPath(path, sizeof(path));
+
+	f = fopen(path, "wb");
+	if(f == NULL)
+	{
+		m_ConsPrint((char *)"block: etat non ecrivable (%s)", path);
+		return;
+	}
+
+	for(i = 0; i < blk_chunk_count; i++)
+		if(blk_chunks[i].used)
+			nb++;
+
+	fwrite(&magic, sizeof(magic), 1, f);
+	fwrite(&nb, sizeof(nb), 1, f);
+
+	for(i = 0; i < blk_chunk_count; i++)
+	{
+		blkchunk_t	*c = &blk_chunks[i];
+
+		if(c->used == false)
+			continue;
+
+		fwrite(&c->cx, sizeof(int), 1, f);
+		fwrite(&c->cy, sizeof(int), 1, f);
+		fwrite(&c->cz, sizeof(int), 1, f);
+
+		// La LUEUR n'est pas ecrite : elle se recalcule de la lave a
+		// chaque chargement. L'ecrire triplerait presque le fichier pour
+		// une valeur derivee.
+		blk_EtatEcritPlages(f, c->blocks, BLK_CHUNK_BLOCKS);
+		blk_EtatEcritPlages(f, c->shape, BLK_CHUNK_BLOCKS);
+	}
+
+	fclose(f);
+
+	blk_etat_sale = false;
+
+	m_ConsPrint((char *)"block: etat ecrit, %d chunks (%s)", nb, path);
+}
+
+
+hBool blk_EtatCharge()
+{
+	char	path[512];
+	FILE	*f;
+	int	magic = 0;
+	int	nb = 0;
+	int	i;
+
+	blk_EtatPath(path, sizeof(path));
+
+	f = fopen(path, "rb");
+	if(f == NULL)
+		return false;
+
+	if(fread(&magic, sizeof(magic), 1, f) != 1 || magic != BLK_ETAT_MAGIC)
+	{
+		fclose(f);
+		m_ConsPrint((char *)"block: etat illisible, ignore (%s)", path);
+		return false;
+	}
+
+	if(fread(&nb, sizeof(nb), 1, f) != 1)
+	{
+		fclose(f);
+		return false;
+	}
+
+	for(i = 0; i < nb; i++)
+	{
+		int		cx, cy, cz;
+		blkchunk_t	*c;
+
+		if(fread(&cx, sizeof(int), 1, f) != 1
+		|| fread(&cy, sizeof(int), 1, f) != 1
+		|| fread(&cz, sizeof(int), 1, f) != 1)
+			break;
+
+		c = blk_FindChunk(cx, cy, cz);
+
+		if(c == NULL)
+			c = blk_CreateChunk(cx, cy, cz);
+
+		if(c == NULL)
+			break;
+
+		if(blk_EtatLitPlages(f, c->blocks, BLK_CHUNK_BLOCKS) == false)
+			break;
+		if(blk_EtatLitPlages(f, c->shape, BLK_CHUNK_BLOCKS) == false)
+			break;
+
+		c->dirty = true;
+	}
+
+	fclose(f);
+
+	m_ConsPrint((char *)"block: etat lu, %d chunks", i);
+
+	blk_etat_sale = false;
+
+	return true;
+}
+
+
+// A appeler a chaque image. Ecrit de loin en loin, et seulement si
+// quelque chose a change.
+//
+// Le journal ecrivait a chaque coup pour survivre a une fermeture
+// brutale. Un vidage complet coute trop cher pour cela ; on echange donc
+// une garantie parfaite contre quelques secondes de perte possible, ce
+// qui est le bon marche pour des cratieres.
+void blk_EtatProcess()
+{
+	if(blk_etat_sale == false)
+		return;
+
+	if(disp_GetClock() < blk_etat_prochain)
+		return;
+
+	blk_etat_prochain = disp_GetClock() + 20000.0f;
+
+	blk_EtatSauve();
 }
 
 

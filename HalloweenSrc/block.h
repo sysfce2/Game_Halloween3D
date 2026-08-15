@@ -247,4 +247,9 @@ hBool	blk_RayCast(vect_t origin, vect_t dir, float max_dist,
 		int *hit_x, int *hit_y, int *hit_z,
 		int *prev_x, int *prev_y, int *prev_z);
 
+// L'etat du monde, ecrit d'un bloc plutot qu'un journal d'ajouts.
+void	blk_EtatSauve();
+hBool	blk_EtatCharge();
+void	blk_EtatProcess();
+
 #endif // BLOCK_INCLUDED
