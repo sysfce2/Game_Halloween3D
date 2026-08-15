@@ -903,6 +903,10 @@ void MACStarter()
 	WorldColorG = 1;
 	WorldColorB = 1;
 	
+	// Les parties livrees avec le jeu sont reprises dans le dossier de
+	// l'utilisateur, une fois pour toutes.
+	sys_RepriseSauvegardes();
+
 	// Doit preceder m_InitConsole, qui charge la config.
 	dev_RegisterVars();
 
@@ -997,6 +1001,10 @@ int main(int argc, char **argv)
 	WorldColorR = 1;
 	WorldColorG = 1;
 	WorldColorB = 1;
+
+	// Les parties livrees avec le jeu sont reprises dans le dossier de
+	// l'utilisateur, une fois pour toutes.
+	sys_RepriseSauvegardes();
 
 	// Doit preceder m_InitConsole, qui charge la config.
 	dev_RegisterVars();

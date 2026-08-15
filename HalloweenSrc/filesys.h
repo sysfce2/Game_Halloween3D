@@ -20,6 +20,7 @@ hBool	fs_OrderName(char *nameA, char *nameB);
 // le dossier de l'application est en lecture seule sous macOS.
 void	sys_CheminUtilisateur(char *out, int taille, const char *nom);
 void	sys_CheminSlot(char *out, int taille, int slot);
+void	sys_RepriseSauvegardes();
 
 
 #endif //FILESYS_INCLUDED

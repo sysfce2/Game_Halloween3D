@@ -472,39 +472,29 @@ void sys_CheminUtilisateur(char *out, int taille, const char *nom)
 
 
 // Le chemin d'un emplacement de sauvegarde.
-//
-// A la premiere demande, la partie livree avec le jeu est recopiee dans
-// le dossier de l'utilisateur : sans cela, la progression deja faite
-// disparaitrait le jour ou l'on change d'endroit.
 void sys_CheminSlot(char *out, int taille, int slot)
 {
 	char	nom[64];
-	char	livre[400];
-	FILE	*src;
-	FILE	*dst;
 
 	snprintf(nom, sizeof(nom), "game%d.svg", slot);
 	sys_CheminUtilisateur(out, taille, nom);
+}
 
-	dst = fopen(out, "rb");
-	if(dst)
-	{
-		fclose(dst);
-		return;
-	}
 
-	snprintf(livre, sizeof(livre), "%s%s%s", SYSDIR, SVGDIR, nom);
+static void sys_Copie(const char *de, const char *vers)
+{
+	FILE	*src;
+	FILE	*dst;
+	char	tampon[1024];
+	size_t	n;
 
-	src = fopen(livre, "rb");
+	src = fopen(de, "rb");
 	if(src == NULL)
 		return;
 
-	dst = fopen(out, "wb");
+	dst = fopen(vers, "wb");
 	if(dst)
 	{
-		char	tampon[1024];
-		size_t	n;
-
 		while((n = fread(tampon, 1, sizeof(tampon), src)) > 0)
 			fwrite(tampon, 1, n, dst);
 
@@ -512,4 +502,51 @@ void sys_CheminSlot(char *out, int taille, int slot)
 	}
 
 	fclose(src);
+}
+
+
+/*
+ *	Reprise des parties livrees avec le jeu. A appeler UNE FOIS, au
+ *	demarrage.
+ *
+ *	Le temoin n'est pas une precaution : c'est ce qui rend la
+ *	suppression possible. La reprise etait d'abord faite a la volee,
+ *	chaque fois qu'on demandait le chemin d'un emplacement. Or l'ecran
+ *	des emplacements demande ces chemins a chaque image : la partie
+ *	effacee etait donc recopiee dans la seconde qui suivait, et l'on
+ *	pouvait cliquer sur OUI autant qu'on voulait, elle revenait.
+ */
+void sys_RepriseSauvegardes()
+{
+	char	temoin[400];
+	FILE	*f;
+	int	i;
+
+	sys_CheminUtilisateur(temoin, sizeof(temoin), "reprises");
+
+	f = fopen(temoin, "rb");
+	if(f)
+	{
+		fclose(f);
+		return;
+	}
+
+	for(i = 1; i <= 4; i++)
+	{
+		char	livre[400];
+		char	chez_nous[400];
+
+		snprintf(livre, sizeof(livre), "%s%sgame%d.svg",
+			SYSDIR, SVGDIR, i);
+
+		sys_CheminSlot(chez_nous, sizeof(chez_nous), i);
+		sys_Copie(livre, chez_nous);
+	}
+
+	f = fopen(temoin, "wb");
+	if(f)
+	{
+		fputs("parties livrees avec le jeu deja reprises\n", f);
+		fclose(f);
+	}
 }
