@@ -267,6 +267,22 @@ static void mode_Lance(int quoi)
 }
 
 
+// UNE SEULE police pour tout l'ecran, et ce n'est pas un gout.
+//
+// g_DispCenterString compte les lignes en HAUTEUR DE POLICE : un titre
+// en 17 et des entrees en 14 ne parlent pas de la meme ligne 8. Melanger
+// les deux a fait se chevaucher cette liste deux fois — le defaut se
+// voit a l'ecran mais ne se lit pas dans le code, ou tout semble aligne.
+//
+// Les reperes sont nommes plutot que semes : deplacer le titre d'une
+// ligne demandait sinon de retrouver les six autres a la main.
+#define MODE_POLICE		14
+#define MODE_L_TITRE		4
+#define MODE_L_LISTE		8
+#define MODE_L_NOTE		1	// sous la liste
+#define MODE_L_SAISIE		3	// sous la liste
+
+
 void mode_Process()
 {
 	int	i;
@@ -276,11 +292,11 @@ void mode_Process()
 
 	game_FondMenu();
 
-	g_DispCenterString(17, 4, (char *)"CHOISIR UN MODE");
+	g_DispCenterString(MODE_POLICE, MODE_L_TITRE, (char *)"CHOISIR UN MODE");
 
 	// --- la liste ---
 
-	ligne = 8;
+	ligne = MODE_L_LISTE;
 
 	for(i = 0; i < MODE_NB; i++)
 	{
@@ -311,7 +327,7 @@ void mode_Process()
 		// faisait donc se chevaucher deux entrees et en ecarter deux
 		// autres, sans que rien ne bouge dans le code. La selection se
 		// marque par les chevrons, pas par la fonte.
-		g_DispCenterString(14, ligne, (char *)tampon);
+		g_DispCenterString(MODE_POLICE, ligne, (char *)tampon);
 
 		ligne += 2;
 	}
@@ -320,7 +336,7 @@ void mode_Process()
 	// titre elle chevauchait l'entree suivante, les lignes du moteur de
 	// texte n'ayant pas la hauteur que je leur supposais.
 	if(mode_note[mode_choix][0])
-		g_DispCenterString(14, ligne + 1, (char *)mode_note[mode_choix]);
+		g_DispCenterString(MODE_POLICE, ligne + MODE_L_NOTE, (char *)mode_note[mode_choix]);
 
 	// La saisie du nom.
 	if(mode_saisie_nom)
@@ -328,8 +344,8 @@ void mode_Process()
 		char	tampon[64];
 
 		snprintf(tampon, sizeof(tampon), "NOM : %s_", mode_nom);
-		g_DispCenterString(14, ligne + 3, (char *)tampon);
-		g_DispCenterString(14, ligne + 4,
+		g_DispCenterString(MODE_POLICE, ligne + MODE_L_SAISIE, (char *)tampon);
+		g_DispCenterString(MODE_POLICE, ligne + MODE_L_SAISIE + 1,
 			(char *)"lettres, chiffres et espace, puis Entree");
 	}
 
@@ -339,10 +355,10 @@ void mode_Process()
 		char	tampon[64];
 
 		snprintf(tampon, sizeof(tampon), "CODE : %s_", mode_code);
-		g_DispCenterString(14, ligne + 3, (char *)tampon);
-		g_DispCenterString(14, ligne + 4,
+		g_DispCenterString(MODE_POLICE, ligne + MODE_L_SAISIE, (char *)tampon);
+		g_DispCenterString(MODE_POLICE, ligne + MODE_L_SAISIE + 1,
 			(char *)"les 6 caracteres puis Entree,");
-		g_DispCenterString(14, ligne + 5,
+		g_DispCenterString(MODE_POLICE, ligne + MODE_L_SAISIE + 2,
 			(char *)"ou Entree seule pour une partie au hasard");
 	}
 
@@ -378,7 +394,7 @@ void mode_Process()
 		// pouvait pas savoir s'il devait attendre, retaper ou
 		// renoncer.
 		if(mot && *mot)
-			g_DispCenterString(14, l++, (char *)mot);
+			g_DispCenterString(MODE_POLICE, l++, (char *)mot);
 
 		if(code && *code)
 		{
@@ -395,7 +411,7 @@ void mode_Process()
 			espace[n] = 0;
 
 			snprintf(tampon, sizeof(tampon), "[  %s  ]", espace);
-			g_DispCenterString(14, l++, (char *)tampon);
+			g_DispCenterString(MODE_POLICE, l++, (char *)tampon);
 		}
 
 		{
@@ -403,7 +419,7 @@ void mode_Process()
 
 			snprintf(tampon, sizeof(tampon), "%d joueur(s) sur %d",
 				net_udp_NbJoueurs(), NET_MAX_JOUEURS);
-			g_DispCenterString(14, l++, (char *)tampon);
+			g_DispCenterString(MODE_POLICE, l++, (char *)tampon);
 		}
 	}
 	// --- navigation ---

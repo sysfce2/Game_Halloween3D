@@ -707,6 +707,15 @@ void net_udp_DeclareMort(int tueur)
 }
 
 
+// Le tampon de reception doit contenir le plus gros paquet.
+//
+// Cet echec est SILENCIEUX a l'execution : le systeme tronque, le test
+// de taille rejette, et l'on cherche la panne du cote du reseau. Autant
+// que le compilateur le dise.
+typedef char net_tampon_assez_grand[
+	(sizeof(net_etat_tous_t) <= 4096) ? 1 : -1];
+
+
 static void net_HoteDiffuse()
 {
 	net_etat_tous_t	p;
@@ -758,7 +767,14 @@ static void net_HoteExpire()
 
 static void net_Recoit()
 {
-	char			tampon[1024];
+	// Plus grand que le plus gros paquet, avec de la marge.
+	//
+	// Il valait 1024 quand l'etat en faisait 1072 : recvfrom TRONQUE
+	// sans rien dire, le test de taille echouait, aucun etat n'etait
+	// jamais applique — et l'invite en concluait que l'hote etait mort.
+	// Le controle ci-dessous refuse desormais de compiler si l'ecart
+	// revient.
+	char			tampon[4096];
 	struct sockaddr_in	de;
 	socklen_t		lg;
 	int			n;

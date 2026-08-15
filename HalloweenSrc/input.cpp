@@ -1138,6 +1138,40 @@ void IN_Process(hMOUSEINPUT Mouse, pEntity PlayerEnt)
 		MouseKeyB_clicked=false;
 	}
 
+	// ECHAP RECULE, dans tous les menus.
+	//
+	// Les ecrans d'origine reculent au clic DROIT, l'ecran de mode a
+	// la touche Echap : selon l'ecran ou l'on se trouvait, le geste
+	// pour revenir en arriere changeait sans prevenir. Une touche vaut
+	// desormais partout, sans rien retirer a la souris.
+	//
+	// Sur RELACHEMENT : maintenue, Echap traverserait toute la pile
+	// d'ecrans en une fraction de seconde.
+	{
+		static hBool	echap_tenue = false;
+
+		if(IN_IsPressed(SDL_SCANCODE_ESCAPE))
+			echap_tenue = true;
+		else if(echap_tenue)
+		{
+			echap_tenue = false;
+
+			switch(ProgramState)
+			{
+				case PS_CONFIG:
+				case PS_CONFIG_INPUT:
+				case PS_CONFIG_GAMEOPTION:
+				case PS_CONFIG_VIDEO:
+				case PS_CONFIG_SOUND:
+				menu_ClickedB_CONFIG();
+				break;
+
+				default:
+				break;
+			}
+		}
+	}
+
 	switch(ProgramState)
 	{
 		case PS_HELP:

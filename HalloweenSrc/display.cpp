@@ -347,10 +347,15 @@ void disp_World()
 		if(en_jeu)
 			blk_DrawCible();
 		// Et les pseudos, pour distinguer un joueur d'un monstre.
+		// Les accolades ne sont PAS decoratives ici : sans elles le
+		// « if » ne couvrait que la premiere ligne, et le bandeau comme
+		// la conversation se dessinaient jusque dans les menus.
 		if(en_jeu)
+		{
 			net_DrawPseudos();
 			net_DrawBandeau();
 			net_ChatDraw();
+		}
 		o_RendCautchFlask();
 		o_RendCautchletters();
 

@@ -772,7 +772,6 @@ void net_DispCode()
 {
 	const char	*code;
 	const char	*mot;
-	int		slot;
 	int		ligne = 2;
 
 	if(net_udp_Actif() == false)
@@ -806,56 +805,25 @@ void net_DispCode()
 			g_DispCenterString(14, ligne++, (char *)"[  %s  ]",
 				espace);
 		}
-		else if(mot && *mot)
-			g_DispCenterString(14, ligne++, (char *)mot);
+		// Sans code — partie directe — il n'y a rien a communiquer,
+		// donc rien a afficher. L'etat de la couche reseau restait la,
+		// et « mode jeu, etat 18 » ne veut rien dire pour qui joue.
+		else
+			;
 
 		g_DispCenterString(14, ligne++,
 			(char *)"en attente d'un joueur...");
 		return;
 	}
 
-	// Des qu'on est plusieurs, ce qui compte est QUI est la.
+	// A PLUSIEURS, plus rien ici.
 	//
-	// Un simple compteur ne disait pas si le joueur que l'on voit dans
-	// l'herbe est celui qui vient d'entrer ou une araignee de l'IA, ni
-	// qui vient de partir.
-	{
-		char	tampon[96];
-		int	n = 0;
-
-		tampon[0] = 0;
-
-		for(slot = 0; slot < NET_MAX_JOUEURS; slot++)
-		{
-			const net_joueur_t	*j = net_udp_Joueur(slot);
-			char			nom[NET_NOM_MAX + 4];
-
-			// net_udp_Joueur rend NULL pour SA propre place :
-			// on se nomme donc a part, en premier.
-			if(slot == net_udp_MonSlot())
-			{
-				snprintf(nom, sizeof(nom), "%s", "vous");
-			}
-			else
-			{
-				if(j == NULL)
-					continue;
-
-				snprintf(nom, sizeof(nom), "%s",
-					j->nom[0] ? j->nom : "joueur");
-			}
-
-			if(n)
-				strncat(tampon, "   ",
-					sizeof(tampon) - strlen(tampon) - 1);
-
-			strncat(tampon, nom,
-				sizeof(tampon) - strlen(tampon) - 1);
-			n++;
-		}
-
-		g_DispCenterString(14, ligne++, (char *)tampon);
-	}
+	// On y listait qui etait present, et l'etat technique de la couche
+	// reseau par dessus. Le bandeau porte desormais les noms ET les
+	// scores : repeter les noms en haut de l'ecran ne disait rien de
+	// plus, et l'etat interne n'a rien a faire sous les yeux d'un
+	// joueur — il reste dans le journal, ou on le lit quand on le
+	// cherche.
 }
 
 
@@ -1030,13 +998,24 @@ void net_ChatProcess()
 }
 
 
-// En bas a gauche : le haut porte le score, le centre la visee, et le
-// bas droit les munitions.
+// En bas a gauche.
+//
+// g_DispString prend une POLICE en premier argument, pas une ligne, et
+// avance son propre compteur : je lui donnais le numero de ligne comme
+// taille de caractere, et tout venait s'empiler en haut sur le compteur
+// d'images. g_DispStringLine est celle qui pose ou l'on veut.
+//
+// L'ecran fait 480 unites de haut et g_Disp compte les lignes depuis le
+// HAUT, a raison d'une hauteur de police chacune : a treize, il en tient
+// trente-six. Les sept dernieres sont les notres.
+#define NET_CHAT_POLICE		13
+#define NET_CHAT_LIGNE0		28
+
 void net_ChatDraw()
 {
 	float	maintenant = disp_GetClock();
 	int	i;
-	int	ligne = 20;
+	int	ligne = NET_CHAT_LIGNE0;
 
 	if(net_udp_Actif() == false || ProgramState != PS_GAME)
 		return;
@@ -1050,11 +1029,16 @@ void net_ChatDraw()
 		if(maintenant - net_chat_heure[k] > NET_CHAT_DUREE)
 			continue;
 
-		g_DispString(ligne++, (char *)"%s", net_chat_texte[k]);
+		g_DispStringLine(NET_CHAT_POLICE, ligne++,
+			(char *)"%s", net_chat_texte[k]);
 	}
 
+	// La ligne en cours toujours au MEME endroit, sous les autres : une
+	// invite de saisie qui se deplace au gre des messages recus se
+	// cherche du regard a chaque fois.
 	if(net_chat_ouvert)
-		g_DispString(ligne, (char *)"> %s_", net_chat_saisie);
+		g_DispStringLine(NET_CHAT_POLICE, NET_CHAT_LIGNE0 + NET_CHAT_LIGNES,
+			(char *)"> %s_", net_chat_saisie);
 }
 
 
@@ -1067,7 +1051,7 @@ void net_DrawBandeau()
 	float	reste;
 	int	min, sec;
 	int	slot;
-	int	ligne = 1;
+	int	ligne = 3;		// sous le compteur d'images
 
 	if(net_udp_Actif() == false || ProgramState != PS_GAME)
 		return;
@@ -1079,7 +1063,8 @@ void net_DrawBandeau()
 		min = (int)(reste / 60000.0f);
 		sec = (int)(reste / 1000.0f) % 60;
 
-		g_DispString(ligne++, (char *)"%d:%02d", min, sec);
+		g_DispStringLine(NET_CHAT_POLICE, ligne++,
+			(char *)"%d:%02d", min, sec);
 	}
 
 	for(slot = 0; slot < NET_MAX_JOUEURS; slot++)
@@ -1089,9 +1074,11 @@ void net_DrawBandeau()
 		if(j == NULL)
 			continue;
 
-		g_DispString(ligne++, (char *)"%s %d", j->nom, j->score);
+		g_DispStringLine(NET_CHAT_POLICE, ligne++,
+			(char *)"%s %d", j->nom, j->score);
 	}
 }
+
 
 
 void net_DrawPseudos()
