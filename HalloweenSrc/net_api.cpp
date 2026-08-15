@@ -1215,11 +1215,34 @@ void net_DrawPseudos()
 		{
 			float	sx = (vp[2] > 0) ? (640.0f / (float)vp[2]) : 1.0f;
 			float	sy = (vp[3] > 0) ? (480.0f / (float)vp[3]) : 1.0f;
+			int	garde = gFontSize;
+			float	taille;
 
-			// Centre a la louche sur la largeur du texte : la police est
-			// a chasse fixe, huit points par caractere a cette taille.
-			fontDrawString((int)((float)ex * sx) - (int)strlen(nom) * 4,
+			// LA TAILLE SUIT LA DISTANCE.
+			//
+			// On ne la posait pas du tout : le nom heritait de ce que le
+			// dessin precedent avait laisse dans gFontSize, et s'affichait
+			// en enorme quelle que soit la distance — un joueur a l'autre
+			// bout de la carte barrait l'ecran.
+			//
+			// En 1/distance, comme tout ce qui s'eloigne en perspective,
+			// et borne aux deux bouts : trop grand il masque le jeu, trop
+			// petit il ne se lit plus et ne sert a rien.
+			taille = 4800.0f / ((dist > 100.0f) ? dist : 100.0f);
+
+			if(taille > 20.0f)	taille = 20.0f;
+			if(taille < 7.0f)	taille = 7.0f;
+
+			gFontSize = (int)taille;
+
+			// Centre sur la largeur du texte. La police est a chasse fixe
+			// et large d'environ la moitie de sa hauteur : le decalage doit
+			// suivre la taille, sinon un nom lointain part de travers.
+			fontDrawString(
+				(int)((float)ex * sx) - (int)(strlen(nom) * taille / 4.0f),
 				(int)((float)ey * sy), (char *)nom);
+
+			gFontSize = garde;
 		}
 
 		glEnable(GL_DEPTH_TEST);
