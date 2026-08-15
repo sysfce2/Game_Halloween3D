@@ -171,6 +171,11 @@ void 	IN_ReadKeyboard();
 long 	IN_ReadMouse();
 void 	IN_LoadKeys();
 
+// Le jeu de touches de CETTE version. A incrementer si la table des
+// codes change : les configurations plus anciennes seront remises aux
+// valeurs d'usine, une fois.
+#define IN_VERSION_TOUCHES	2
+
 // Remet les touches aux valeurs d'usine.
 void 	IN_ToucheDefaut();
 void 	IN_SaveKey(int nKey, int KeyId, char *KeyName);

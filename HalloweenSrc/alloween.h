@@ -324,6 +324,7 @@ extern	cvar_t	stoprecord;
 extern	cvar_t	play;
 extern	cvar_t	stopplay;
 extern	cvar_t	noscript;
+extern	cvar_t	gk_version;
 extern	cvar_t	gamekey_up;
 extern	cvar_t	gamekey_down;
 extern	cvar_t	gamekey_left;

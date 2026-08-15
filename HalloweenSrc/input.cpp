@@ -450,6 +450,28 @@ void IN_LoadKeys()
 	gGameIdKeys[11] = (int)gamekey_action.value;
 	gGameIdKeys[12] = (int)gamekey_run.value;
 
+	// Le jeu de touches n'est pas celui de cette version : on repart des
+	// valeurs d'usine, et on l'ecrit pour ne pas recommencer a chaque
+	// lancement. Un controle de validite ne suffisait pas : les anciens
+	// codes tombent dans la plage des scancodes, ils sont donc valides
+	// et pourtant faux.
+	if((int)gk_version.value != IN_VERSION_TOUCHES)
+	{
+		char	chemin[400];
+
+		m_ConsPrint((char *)"input: jeu de touches %d, le notre est le %d\n",
+			(int)gk_version.value, IN_VERSION_TOUCHES);
+
+		IN_ToucheDefaut();
+
+		gk_version.value = (float)IN_VERSION_TOUCHES;
+		sprintf(gk_version.string, "%d", IN_VERSION_TOUCHES);
+
+		sprintf(chemin, "%s%s", SYSDIR, CONFIG);
+		cons_SaveConfig(chemin);
+		return;
+	}
+
 	for(i = 0; i < MAX_GAMEKEY; i++)
 	if(IN_ToucheSaine(gGameIdKeys[i]) == false)
 	{

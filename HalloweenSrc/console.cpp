@@ -146,6 +146,21 @@ cvar_t		gamekey_run = {GAMEKEY_RUN,"225"};	// maj gauche
 cvar_t		player_rvel = {PRVEL,"0.10"};
 #endif
 
+/*
+ *	Le numero de jeu de touches.
+ *
+ *	gGameIdKeys contient des scancodes SDL. Les versions d'avant y
+ *	rangeaient des codes DirectInput : une configuration ecrite alors
+ *	donne des touches valides mais fausses (avancer sur E, attaquer sur
+ *	une touche qui n'existe pas), et aucun controle de validite ne peut
+ *	les distinguer d'un choix delibere.
+ *
+ *	Ce numero le dit, lui. Un fichier qui ne porte pas le numero courant
+ *	voit ses touches remises aux valeurs d'usine, une fois. A
+ *	incrementer si la table des codes change encore.
+ */
+cvar_t		gk_version = {"gk_version","0"};
+
 cvar_t		map_letter = {"mapletter","0"};
 cvar_t		kill_depla = {"killdepla","0"};
 cvar_t		kill_morbak = {"killmorba","0"};
@@ -1122,6 +1137,7 @@ void m_RegisterConsoleVar()
 	Cvar_RegisterVariable(&play);
 	Cvar_RegisterVariable(&stopplay);
 	Cvar_RegisterVariable(&noscript);
+	Cvar_RegisterVariable(&gk_version);
 	Cvar_RegisterVariable(&gamekey_up);
 	Cvar_RegisterVariable(&gamekey_down);
 	Cvar_RegisterVariable(&gamekey_left);

@@ -1657,6 +1657,16 @@ typedef struct tag_blklava
 static blklava_t	blk_lava_face[BLK_MAX_LAVA_FACES];
 static int		blk_lava_count = 0;
 static hBool		blk_lava_scanned = false;
+
+// L'etat enregistre a-t-il ete relu ? S'il l'a ete, le monde est deja
+// complet : ni cubisation, ni rejeu de journal.
+static hBool		blk_etat_relu = false;
+static hBool		blk_journal_rejoue = false;
+
+// Faut-il ignorer le fichier d'etat ? Vrai quand la taille de bloc a
+// change : le fichier parle alors en coordonnees d'une autre grille, et
+// le relire poserait chaque bloc a cote.
+static hBool		blk_etat_ignore = false;
 static int		blk_lava_tex = 0;
 static GLuint		blk_lava_prog = 0;
 static GLuint		blk_lava_vbo = 0;
@@ -2215,7 +2225,43 @@ void blk_Draw()
 		blk_auto_done = false;
 		blk_demo_done = false;
 		blk_journal_replayed = false;
+		blk_journal_rejoue = false;
+		blk_etat_relu = false;
+		blk_etat_ignore = false;
 		blk_lava_scanned = false;
+	}
+
+	// La taille de bloc du moment, avant toute comparaison.
+	//
+	// Elle valait zero au premier passage, donc « differente de la
+	// taille courante » : le test plus bas vidait le monde et relancait
+	// la cubisation dans la foulee de la premiere. Chaque premier
+	// chargement cubisait donc DEUX fois.
+	if(blk_last_size == 0.0f)
+		blk_last_size = blocksize.value;
+
+	/*
+	 *	L'ETAT d'abord, la cubisation seulement s'il n'y en a pas.
+	 *
+	 *	Le fichier d'etat ne contient pas des retouches : c'est le monde
+	 *	ENTIER, chaque bloc et chaque forme, y compris ceux que la
+	 *	cubisation avait produits. On cubisait pourtant AVANT de le lire,
+	 *	pour ensuite l'ecraser de bout en bout : un parcours complet du
+	 *	BSP, plusieurs secondes, jete a chaque chargement.
+	 *
+	 *	Le vieux journal, lui, ne contient que des retouches. Il a donc
+	 *	encore besoin d'une base cubisee sous lui.
+	 */
+	if(blk_journal_replayed == false)
+	{
+		blk_journal_replayed = true;
+
+		chg_Etape(0.50f, "monde enregistre");
+
+		blk_etat_relu = (blk_etat_ignore == false) && blk_EtatCharge();
+
+		if(blk_etat_relu)
+			blk_auto_done = true;
 	}
 
 	// Cubisation automatique de la map a la premiere frame. On enchaine
@@ -2232,32 +2278,31 @@ void blk_Draw()
 		blk_BlockifyMap();
 
 		chg_Etape(0.75f, "monde cubise");
-
-		if(blk_chunk_count > 0)
-		{
-			blockonly.value = 1.0f;
-
-			m_ConsPrint((char *)"block: map cubisee, creusage actif");
-		}
 	}
 
-	// Rejeu du journal, une fois par map et quel que soit le mode :
-	// la base (cubisee ou vide) etant deterministe, lui rappliquer les
-	// editions redonne exactement le monde quitte la derniere fois.
-	if(blk_journal_replayed == false)
+	if(blk_chunk_count > 0 && blockifyauto.value != 0.0f && blockonly.value == 0.0f)
 	{
-		blk_journal_replayed = true;
+		blockonly.value = 1.0f;
 
-		// L'ETAT d'abord. Le vieux journal ne sert plus qu'a REPRENDRE
-		// les mondes d'avant : on le rejoue une derniere fois, on ecrit
-		// l'etat qui en resulte, et il ne sera plus jamais lu.
+		m_ConsPrint((char *)"block: monde de blocs en place, creusage actif");
+	}
+
+	// Le vieux journal ne sert plus qu'a REPRENDRE les mondes d'avant :
+	// on le rejoue une derniere fois, on ecrit l'etat qui en resulte, et
+	// il ne sera plus jamais lu.
+	if(blk_etat_relu == false && blk_journal_rejoue == false)
+	{
+		blk_journal_rejoue = true;
+
 		chg_Etape(0.78f, "blocs poses par le joueur");
 
-		if(blk_EtatCharge() == false)
-		{
-			blk_JournalReplay();
-			blk_EtatSauve();
-		}
+		blk_JournalReplay();
+		blk_EtatSauve();
+	}
+
+	if(blk_lava_scanned == false)
+	{
+		blk_lava_scanned = true;
 
 		chg_Etape(0.85f, "lueur de la lave");
 
@@ -2305,6 +2350,14 @@ void blk_Draw()
 			blk_ClearWorld();
 			blk_auto_done = false;
 			blk_journal_replayed = false;
+
+			// L'etat enregistre parle en coordonnees de l'ANCIENNE
+			// grille : le relire poserait les blocs a cote. On repart
+			// donc de la cubisation, et le nouvel etat remplacera
+			// l'ancien.
+			blk_etat_relu = false;
+			blk_etat_ignore = true;
+			blk_journal_rejoue = false;
 
 			m_ConsPrint((char *)"block: taille changee, recubisation");
 		}
