@@ -1177,7 +1177,7 @@ void IN_Process(hMOUSEINPUT Mouse, pEntity PlayerEnt)
 		case PS_HELP:
 		m_UpdateCursor(Mouse,&cursor_x,&cursor_y);
 		if(MouseKeyA)
-			menu_ClickedA_HELP();
+			help_Clic();
 		if(MouseKeyB)
 		{
 			//ds_PlaySound(4);
@@ -1267,20 +1267,28 @@ void IN_Process(hMOUSEINPUT Mouse, pEntity PlayerEnt)
 		case PS_PRES:
 		m_UpdateCursor(Mouse,&cursor_x,&cursor_y);
 		if(MouseKeyA)
-			menu_ClickedA_PRES();
+			pres_Clic();
+		break;
+
+		// L'ecran de mode se naviguait au clavier seulement : il etait
+		// le seul menu du jeu ou la souris ne servait a rien.
+		case PS_MODEJEU:
+		m_UpdateCursor(Mouse,&cursor_x,&cursor_y);
+		if(MouseKeyA)
+			mode_Clic();
 		break;
 
 		case PS_CONFIG:
 		m_UpdateCursor(Mouse,&cursor_x,&cursor_y);
 		if(MouseKeyA)
-			menu_ClickedA_CONFIG();
+			opt_Clic();
 		if(MouseKeyB)
 			menu_ClickedB_CONFIG();
 		break;
 
 		case PS_CONFIG_INPUT:
 		m_UpdateCursor(Mouse,&cursor_x,&cursor_y);
-		if(MouseKeyA)
+		if(MouseKeyA && cfg_ClicRetour() == false)
 			menu_ClickedA_CONFIG_INPUT();
 		if(gScanKeyActivated && MouseKeyA_clicked == false)
 		{
@@ -1307,7 +1315,7 @@ void IN_Process(hMOUSEINPUT Mouse, pEntity PlayerEnt)
 
 		case PS_CONFIG_GAMEOPTION:
 		m_UpdateCursor(Mouse,&cursor_x,&cursor_y);
-		if(MouseKeyA)
+		if(MouseKeyA && cfg_ClicRetour() == false)
 			menu_ClickedA_CONFIG_GAMEOPTION();
 		if(MouseKeyB)
 			menu_ClickedB_CONFIG();
@@ -1315,7 +1323,7 @@ void IN_Process(hMOUSEINPUT Mouse, pEntity PlayerEnt)
 
 		case PS_CONFIG_VIDEO:
 		m_UpdateCursor(Mouse,&cursor_x,&cursor_y);
-		if(MouseKeyA)
+		if(MouseKeyA && cfg_ClicRetour() == false)
 			menu_ClickedA_CONFIG_VIDEO();
 		if(MouseKeyB)
 			menu_ClickedB_CONFIG();
@@ -1323,7 +1331,7 @@ void IN_Process(hMOUSEINPUT Mouse, pEntity PlayerEnt)
 
 		case PS_CONFIG_SOUND:
 		m_UpdateCursor(Mouse,&cursor_x,&cursor_y);
-		if(MouseKeyA)
+		if(MouseKeyA && cfg_ClicRetour() == false)
 			menu_ClickedA_CONFIG_SOUND();
 		if(MouseKeyB)
 			menu_ClickedB_CONFIG();

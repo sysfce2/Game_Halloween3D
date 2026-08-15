@@ -73,6 +73,10 @@ int 	disp_GetCarIndex(char car);
 void 	disp_DrawSprite(int id_texture, int sx, int sy, int sw, int sh, hBool tr);
 void	disp_DrawSprite2Aplha(int id_texture, int sx, int sy, int sw, int sh, hBool tr, float alpha);
 void 	disp_DrawSprite_2(int id_texture, int sx, int sy, int sw, int sh, hBool tr);
+// Rectangle plein, dans le MEME repere que le texte : 640x480, l'origine
+// en bas a gauche. C'est ce qui manquait pour dessiner un menu sans
+// texture — il n'y avait que des sprites et des lignes.
+void	disp_DrawRect(int x, int y, int w, int h, float R, float G, float B, float A);
 void 	disp_DrawLine(int x1, int y1, int x2, int y2, float size, int color);
 void 	disp_DrawLine_2(int x1, int y1, int x2, int y2, float size, int color);
 void 	disp_DrawNumber_leus(int number, int digit, int x, int y, int w, int h, int R, int G, int B, hBool tr);

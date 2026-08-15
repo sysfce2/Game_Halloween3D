@@ -45,57 +45,17 @@ void menu_ActivateSlot(int slot)
 	if(MenuType[slot].Activated)
 		return;
 
-	// BIG HACK
-	if(ProgramState == PS_PRES)
-	{
-		ds_PlaySound(7);
-		goto no_sound;
-	}
-
-	// HACK
-	if(ProgramState == PS_CONFIG)
-	if(slot >= 5 && slot <= 9)
-		goto no_sound;
-
-	if(ProgramState == PS_CONFIG_SOUND)
-	if(slot >= 5 && slot <= 9)
-		goto no_sound;
-
-	if(ProgramState == PS_CONFIG_INPUT)
-	if(slot >= 17 && slot <= 21)
-		goto no_sound;
-
-	if(ProgramState == PS_CONFIG_VIDEO)
-	if(slot >= 10 && slot <= 14)
-		goto no_sound;
-
-	if(ProgramState == PS_CONFIG_GAMEOPTION)
-	if(slot >= 4 && slot <= 8)
-		goto no_sound;
-
-	if(ProgramState == PS_SETSLOTGAME)
-	if(slot >= 9 && slot <= 13)
-		goto no_sound;
-
-	if(ProgramState == PS_HELP)
-	if(slot >= 1 && slot <= 5)
-		goto no_sound;
-
-	if(ProgramState == PS_ORDER)
-	if(slot >= 1 && slot <= 5)
-		goto no_sound;
-
-//	if(ProgramState == PS_SELECTMAP)
-//	if((slot >= 0 && slot < game_NbMaps) || (game_NbMaps > game_NbMaps))
-//		goto no_sound;
-
-		ds_PlaySound(3);
-
-no_sound:
+	// Le meme son de survol que les menus dessines en code.
+	//
+	// Il y avait ici une echelle de cas : un son pour l'ecran de
+	// presentation, un autre ailleurs, et une liste d'exceptions par
+	// etat pour taire les plaques decoratives. Ces plaques ont disparu,
+	// et les exceptions avec elles.
+	ds_PlaySound(MC_SON_SURVOL);
 
 	for(i=0 ; i<MAX_SLOT ; i++)
 		MenuType[i].Activated = false;
-	
+
 	MenuType[slot].Activated = true;
 }
 
@@ -132,8 +92,14 @@ void menu_SlotProcess(int slot, int txid_NOTSEL, int txid_SEL, char *text, int l
 	if(	(cursor2_x >= MenuType[slot].menu_x && cursor2_x < MenuType[slot].menu_x+MenuType[slot].menu_w) &&
 		(cursor2_y >= MenuType[slot].menu_y && cursor2_y < MenuType[slot].menu_y+MenuType[slot].menu_h) )
 	{
-		if(text)
-			g_DispCenterString(fontsize,line,text);
+		// L'explication du bouton survole, dans la fonte des menus.
+		//
+		// Elle etait posee par un numero de LIGNE, compte en hauteur de
+		// police : la ligne 39 en corps 12 tombe a zero, c'est a dire a
+		// cheval sur le bord bas de l'ecran, et la phrase s'y trouvait
+		// coupee dans la hauteur. On la place au pixel.
+		if(text && *text)
+			mc_TexteCentre(13, 6, 150, 140, 132, text);
 		MenuType[slot].TextureID = txid_SEL;
 		menu_ActivateSlot(slot);
 	}
@@ -194,12 +160,6 @@ void menu_SelectProcess_CONFIG()
 	menu_SlotProcess(2,txid_INPUTCONFIG,txid_INPUTCONFIG2,NULL,0,0);
 	menu_SlotProcess(3,txid_VIDEOCONFIG,txid_VIDEOCONFIG2,NULL,0,0);
 	menu_SlotProcess(4,txid_BUTTONBACK,txid_BUTTONBACK2,NULL,0,0);
-
-	menu_SlotProcess(5,txid_STARTGAME_G,txid_STARTGAME_G,NULL,0,0);
-	menu_SlotProcess(6,txid_HELPORDER_G,txid_HELPORDER_G,NULL,0,0);
-	menu_SlotProcess(7,txid_OPTIONANIM[id3],txid_OPTIONANIM[id3],NULL,0,0);
-	menu_SlotProcess(8,txid_ORDERGAME_G,txid_ORDERGAME_G,NULL,0,0);
-	menu_SlotProcess(9,txid_QUITGAME_G,txid_QUITGAME_G,NULL,0,0);
 }
 
 void menu_SelectProcess_CONFIG_SOUND()
@@ -213,12 +173,6 @@ void menu_SelectProcess_CONFIG_SOUND()
 	menu_SlotProcess(2,txid_BUTTON_M,txid_BUTTON_M_SEL,"Decrease sound volume",39,12);
 	menu_SlotProcess(3,txid_BUTTON_P,txid_BUTTON_P_SEL,"Increase sound volume",39,12);
 	menu_SlotProcess(4,txid_BUTTONBACK,txid_BUTTONBACK2,NULL,0,0);
-
-	menu_SlotProcess(5,txid_STARTGAME_G,txid_STARTGAME_G,NULL,0,0);
-	menu_SlotProcess(6,txid_HELPORDER_G,txid_HELPORDER_G,NULL,0,0);
-	menu_SlotProcess(7,txid_OPTIONANIM[id3],txid_OPTIONANIM[id3],NULL,0,0);
-	menu_SlotProcess(8,txid_ORDERGAME_G,txid_ORDERGAME_G,NULL,0,0);
-	menu_SlotProcess(9,txid_QUITGAME_G,txid_QUITGAME_G,NULL,0,0);
 }
 
 void menu_SelectProcess_CONFIG_INPUT()
@@ -245,11 +199,6 @@ void menu_SelectProcess_CONFIG_INPUT()
 	menu_SlotProcess(15,txid_BUTTON,txid_BUTTON_P_SEL,"CLICK THEN PRESS A KEY",39,12);
 	menu_SlotProcess(16,txid_BUTTON,txid_BUTTON_P_SEL,"CLICK THEN PRESS A KEY",39,12);
 
-	menu_SlotProcess(17,txid_STARTGAME_G,txid_STARTGAME_G,NULL,0,0);
-	menu_SlotProcess(18,txid_HELPORDER_G,txid_HELPORDER_G,NULL,0,0);
-	menu_SlotProcess(19,txid_OPTIONANIM[id3],txid_OPTIONANIM[id3],NULL,0,0);
-	menu_SlotProcess(20,txid_ORDERGAME_G,txid_ORDERGAME_G,NULL,0,0);
-	menu_SlotProcess(21,txid_QUITGAME_G,txid_QUITGAME_G,NULL,0,0);
 }
 
 void menu_SelectProcess_CONFIG_VIDEO()
@@ -287,13 +236,10 @@ void menu_SelectProcess_CONFIG_VIDEO()
 	menu_SlotProcess(slotId++,txid_BUTTON_P,txid_BUTTON_P_SEL,"Increase brightness",39,12);
 	menu_SlotProcess(slotId++,txid_BUTTONBACK,txid_BUTTONBACK2,NULL,0,0);
 
-	menu_SlotProcess(slotId++,txid_STARTGAME_G,txid_STARTGAME_G,NULL,0,0);
-	menu_SlotProcess(slotId++,txid_HELPORDER_G,txid_HELPORDER_G,NULL,0,0);
-	menu_SlotProcess(slotId++,txid_OPTIONANIM[id3],txid_OPTIONANIM[id3],NULL,0,0);
-	menu_SlotProcess(slotId++,txid_ORDERGAME_G,txid_ORDERGAME_G,NULL,0,0);
-	menu_SlotProcess(slotId++,txid_QUITGAME_G,txid_QUITGAME_G,NULL,0,0);
-
-	
+	// APPLY garde le numero 15 : la colonne decorative qui occupait 10
+	// a 14 est partie, mais ce numero est ecrit en dur dans
+	// menu_ClickedA_CONFIG_VIDEO.
+	slotId = 15;
 	menu_SlotProcess(slotId++,txid_BUTTON,txid_BUTTON_P_SEL,"Apply new settings (be patient)",39,12);
 #endif
 }
@@ -309,11 +255,6 @@ void menu_SelectProcess_CONFIG_GAMEOPTION()
 	menu_SlotProcess(2,txid_BUTTON,txid_BUTTON_P_SEL,"Toggle Draw/NotDraw FPS",39,12);
 	menu_SlotProcess(3,txid_BUTTONBACK,txid_BUTTONBACK2,NULL,0,0);
 
-	menu_SlotProcess(4,txid_STARTGAME_G,txid_STARTGAME_G,NULL,0,0);
-	menu_SlotProcess(5,txid_HELPORDER_G,txid_HELPORDER_G,NULL,0,0);
-	menu_SlotProcess(6,txid_OPTIONANIM[id3],txid_OPTIONANIM[id3],NULL,0,0);
-	menu_SlotProcess(7,txid_ORDERGAME_G,txid_ORDERGAME_G,NULL,0,0);
-	menu_SlotProcess(8,txid_QUITGAME_G,txid_QUITGAME_G,NULL,0,0);
 }
 
 void menu_SelectProcess_SelectMAP()
@@ -434,11 +375,6 @@ void menu_SelectProcess_SETSLOTGAME()
 
 	menu_SlotProcess(8,txid_BUTTONBACK,txid_BUTTONBACK2,NULL,0,0);
 
-	menu_SlotProcess(9,txid_GAMEANIM[id1],txid_GAMEANIM[id1],NULL,0,0);
-	menu_SlotProcess(10,txid_HELPORDER_G,txid_HELPORDER_G,NULL,0,0);
-	menu_SlotProcess(11,txid_OPTION_G,txid_OPTION_G,NULL,0,0);
-	menu_SlotProcess(12,txid_ORDERGAME_G,txid_ORDERGAME_G,NULL,0,0);
-	menu_SlotProcess(13,txid_QUITGAME_G,txid_QUITGAME_G,NULL,0,0);
 }
 
 

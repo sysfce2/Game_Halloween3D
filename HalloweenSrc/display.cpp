@@ -661,6 +661,54 @@ void disp_DrawSprite_2(int id_texture, int sx, int sy, int sw, int sh, hBool tr)
 	disp_Sprite2D(id_texture, ortho, pos, siz, false, color, tr);
 }
 
+// Rectangle plein, repere 640x480, origine en bas a gauche : le meme que
+// celui du texte, pour qu'un bandeau et le libelle qu'il encadre se
+// calculent avec les memes nombres.
+//
+// Le fondu est applique ici comme il l'est dans disp_Sprite2D et dans
+// fontDrawString : sans lui, le menu resterait allume pendant que tout le
+// reste s'eteint.
+void disp_DrawRect(int x, int y, int w, int h, float R, float G, float B, float A)
+{
+	Render_t	rend;
+	float		f = 1.0f - gFadingTime;
+
+	rend.is_texture = false;
+	rend.nvert = 4;
+	rend.begin_mode = GL_QUADS;
+	rend.is_blend = true;
+	rend.blend_src_mode = GL_SRC_ALPHA;
+	rend.blend_dst_mode = GL_ONE_MINUS_SRC_ALPHA;
+	rend.is_color = true;
+	rend.color.R = R * f;
+	rend.color.G = G * f;
+	rend.color.B = B * f;
+	rend.color.A = A;
+	rend.is_depthtest = false;
+	rend.is_depthmask = true;
+	rend.is_draw2D = true;
+	rend.ortho_w = 640;
+	rend.ortho_h = 480;
+
+	rend.xyz[0][0] = (float)x;
+	rend.xyz[0][1] = (float)y;
+	rend.xyz[0][2] = 0;
+
+	rend.xyz[1][0] = (float)x;
+	rend.xyz[1][1] = (float)(y + h);
+	rend.xyz[1][2] = 0;
+
+	rend.xyz[2][0] = (float)(x + w);
+	rend.xyz[2][1] = (float)(y + h);
+	rend.xyz[2][2] = 0;
+
+	rend.xyz[3][0] = (float)(x + w);
+	rend.xyz[3][1] = (float)y;
+	rend.xyz[3][2] = 0;
+
+	gl_RenderPoly(rend);
+}
+
 void disp_DrawLine(int x1, int y1, int x2, int y2, float size, int color)
 {
 	vect_t	v1;

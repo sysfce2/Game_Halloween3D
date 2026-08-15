@@ -1511,8 +1511,10 @@ hBool GameProcess()
 
 		case PS_PRES:
 		game_EngineProcess();
-		DrawGameTitle();
-		menu_SelectProcess_PRES();
+		// Le menu principal est dessine en code (menu_pres.cpp). Il ne
+		// passe plus par les plaques a flammes, donc plus par
+		// DrawGameTitle ni par menu_SelectProcess_PRES.
+		pres_Process();
 		m_ConsoleProcess();
 		m_ReadInputs(&MouseInput);
 		m_ProcessInputs(MouseInput);
@@ -1552,7 +1554,7 @@ hBool GameProcess()
 
 		case PS_YESNO:
 		game_EngineProcess();
-		DrawGameMenu_YESNO();
+		sur_Process();
 		menu_SelectProcess_YESNO();
 		m_ConsoleProcess();
 		m_ReadInputs(&MouseInput);
@@ -1561,7 +1563,7 @@ hBool GameProcess()
 
 		case PS_BEGINGAME:
 		game_EngineProcess();
-		DrawGameMenu_BEGINGAME();
+		diff_Process();
 		menu_SelectProcess_BEGINGAME();
 		m_ConsoleProcess();
 		m_ReadInputs(&MouseInput);
@@ -1570,7 +1572,7 @@ hBool GameProcess()
 
 		case PS_SETSLOTGAME:
 		game_EngineProcess();
-		DrawGameMenu_SETSLOTGAME();
+		slot_Process();
 		menu_SelectProcess_SETSLOTGAME();
 		// hack
 		if(ProgramState != PS_SETSLOTGAME)
@@ -1592,7 +1594,7 @@ hBool GameProcess()
 		game_EngineProcess();
 		game_WinProcess();
 		menu_SelectProcess_YourWin();
-		menu_DrawYouWinGame();
+		win_Process();
 		m_ConsoleProcess();
 		m_ReadInputs(&MouseInput);
 		m_ProcessInputs(MouseInput);
@@ -1600,7 +1602,7 @@ hBool GameProcess()
 
 		case PS_PAUSEDGAME:
 		game_EngineProcess();
-		DrawPausedGame();
+		paus_Process();
 		menu_SelectProcess_PAUSED();
 		m_ConsoleProcess();
 		m_ReadInputs(&MouseInput);
@@ -1609,8 +1611,7 @@ hBool GameProcess()
 
 		case PS_CONFIG:
 		game_EngineProcess();
-		DrawGameConfig();
-		menu_SelectProcess_CONFIG();
+		opt_Process();
 		m_ConsoleProcess();
 		m_ReadInputs(&MouseInput);
 		m_ProcessInputs(MouseInput);
@@ -1618,7 +1619,7 @@ hBool GameProcess()
 
 		case PS_CONFIG_GAMEOPTION:
 		game_EngineProcess();
-		DrawGameConfig_GAMEOPTION();
+		cfg_DrawJEU();
 		menu_SelectProcess_CONFIG_GAMEOPTION();
 		m_ConsoleProcess();
 		m_ReadInputs(&MouseInput);
@@ -1627,7 +1628,7 @@ hBool GameProcess()
 
 		case PS_CONFIG_INPUT:
 		game_EngineProcess();
-		DrawGameConfig_INPUT();
+		cfg_DrawTOUCHES();
 		menu_SelectProcess_CONFIG_INPUT();
 		m_ConsoleProcess();
 		m_ReadInputs(&MouseInput);
@@ -1636,7 +1637,7 @@ hBool GameProcess()
 
 		case PS_CONFIG_VIDEO:
 		game_EngineProcess();
-		DrawGameConfig_VIDEO();
+		cfg_DrawVIDEO();
 		menu_SelectProcess_CONFIG_VIDEO();
 		m_ConsoleProcess();
 		m_ReadInputs(&MouseInput);
@@ -1645,7 +1646,7 @@ hBool GameProcess()
 
 		case PS_CONFIG_SOUND:
 		game_EngineProcess();
-		DrawGameConfig_SOUND();
+		cfg_DrawSON();
 		menu_SelectProcess_CONFIG_SOUND();
 		m_ConsoleProcess();
 		m_ReadInputs(&MouseInput);
@@ -1672,8 +1673,7 @@ hBool GameProcess()
 
 		case PS_HELP:
 		game_FondMenu();
-		DrawGameConfig_HELP();
-		menu_SelectProcess_HELP();
+		help_Process();
 		m_ConsoleProcess();
 		m_ProcessInputs(MouseInput);
 		m_ReadInputs(&MouseInput);
@@ -2277,14 +2277,9 @@ void game_WinProcess()
 	}
 	else
 	{
-		if(game_isover)
-		{
-			g_DispCenterString(24, 2, "You Lose");
-		}
-		else
-		{
-			g_DispCenterString(24, 2, "You Win");
-		}
+		// Le libelle est desormais le titre du panneau, dans
+		// win_Process : il etait ecrit ici ET la bas.
+		;
 	}
 }
 

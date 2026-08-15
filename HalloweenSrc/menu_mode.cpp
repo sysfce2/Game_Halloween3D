@@ -27,7 +27,6 @@
 
 
 static int	mode_choix = 0;
-static float	mode_repos = 0.0f;	// anti-repetition des touches
 
 #define MODE_NB		6
 
@@ -79,7 +78,7 @@ static void mode_FrappeNom()
 	if(IN_IsPressed(SDL_SCANCODE_BACKSPACE) && n > 0)
 	{
 		mode_nom[n - 1] = 0;
-		mode_repos = 150.0f;
+		mc_Repose(150.0f);
 		return;
 	}
 
@@ -90,7 +89,7 @@ static void mode_FrappeNom()
 	{
 		mode_nom[n] = ' ';
 		mode_nom[n + 1] = 0;
-		mode_repos = 150.0f;
+		mc_Repose(150.0f);
 		return;
 	}
 
@@ -99,7 +98,7 @@ static void mode_FrappeNom()
 	{
 		mode_nom[n] = (char)('A' + i);
 		mode_nom[n + 1] = 0;
-		mode_repos = 150.0f;
+		mc_Repose(150.0f);
 		return;
 	}
 
@@ -108,7 +107,7 @@ static void mode_FrappeNom()
 	{
 		mode_nom[n] = (char)('1' + i);
 		mode_nom[n + 1] = 0;
-		mode_repos = 150.0f;
+		mc_Repose(150.0f);
 		return;
 	}
 }
@@ -125,7 +124,6 @@ static void mode_PoseNom()
 	strncpy(net_clname.string, mode_nom, sizeof(net_clname.string) - 1);
 	strncpy(net_svname.string, mode_nom, sizeof(net_svname.string) - 1);
 }
-static hBool	mode_valide_tenue = false;	// attend le relachement
 static char	mode_code[RDV_CODE_LEN + 2] = { 0 };
 
 
@@ -141,7 +139,7 @@ static void mode_Frappe()
 	if(IN_IsPressed(SDL_SCANCODE_BACKSPACE) && n > 0)
 	{
 		mode_code[n - 1] = 0;
-		mode_repos = 160.0f;
+		mc_Repose(160.0f);
 		return;
 	}
 
@@ -161,8 +159,8 @@ static void mode_Frappe()
 		{
 			mode_code[n] = alpha[i];
 			mode_code[n + 1] = 0;
-			mode_repos = 160.0f;
-			ds_PlaySound(1);
+			mc_Repose(160.0f);
+			ds_PlaySound(MC_SON_SURVOL);
 			return;
 		}
 	}
@@ -172,31 +170,16 @@ static void mode_Frappe()
 void mode_Init()
 {
 	mode_choix = 0;
-	mode_repos = 0.0f;
+	mc_Reveille();
 	mode_saisie = false;
 	mode_saisie_nom = false;
 	mode_code[0] = 0;
-	mode_valide_tenue = false;
-}
-
-
-// Une touche tenue ne doit pas faire defiler la liste d'un bout a
-// l'autre : on impose un repos entre deux prises en compte.
-static hBool mode_Repos()
-{
-	if(mode_repos > 0.0f)
-	{
-		mode_repos -= gFrameTime_msec;
-		return true;
-	}
-
-	return false;
 }
 
 
 static void mode_Lance(int quoi)
 {
-	ds_PlaySound(4);
+	ds_PlaySound((quoi == MODE_RETOUR) ? MC_SON_RETOUR : MC_SON_VALIDE);
 
 	switch(quoi)
 	{
@@ -267,99 +250,106 @@ static void mode_Lance(int quoi)
 }
 
 
-// UNE SEULE police pour tout l'ecran, et ce n'est pas un gout.
-//
-// g_DispCenterString compte les lignes en HAUTEUR DE POLICE : un titre
-// en 17 et des entrees en 14 ne parlent pas de la meme ligne 8. Melanger
-// les deux a fait se chevaucher cette liste deux fois — le defaut se
-// voit a l'ecran mais ne se lit pas dans le code, ou tout semble aligne.
-//
-// Les reperes sont nommes plutot que semes : deplacer le titre d'une
-// ligne demandait sinon de retrouver les six autres a la main.
-#define MODE_POLICE		14
-#define MODE_L_TITRE		4
-#define MODE_L_LISTE		8
-#define MODE_L_NOTE		1	// sous la liste
-#define MODE_L_SAISIE		3	// sous la liste
+/*
+ *	Cet ecran passe par le kit des menus (mc_*, dans menu_pres.cpp) :
+ *	meme panneau, meme filet, meme bandeau de selection, meme fonte que
+ *	le menu principal, les options et l'aide.
+ *
+ *	Avant, il ecrivait sa liste en texte brut de console, au milieu de
+ *	l'ecran, sans fond. Ce n'etait pas seulement moins joli : pose sur
+ *	le manoir, un texte blanc sans voile derriere lui devient illisible
+ *	des que le ciel passe au clair.
+ *
+ *	Tout est place en PIXELS et non en numeros de ligne. Les lignes du
+ *	moteur de texte comptent en hauteur de police : la ligne 8 en corps
+ *	17 et la ligne 8 en corps 14 ne tombent pas au meme endroit, ce qui
+ *	a deja fait se chevaucher cette liste deux fois.
+ */
+#define MODE_POLICE	20
+#define MODE_PAS	32
+#define MODE_LIGNE0	292
+
+#define MODE_X		100
+#define MODE_Y		110
+#define MODE_W		440
+#define MODE_H		250
+
+#define MODE_BANDE_X	108
+#define MODE_BANDE_W	424
+
+#define MODE_L_NOTE	90		// sous le panneau
+#define MODE_L_ETAT	68		// saisie, ou etat du reseau
 
 
 void mode_Process()
 {
 	int	i;
-	int	ligne;
+	int	l;
+	hBool	saisie = (mode_saisie || mode_saisie_nom);
 
-	// --- fond et titre ---
+	// --- fond, panneau, titre ---
 
 	game_FondMenu();
 
-	g_DispCenterString(MODE_POLICE, MODE_L_TITRE, (char *)"CHOISIR UN MODE");
+	mc_Panneau(MODE_X, MODE_Y, MODE_W, MODE_H);
+	mc_Titre(MODE_X, MODE_W, 328, (char *)"CHOISIR UN MODE");
 
 	// --- la liste ---
 
-	ligne = MODE_L_LISTE;
+	mc_Bande(MODE_BANDE_X, MODE_BANDE_W,
+		MODE_LIGNE0 - mode_choix * MODE_PAS, MODE_POLICE);
 
 	for(i = 0; i < MODE_NB; i++)
 	{
-		char	tampon[128];
-
-		// Le choix courant est encadre : sans repere, une liste de
-		// texte ne dit pas ou l'on se trouve.
 		char	titre[96];
 
 		// L'entree du nom porte le nom courant : sans lui, il faut
 		// ouvrir la saisie pour savoir comment on s'appelle.
 		if(i == MODE_NOM)
-			snprintf(titre, sizeof(titre), "%s : %s", mode_titre[i],
+			snprintf(titre, sizeof(titre), "%s - %s", mode_titre[i],
 				net_clname.string);
 		else
 			snprintf(titre, sizeof(titre), "%s", mode_titre[i]);
 
-		if(i == mode_choix)
-			snprintf(tampon, sizeof(tampon), "> %s <", titre);
-		else
-			snprintf(tampon, sizeof(tampon), "%s", titre);
-
-		// LA MEME police pour toutes les entrees.
-		//
-		// g_DispCenterString compte les lignes en hauteur de POLICE :
-		// la ligne 10 en police 17 ne tombe pas a la meme hauteur
-		// qu'en police 14. Alterner les deux selon la selection
-		// faisait donc se chevaucher deux entrees et en ecarter deux
-		// autres, sans que rien ne bouge dans le code. La selection se
-		// marque par les chevrons, pas par la fonte.
-		g_DispCenterString(MODE_POLICE, ligne, (char *)tampon);
-
-		ligne += 2;
+		mc_Libelle(MODE_POLICE, MODE_LIGNE0 - i * MODE_PAS,
+			i == mode_choix, titre);
 	}
 
-	// La note du choix courant, sous la liste : imprimee juste sous son
-	// titre elle chevauchait l'entree suivante, les lignes du moteur de
-	// texte n'ayant pas la hauteur que je leur supposais.
+	// La note du choix courant, SOUS le panneau. Imprimee juste sous son
+	// titre, elle chevauchait l'entree suivante.
 	if(mode_note[mode_choix][0])
-		g_DispCenterString(MODE_POLICE, ligne + MODE_L_NOTE, (char *)mode_note[mode_choix]);
+		mc_TexteCentre(13, MODE_L_NOTE, 150, 140, 132,
+			mode_note[mode_choix]);
 
-	// La saisie du nom.
+	// --- saisies ---
+
+	l = MODE_L_ETAT;
+
 	if(mode_saisie_nom)
 	{
 		char	tampon[64];
 
 		snprintf(tampon, sizeof(tampon), "NOM : %s_", mode_nom);
-		g_DispCenterString(MODE_POLICE, ligne + MODE_L_SAISIE, (char *)tampon);
-		g_DispCenterString(MODE_POLICE, ligne + MODE_L_SAISIE + 1,
-			(char *)"lettres, chiffres et espace, puis Entree");
+		mc_TexteCentre(14, l, 255, 200, 110, tampon);
+		l -= 18;
+		mc_TexteCentre(13, l, 150, 140, 132,
+			"lettres, chiffres et espace, puis Entree");
+		l -= 18;
 	}
 
-	// La saisie du code.
 	if(mode_saisie)
 	{
 		char	tampon[64];
 
 		snprintf(tampon, sizeof(tampon), "CODE : %s_", mode_code);
-		g_DispCenterString(MODE_POLICE, ligne + MODE_L_SAISIE, (char *)tampon);
-		g_DispCenterString(MODE_POLICE, ligne + MODE_L_SAISIE + 1,
-			(char *)"les 6 caracteres puis Entree,");
-		g_DispCenterString(MODE_POLICE, ligne + MODE_L_SAISIE + 2,
-			(char *)"ou Entree seule pour une partie au hasard");
+		mc_TexteCentre(14, l, 255, 200, 110, tampon);
+		l -= 18;
+		mc_TexteCentre(13, l, 150, 140, 132,
+			"les 6 caracteres puis Entree,");
+		l -= 16;
+		mc_TexteCentre(13, l, 150, 140, 132,
+			"ou Entree seule pour une partie au hasard");
+		l -= 18;
 	}
 
 	// --- des qu'on a une place, on quitte le menu pour le monde ---
@@ -384,17 +374,18 @@ void mode_Process()
 	{
 		const char	*code = net_udp_Code();
 		const char	*mot = net_udp_Message();
-		int		l = 22;
 
 		// D'abord ce qui se passe, ensuite ce qu'il faut en faire.
 		//
 		// L'ecran ne montrait qu'un compteur de joueurs : un code
 		// refuse, un serveur injoignable ou une partie complete se
 		// traduisaient tous par la meme immobilite. Le joueur ne
-		// pouvait pas savoir s'il devait attendre, retaper ou
-		// renoncer.
+		// pouvait pas savoir s'il devait attendre, retaper ou renoncer.
 		if(mot && *mot)
-			g_DispCenterString(MODE_POLICE, l++, (char *)mot);
+		{
+			mc_TexteCentre(14, l, 255, 200, 110, mot);
+			l -= 20;
+		}
 
 		if(code && *code)
 		{
@@ -411,7 +402,8 @@ void mode_Process()
 			espace[n] = 0;
 
 			snprintf(tampon, sizeof(tampon), "[  %s  ]", espace);
-			g_DispCenterString(MODE_POLICE, l++, (char *)tampon);
+			mc_TexteCentre(16, l, 255, 200, 110, tampon);
+			l -= 22;
 		}
 
 		{
@@ -419,73 +411,60 @@ void mode_Process()
 
 			snprintf(tampon, sizeof(tampon), "%d joueur(s) sur %d",
 				net_udp_NbJoueurs(), NET_MAX_JOUEURS);
-			g_DispCenterString(MODE_POLICE, l++, (char *)tampon);
+			mc_TexteCentre(13, l, 150, 140, 132, tampon);
 		}
 	}
+	else if(saisie == false)
+		mc_Aide(l, (char *)"FLECHES OU SOURIS - ENTREE POUR VALIDER");
+
 	// --- navigation ---
 
-	if(mode_Repos() == false)
-	{
-		int	avant = mode_choix;
+	disp_DrawSprite(txid_CURSOR, (int)cursor_x - 16, (int)cursor_y - 16,
+		32, 32, true);
 
-		// Pendant une saisie, les lettres vont au texte et non au menu.
+	mc_SourisChoisit(&mode_choix, MODE_NB, MODE_LIGNE0, MODE_PAS,
+		MODE_POLICE, MODE_BANDE_X, MODE_BANDE_W);
+
+	// Pendant une saisie, les lettres vont au texte et non au menu. Le
+	// repos se lit AVANT mc_Navigue, qui le decompte.
+	if(mc_EnRepos() == false)
+	{
 		if(mode_saisie)
 			mode_Frappe();
 		else if(mode_saisie_nom)
 			mode_FrappeNom();
-
-		if(di_IsKeyActivated(gGameIdKeys[0], MouseInput)
-			|| IN_IsPressed(SDL_SCANCODE_UP))
-			mode_choix--;
-
-		if(di_IsKeyActivated(gGameIdKeys[1], MouseInput)
-			|| IN_IsPressed(SDL_SCANCODE_DOWN))
-			mode_choix++;
-
-		if(mode_choix < 0)
-			mode_choix = MODE_NB - 1;
-		if(mode_choix >= MODE_NB)
-			mode_choix = 0;
-
-		if(mode_choix != avant)
-		{
-			ds_PlaySound(1);
-			mode_repos = 220.0f;
-		}
-
-		// Validation sur le RELACHEMENT, pas sur l'appui.
-		//
-		// Une touche tenue un peu longtemps rejouait la validation des
-		// la fin du repos : on ouvrait une partie, puis une autre, et
-		// le menu paraissait sauter. Exiger un relachement rend une
-		// pression = une action, quelle qu'en soit la duree.
-		{
-			hBool	valide = IN_IsPressed(SDL_SCANCODE_RETURN)
-					|| IN_IsPressed(SDL_SCANCODE_KP_ENTER)
-					|| di_IsKeyActivated(gGameIdKeys[4], MouseInput);
-
-			if(valide)
-				mode_valide_tenue = true;
-			else if(mode_valide_tenue)
-			{
-				mode_valide_tenue = false;
-				mode_repos = 250.0f;
-				mode_Lance(mode_choix);
-				return;
-			}
-		}
-
-		if(IN_IsPressed(SDL_SCANCODE_ESCAPE))
-		{
-			mode_repos = 400.0f;
-
-			if(mode_saisie)
-				mode_saisie = false;
-			else if(mode_saisie_nom)
-				mode_saisie_nom = false;
-			else
-				mode_Lance(MODE_RETOUR);
-			return;
-		}
 	}
+
+	if(mc_Navigue(&mode_choix, MODE_NB, saisie))
+	{
+		mode_Lance(mode_choix);
+		return;
+	}
+
+	if(IN_IsPressed(SDL_SCANCODE_ESCAPE))
+	{
+		mc_Repose(400.0f);
+
+		if(mode_saisie)
+			mode_saisie = false;
+		else if(mode_saisie_nom)
+			mode_saisie_nom = false;
+		else
+			mode_Lance(MODE_RETOUR);
+		return;
+	}
+}
+
+
+// Clic gauche, depuis la gestion des entrees.
+void mode_Clic()
+{
+	int	sous = mc_Survol(MODE_NB, MODE_LIGNE0, MODE_PAS, MODE_POLICE,
+			MODE_BANDE_X, MODE_BANDE_W);
+
+	if(sous < 0)
+		return;
+
+	mode_choix = sous;
+	mode_Lance(sous);
 }
