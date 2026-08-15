@@ -951,6 +951,14 @@ void SabreWulf()
 		SabreEnt->Timing = true;
 		SabreEnt->Time_msec = 400.0f;
 
+		// Le coup part aussi CHEZ LES AUTRES.
+		//
+		// La massue ne lance rien : sans declaration, rien ne voyageait
+		// et l'on pouvait frapper un adversaire toute la partie sans
+		// qu'il s'en apercoive. On annonce le GESTE, et chacun juge
+		// ensuite s'il l'a recu — la meme regle que pour les tirs.
+		net_udp_DeclareTir(1);
+
 		// Le coup porte aussi sur le decor : plusieurs chocs au meme
 		// endroit finissent par abattre le bloc.
 		blk_MassueCoup();

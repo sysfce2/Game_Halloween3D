@@ -343,6 +343,38 @@ static hBool net_RejoueTirs(const net_joueur_t *j, pEntity Avatar)
 	if(manques > 3)
 		manques = 3;
 
+	// LA MASSUE ne lance rien : elle porte, ou elle ne porte pas.
+	//
+	// C'est la VICTIME qui en juge, comme pour les tirs : sa position
+	// chez elle fait foi, celle qu'on interpole n'est qu'une
+	// approximation. Le frappeur, lui, ne fait qu'annoncer son geste.
+	if(j->arme == 1)
+	{
+		pEntity	Moi = o_FindEntity(PERSO);
+		float	portee;
+		vect_t	ecart;
+
+		if(!Moi)
+			return false;
+
+		ecart.X = Moi->ent_anim.Pos.X - Avatar->ent_anim.Pos.X;
+		ecart.Y = Moi->ent_anim.Pos.Y - Avatar->ent_anim.Pos.Y;
+		ecart.Z = Moi->ent_anim.Pos.Z - Avatar->ent_anim.Pos.Z;
+
+		portee = (Moi->Radius.X + Avatar->Radius.X) * 1.4f;
+
+		if(ecart.X * ecart.X + ecart.Y * ecart.Y + ecart.Z * ecart.Z
+			> portee * portee)
+			return true;
+
+		net_TueurEnCours = j->slot;
+		fx_ColorScreen(100, 0.5f, 1, 0.2f, 0.2f, false);
+		PlayerHurt(Moi, 40);
+		net_TueurEnCours = -1;
+
+		return true;
+	}
+
 	id = net_ProjectileDeArme(j->arme);
 
 	if(id < 0)
@@ -1169,10 +1201,26 @@ void net_DrawPseudos()
 		gl_ProjectView(true, vp[2], vp[3]);
 		glDisable(GL_DEPTH_TEST);
 
-		// Centre a la louche sur la largeur du texte : la police est a
-		// chasse fixe, huit points par caractere a cette taille.
-		fontDrawString((int)ex - (int)strlen(nom) * 4, (int)ey,
-			(char *)nom);
+		// DES PIXELS VERS LE REPERE DU TEXTE.
+		//
+		// gluProject rend des pixels reels de la fenetre ; fontDrawString
+		// pose dans un repere virtuel de 640 par 480, celui ou g_Disp
+		// calcule ses lignes. Les deux coincidaient a peu pres en 640x360,
+		// ou j'ai ecrit ceci — en 1600x900 les pseudos partaient hors de
+		// l'ecran, et le defaut n'est apparu qu'en agrandissant les
+		// fenetres, longtemps apres.
+		//
+		// Les deux comptent l'ordonnee depuis le BAS, il n'y a donc rien
+		// a retourner.
+		{
+			float	sx = (vp[2] > 0) ? (640.0f / (float)vp[2]) : 1.0f;
+			float	sy = (vp[3] > 0) ? (480.0f / (float)vp[3]) : 1.0f;
+
+			// Centre a la louche sur la largeur du texte : la police est
+			// a chasse fixe, huit points par caractere a cette taille.
+			fontDrawString((int)((float)ex * sx) - (int)strlen(nom) * 4,
+				(int)((float)ey * sy), (char *)nom);
+		}
 
 		glEnable(GL_DEPTH_TEST);
 		gl_ProjectView(false, 0, 0);
