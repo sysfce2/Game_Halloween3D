@@ -233,6 +233,11 @@ typedef struct
 
 static net_socket_t	net_sock = NET_INVALIDE;
 static hBool		net_ouvert = false;
+// Debut de la partie, chez l'hote. Zero tant qu'aucune n'a commence.
+static float	net_debut_partie = 0.0f;
+
+// Duree d'une partie. Dix minutes, comme demande.
+#define NET_DUREE_PARTIE	600000.0f
 static hBool		net_hote = false;
 static int		net_mon_slot = -1;
 static float		net_dernier_envoi = 0.0f;
@@ -528,11 +533,6 @@ static void net_HoteHello(const net_hello_t *h, const struct sockaddr_in *adr)
 }
 
 
-// Debut de la partie, chez l'hote. Zero tant qu'aucune n'a commence.
-static float	net_debut_partie = 0.0f;
-
-// Duree d'une partie. Dix minutes, comme demande.
-#define NET_DUREE_PARTIE	600000.0f
 
 // Temps restant, en millisecondes.
 //
@@ -1338,7 +1338,18 @@ void net_udp_Process()
 	net_Recoit();
 
 	if(net_hote)
+	{
+		// LE CHRONOMETRE NE COURT PAS TOUT SEUL.
+		//
+		// Il partait a l'entree dans le manoir, si bien que l'hote arrive
+		// le premier voyait fondre ses dix minutes pendant qu'il
+		// attendait quelqu'un. On le repousse tant qu'on est seul : la
+		// partie commence quand il y a une partie.
+		if(net_udp_NbJoueurs() <= 1)
+			net_debut_partie = net_Horloge();
+
 		net_HoteExpire();
+	}
 	else if(net_mon_slot >= 0
 		&& net_Horloge() - net_places[0].vu > NET_SILENCE_MAX)
 	{

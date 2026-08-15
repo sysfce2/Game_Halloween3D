@@ -1009,6 +1009,9 @@ void net_ChatProcess()
 // HAUT, a raison d'une hauteur de police chacune : a treize, il en tient
 // trente-six. Les sept dernieres sont les notres.
 #define NET_CHAT_POLICE		13
+#define NET_TEMPS_POLICE	24
+#define NET_TEMPS_LIGNE		1
+#define NET_SCORE_LIGNE		4
 #define NET_CHAT_LIGNE0		28
 
 void net_ChatDraw()
@@ -1051,7 +1054,7 @@ void net_DrawBandeau()
 	float	reste;
 	int	min, sec;
 	int	slot;
-	int	ligne = 3;		// sous le compteur d'images
+	int	ligne = NET_SCORE_LIGNE;
 
 	if(net_udp_Actif() == false || ProgramState != PS_GAME)
 		return;
@@ -1063,8 +1066,19 @@ void net_DrawBandeau()
 		min = (int)(reste / 60000.0f);
 		sec = (int)(reste / 1000.0f) % 60;
 
-		g_DispStringLine(NET_CHAT_POLICE, ligne++,
+		// LE CHRONOMETRE EN GRAND.
+		//
+		// C'est la seule chose qui commande la fin de la partie : on doit
+		// pouvoir le lire d'un coup d'oeil, sans quitter la visee.
+		//
+		// Sa ligne ne se compte pas comme les autres. g_Disp place le
+		// texte a 480 - (ligne + 1) x police : a police 24 la ligne 1
+		// tombe a 432, et les scores en police 13 doivent reprendre EN
+		// DESSOUS, d'ou leur ligne 4 qui tombe a 415.
+		g_DispStringLine(NET_TEMPS_POLICE, NET_TEMPS_LIGNE,
 			(char *)"%d:%02d", min, sec);
+
+		ligne = NET_SCORE_LIGNE;
 	}
 
 	for(slot = 0; slot < NET_MAX_JOUEURS; slot++)

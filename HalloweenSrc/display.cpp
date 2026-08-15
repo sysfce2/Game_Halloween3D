@@ -242,7 +242,9 @@ static void disp_FPSDiscret()
 	col.A = 1.0f;
 
 	gFontSize = 9;
-	disp_StringFont(col, 6, 466, 0, 0, txt);
+	// En haut a DROITE. L'ecran fait 640 de large dans ce repere, et
+	// « 000 FPS » en corps 9 en occupe une soixantaine.
+	disp_StringFont(col, 572, 466, 0, 0, txt);
 	gFontSize = taille;
 }
 
@@ -314,10 +316,15 @@ void disp_World()
 		if(blockonly.value == 0.0f || blk_IsReady() == false
 			|| (MapDataFormat != MAP_BSP && manoir.value == 0.0f))
 			bsp_DrawMap(&gCamera);
-		else
-			// Le decor d'origine est masque, mais ses portes doivent
-			// rester : c'est bsp_DrawMap qui les affichait.
-			blk_PorteDraw();
+		// Et ses PORTES s'en vont avec lui.
+		//
+		// On les gardait quand le decor d'origine s'efface, pour ne pas
+		// perdre la porte possedee. Mais une porte d'eglise suspendue au
+		// milieu d'un manoir de cubes, sans le mur qui la portait, ne se
+		// lit plus comme une porte : elle se lit comme un oubli.
+		//
+		// L'effet lui meme n'est pas retire, seulement son dessin dans la
+		// map cubisee : blk_PorteDraw sert toujours ailleurs.
 
 		blk_Draw();		// couche de blocs, a la place du decor BSP
 		// Le champ d'herbe de la map centrale, seme sur ses propres
@@ -379,10 +386,12 @@ void disp_World()
 		{
 			// Derriere le menu, le compteur reste, mais discret :
 			// petit corps, cale dans le coin.
-			if(en_jeu)
-				g_DispString(14,"%d FPS",(int)gFPSshowed);
-			else
-				disp_FPSDiscret();
+			// Le MEME coin dans les deux cas.
+			//
+			// En jeu il partait a gauche en grand, ailleurs en petit a
+			// droite : le regard le cherchait a chaque changement
+			// d'ecran. Et a gauche il se battait avec le chronometre.
+			disp_FPSDiscret();
 		}
                         
 		// hack

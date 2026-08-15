@@ -10021,11 +10021,14 @@ void blk_DispHUD()
 	if(blk_ready == false)
 		return;
 
+	// En jeu, RIEN.
+	//
+	// Cette ligne rappelait la touche du menu, en haut et en grand, a
+	// chaque image d'une partie. On ne l'oublie qu'une fois, et elle
+	// mangeait la largeur de l'ecran par dessus le reste. L'edition la
+	// garde : la on a vraiment besoin de la liste des touches.
 	if(editmode.value == 0.0f)
-	{
-		g_DispString(14, (char *)"mode JEU   (M ou START : menu)");
 		return;
-	}
 
 	g_DispString(14, (char *)"EDITION - %s   (G poser / B retirer / T changer / M menu)",
 		blk_SelectionName());
