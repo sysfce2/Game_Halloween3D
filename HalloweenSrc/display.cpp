@@ -362,6 +362,7 @@ void disp_World()
 			net_DrawPseudos();
 			net_DrawBandeau();
 			net_ChatDraw();
+			net_DrawFin();
 		}
 		o_RendCautchFlask();
 		o_RendCautchletters();

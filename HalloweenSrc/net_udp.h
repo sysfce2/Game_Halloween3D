@@ -117,6 +117,13 @@ void	net_udp_LancePartie();
 // Temps restant et scores, en haut de l'ecran.
 void	net_DrawBandeau();
 
+// La fin de partie : tableau des scores, puis retour au menu.
+void	net_FinPartieProcess();
+void	net_DrawFin();
+
+// Notre propre score : net_udp_Joueur ne parle que des autres.
+int	net_udp_MonScore();
+
 
 // LA CONVERSATION.
 //

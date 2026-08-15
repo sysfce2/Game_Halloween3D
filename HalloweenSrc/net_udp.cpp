@@ -586,6 +586,20 @@ static int		net_bloc_seq = 0;
 static int		net_bloc_vu = 0;
 
 
+// Notre propre score.
+//
+// net_udp_Joueur rend NULL pour notre slot — il ne decrit que les
+// autres. Le tableau final avait donc toutes les chances d'oublier
+// celui qui le lit, vainqueur compris.
+int net_udp_MonScore()
+{
+	if(net_ouvert == false || net_mon_slot < 0)
+		return 0;
+
+	return net_places[net_mon_slot].a.score;
+}
+
+
 hBool net_udp_EstHote()
 {
 	return (hBool)(net_ouvert && net_hote);

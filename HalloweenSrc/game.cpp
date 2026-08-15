@@ -1196,6 +1196,7 @@ hBool GameProcess()
 	// Entree en partie demandee par le reseau. Ici, entre deux images :
 	// charger une map depuis le dessin d'une image fige le jeu.
 	net_EntreeDifferee();
+	net_FinPartieProcess();
 
 
 	pEntity	PlayerEnt = NULL;

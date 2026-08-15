@@ -1077,6 +1077,122 @@ void net_ChatDraw()
 }
 
 
+//======================================================================
+//	LA FIN DE LA PARTIE
+//======================================================================
+
+// Duree du tableau final, avant de rendre la main au menu.
+#define NET_FIN_DUREE		9000.0f
+
+static float	net_fin_debut = 0.0f;
+
+// Le tableau est FIGE a l'instant de la fin.
+//
+// On ferme le reseau pour que personne ne continue a jouer pendant qu'on
+// lit les scores — mais alors il n'y a plus d'etat a interroger. On en
+// prend donc une copie avant de couper.
+static char	net_fin_nom[NET_MAX_JOUEURS][NET_NOM_MAX];
+static int	net_fin_score[NET_MAX_JOUEURS];
+static int	net_fin_nb = 0;
+
+
+void net_FinPartieProcess()
+{
+	float	reste;
+
+	if(net_fin_debut > 0.0f)
+	{
+		if(disp_GetClock() - net_fin_debut < NET_FIN_DUREE)
+			return;
+
+		// Le temps de lecture ecoule : retour au choix du mode.
+		net_fin_debut = 0.0f;
+		net_fin_nb = 0;
+		ProgramState = PS_MODEJEU;
+		return;
+	}
+
+	if(net_udp_Actif() == false || ProgramState != PS_GAME)
+		return;
+
+	reste = net_udp_TempsRestant();
+
+	// Negatif : aucune limite en cours. Ce n'est PAS une fin.
+	if(reste < 0.0f || reste > 0.0f)
+		return;
+
+	{
+		int	slot;
+
+		net_fin_nb = 0;
+
+		for(slot = 0; slot < NET_MAX_JOUEURS; slot++)
+		{
+			const net_joueur_t	*j = net_udp_Joueur(slot);
+
+			if(j == NULL)
+				continue;
+
+			strncpy(net_fin_nom[net_fin_nb], j->nom, NET_NOM_MAX - 1);
+			net_fin_nom[net_fin_nb][NET_NOM_MAX - 1] = 0;
+			net_fin_score[net_fin_nb] = j->score;
+			net_fin_nb++;
+		}
+
+		// Et NOUS, que net_udp_Joueur ne rend jamais : il ne parle que
+		// des autres. Sans cela le vainqueur pouvait manquer au tableau.
+		if(net_fin_nb < NET_MAX_JOUEURS)
+		{
+			strncpy(net_fin_nom[net_fin_nb], net_clname.string,
+				NET_NOM_MAX - 1);
+			net_fin_nom[net_fin_nb][NET_NOM_MAX - 1] = 0;
+			net_fin_score[net_fin_nb] = net_udp_MonScore();
+			net_fin_nb++;
+		}
+	}
+
+	net_fin_debut = disp_GetClock();
+
+	// On COUPE tout de suite.
+	//
+	// Laisser le lien ouvert pendant qu'on lit les scores permettrait de
+	// continuer a se tirer dessus apres la fin, et le tableau bougerait
+	// sous les yeux de ceux qui le lisent.
+	net_udp_Ferme();
+}
+
+
+void net_DrawFin()
+{
+	int	i;
+	int	ligne;
+	int	meilleur = -1;
+
+	if(net_fin_debut <= 0.0f)
+		return;
+
+	g_DispCenterString(24, 5, (char *)"FIN DE LA PARTIE");
+
+	ligne = 10;
+
+	for(i = 0; i < net_fin_nb; i++)
+	{
+		if(meilleur < 0 || net_fin_score[i] > net_fin_score[meilleur])
+			meilleur = i;
+	}
+
+	for(i = 0; i < net_fin_nb; i++)
+		g_DispCenterString(14, ligne++, (char *)"%s   %d",
+			net_fin_nom[i], net_fin_score[i]);
+
+	// Le vainqueur nomme, pas seulement premier de la liste : un tableau
+	// de deux lignes ne dit pas de lui meme qui a gagne.
+	if(meilleur >= 0)
+		g_DispCenterString(14, ligne + 1, (char *)"%s l'emporte",
+			net_fin_nom[meilleur]);
+}
+
+
 // Le bandeau de la partie : temps restant et scores.
 //
 // En haut a droite, la ou rien ne se passe : la vie et les munitions
@@ -1179,9 +1295,11 @@ void net_DrawPseudos()
 		if(dist > 1600.0f)
 			continue;
 
-		// Juste au dessus de la tete, pas dedans.
+		// Juste au dessus de la tete, pas dedans — mais pas non plus
+		// suspendu loin au dessus : a 2,2 rayons le nom flottait sans
+		// qu'on voie plus a qui il appartenait.
 		if(gluProject(Avatar->ent_anim.Pos.X,
-			Avatar->ent_anim.Pos.Y + Avatar->Radius.Y * 2.2f,
+			Avatar->ent_anim.Pos.Y + Avatar->Radius.Y * 0.9f,
 			Avatar->ent_anim.Pos.Z,
 			mv, pr, vp, &ex, &ey, &ez) == GL_FALSE)
 			continue;
@@ -1228,10 +1346,10 @@ void net_DrawPseudos()
 			// En 1/distance, comme tout ce qui s'eloigne en perspective,
 			// et borne aux deux bouts : trop grand il masque le jeu, trop
 			// petit il ne se lit plus et ne sert a rien.
-			taille = 4800.0f / ((dist > 100.0f) ? dist : 100.0f);
+			taille = 1600.0f / ((dist > 100.0f) ? dist : 100.0f);
 
-			if(taille > 20.0f)	taille = 20.0f;
-			if(taille < 7.0f)	taille = 7.0f;
+			if(taille > 8.0f)	taille = 8.0f;
+			if(taille < 5.0f)	taille = 5.0f;
 
 			gFontSize = (int)taille;
 
