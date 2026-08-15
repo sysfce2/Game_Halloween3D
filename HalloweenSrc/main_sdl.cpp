@@ -443,6 +443,75 @@ int sys_setVID()
 	return true;
 }
 
+/*
+ *	Appliquer un reglage video SANS detruire le contexte OpenGL.
+ *
+ *	L'ancien chemin refaisait la fenetre : sys_killVID puis sys_setVID.
+ *	Detruire le contexte detruit AUSSI tout ce que la carte tient pour
+ *	nous : textures, nuanceurs, tampons de sommets. Le moteur, lui,
+ *	gardait ses numeros. Il continuait donc a demander des ressources
+ *	qui n'existaient plus, et le manoir revenait en aplat orange.
+ *
+ *	im_ReloadTextures rechargeait bien les images du moteur, mais rien
+ *	ne rechargeait celles des blocs, ni la quinzaine de nuanceurs, ni
+ *	les tampons de chaque morceau de carte. Et meme rechargees, les
+ *	images ne retombaient pas forcement sur les memes numeros.
+ *
+ *	Recenser toutes ces ressources et les rebatir une par une, c'est une
+ *	liste qu'il faudrait tenir a jour a chaque nouveau nuanceur. SDL2
+ *	sait redimensionner une fenetre et basculer en plein ecran sans rien
+ *	detruire : c'est le probleme entier qui disparait.
+ *
+ *	La profondeur de couleur, elle, se fixe a la creation du contexte.
+ *	Elle ne peut donc plus changer en cours de route, et c'est sans
+ *	consequence : plus personne ne joue en 16 bits.
+ */
+hBool sys_AppliqueVideo()
+{
+#if defined(H_LINUX)
+	int	l, h;
+
+	if(sdlWindow == NULL)
+		return false;
+
+	if(videomode.value < 0) videomode.value = 0;
+	if(videomode.value >= VIDEOMODE_NB) videomode.value = 2;
+
+	l = ScreenX[(int)videomode.value];
+	h = ScreenY[(int)videomode.value];
+
+	// On quitte le plein ecran AVANT de redimensionner : une fenetre
+	// plein ecran ignore la taille qu'on lui donne.
+	SDL_SetWindowFullscreen(sdlWindow, 0);
+
+	SDL_SetWindowSize(sdlWindow, l, h);
+	SDL_SetWindowPosition(sdlWindow,
+		SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+
+	if(fullscreen.value)
+		SDL_SetWindowFullscreen(sdlWindow, SDL_WINDOW_FULLSCREEN);
+
+	// La taille en PIXELS, pas en points : sur un ecran retina les deux
+	// different d'un facteur deux, et le viewport se compte en pixels.
+	SDL_GL_GetDrawableSize(sdlWindow, &l, &h);
+
+	gl_ReSizeGLScene(l, h);
+	gl_ChangeFOV(fov.value);
+	sys_setGamma(gamma_.value);
+
+	return true;
+#else
+	sys_killVID();
+
+	if(!sys_setVID())
+		return false;
+
+	gl_SetFog();
+	im_ReloadTextures();
+	return true;
+#endif
+}
+
 void sys_RestartVID()
 {
 	sys_killVID();

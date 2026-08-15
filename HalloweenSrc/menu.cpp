@@ -169,7 +169,7 @@ void menu_ClickedA_PRES()
 
 	if(MenuType[0].Activated)
 	{
-		// « START GAME » ouvre le choix du mode plutot que de filer
+		// ï¿½ START GAME ï¿½ ouvre le choix du mode plutot que de filer
 		// droit en solo : c'est la seule porte du menu, et il y a
 		// desormais trois facons de jouer.
 		ds_PlaySound(4);
@@ -510,18 +510,17 @@ void menu_ClickedA_CONFIG_VIDEO()
 		videomode.value = (float)new_videomode;
 		colordepth.value = (float)new_colordepth;
 
-		ds_PlaySound(4);
-		sys_killVID();
-		if(!sys_setVID())
+		ds_PlaySound(MC_SON_VALIDE);
+
+		// La fenetre est redimensionnee, pas refaite : voir
+		// sys_AppliqueVideo. La refaire detruisait le contexte OpenGL,
+		// donc toutes les textures et tous les nuanceurs, et le manoir
+		// revenait en aplat orange.
+		if(!sys_AppliqueVideo())
 		{
 			ProgramState = PS_QUIT;
 			return;
 		}
-	#ifdef H_MAC
-		KInput::hidePointer();
-	#endif
-		gl_SetFog();
-		im_ReloadTextures();
 	}
 }
 
@@ -1233,7 +1232,7 @@ void menu_ClickedA_BEGINGAME()
 	if(MenuType[0].Activated)
 	{
 		ds_PlaySound(4);
-		sprintf(fullpath,"%s%sgame%d.svg",SYSDIR,SVGDIR,gGameSlotToProcess);
+		sys_CheminSlot(fullpath, sizeof(fullpath), gGameSlotToProcess);
 		
 		#ifdef H_MAC
 		sprintf(fullpath, "%s/game%d.svg", KMiscTools::currentDocHomePath, gGameSlotToProcess);
@@ -1254,7 +1253,7 @@ void menu_ClickedA_BEGINGAME()
 	else if(MenuType[1].Activated)
 	{
 		ds_PlaySound(4);
-		sprintf(fullpath,"%s%sgame%d.svg",SYSDIR,SVGDIR,gGameSlotToProcess);
+		sys_CheminSlot(fullpath, sizeof(fullpath), gGameSlotToProcess);
 		
 		#ifdef H_MAC
 		sprintf(fullpath, "%s/game%d.svg", KMiscTools::currentDocHomePath, gGameSlotToProcess);
@@ -1275,7 +1274,7 @@ void menu_ClickedA_BEGINGAME()
 	else if(MenuType[2].Activated)
 	{
 		ds_PlaySound(4);
-		sprintf(fullpath,"%s%sgame%d.svg",SYSDIR,SVGDIR,gGameSlotToProcess);
+		sys_CheminSlot(fullpath, sizeof(fullpath), gGameSlotToProcess);
 		
 		#ifdef H_MAC
 		sprintf(fullpath, "%s/game%d.svg", KMiscTools::currentDocHomePath, gGameSlotToProcess);
@@ -1296,7 +1295,7 @@ void menu_ClickedA_BEGINGAME()
 	else if(MenuType[3].Activated)
 	{
 		ds_PlaySound(4);
-		sprintf(fullpath,"%s%sgame%d.svg",SYSDIR,SVGDIR,gGameSlotToProcess);
+		sys_CheminSlot(fullpath, sizeof(fullpath), gGameSlotToProcess);
 		#ifdef H_MAC
 		sprintf(fullpath, "%s/game%d.svg", KMiscTools::currentDocHomePath, gGameSlotToProcess);
 		file = fopen(p,"w");
@@ -1312,7 +1311,7 @@ void menu_ClickedB_BEGINGAME()
 	char	fullpath[255];
 
 	ds_PlaySound(4);
-	sprintf(fullpath,"%s%sgame%d.svg",SYSDIR,SVGDIR,gGameSlotToProcess);
+	sys_CheminSlot(fullpath, sizeof(fullpath), gGameSlotToProcess);
 	#ifdef H_MAC
 	sprintf(fullpath, "%s/game%d.svg", KMiscTools::currentDocHomePath, gGameSlotToProcess);
 	#endif
@@ -1358,7 +1357,7 @@ void menu_ClickedA_YESNO()
 	if(MenuType[0].Activated)
 	{
 		ds_PlaySound(4);
-		sprintf(fullpath,"%s%sgame%d.svg",SYSDIR,SVGDIR,gGameSlotToProcess);
+		sys_CheminSlot(fullpath, sizeof(fullpath), gGameSlotToProcess);
 		
 		#ifdef H_MAC
 		sprintf(fullpath, "%s/game%d.svg", KMiscTools::currentDocHomePath, gGameSlotToProcess);
@@ -1410,7 +1409,7 @@ void menu_ClickedA_SETSLOTGAME()
 	{
 		ds_PlaySound(4);
 		gameslot.value = 1;
-		sprintf(fullpath,"%s%sgame1.svg",SYSDIR,SVGDIR);
+		sys_CheminSlot(fullpath, sizeof(fullpath), 1);
 		
 		#ifdef H_MAC
 		sprintf(fullpath, "%s/game1.svg", KMiscTools::currentDocHomePath);
@@ -1450,7 +1449,7 @@ void menu_ClickedA_SETSLOTGAME()
 	{
 		ds_PlaySound(4);
 		gameslot.value = 2;
-		sprintf(fullpath,"%s%sgame2.svg",SYSDIR,SVGDIR);
+		sys_CheminSlot(fullpath, sizeof(fullpath), 2);
 		
 		#ifdef H_MAC
 		sprintf(fullpath, "%s/game2.svg", KMiscTools::currentDocHomePath);
@@ -1490,7 +1489,7 @@ void menu_ClickedA_SETSLOTGAME()
 	{
 		ds_PlaySound(4);
 		gameslot.value = 3;
-		sprintf(fullpath,"%s%sgame3.svg",SYSDIR,SVGDIR);
+		sys_CheminSlot(fullpath, sizeof(fullpath), 3);
 		
 		#ifdef H_MAC
 		sprintf(fullpath, "%s/game3.svg", KMiscTools::currentDocHomePath);
@@ -1530,7 +1529,7 @@ void menu_ClickedA_SETSLOTGAME()
 	{
 		ds_PlaySound(4);
 		gameslot.value = 4;
-		sprintf(fullpath,"%s%sgame4.svg",SYSDIR,SVGDIR);
+		sys_CheminSlot(fullpath, sizeof(fullpath), 4);
 		
 		#ifdef H_MAC
 		sprintf(fullpath, "%s/game4.svg", KMiscTools::currentDocHomePath);
@@ -1569,7 +1568,7 @@ void menu_ClickedA_SETSLOTGAME()
 	else if(MenuType[4].Activated)
 	{
 		ds_PlaySound(4);
-		sprintf(fullpath,"%s%sgame1.svg",SYSDIR,SVGDIR);
+		sys_CheminSlot(fullpath, sizeof(fullpath), 1);
 
 		#ifdef H_MAC
 		sprintf(fullpath, "%s/game1.svg", KMiscTools::currentDocHomePath);
@@ -1590,7 +1589,7 @@ void menu_ClickedA_SETSLOTGAME()
 	else if(MenuType[5].Activated)
 	{
 		ds_PlaySound(4);
-		sprintf(fullpath,"%s%sgame2.svg",SYSDIR,SVGDIR);
+		sys_CheminSlot(fullpath, sizeof(fullpath), 2);
 		
 		#ifdef H_MAC
 		sprintf(fullpath, "%s/game2.svg", KMiscTools::currentDocHomePath);
@@ -1611,7 +1610,7 @@ void menu_ClickedA_SETSLOTGAME()
 	else if(MenuType[6].Activated)
 	{
 		ds_PlaySound(4);
-		sprintf(fullpath,"%s%sgame3.svg",SYSDIR,SVGDIR);
+		sys_CheminSlot(fullpath, sizeof(fullpath), 3);
 
 		#ifdef H_MAC
 		sprintf(fullpath, "%s/game3.svg", KMiscTools::currentDocHomePath);
@@ -1632,7 +1631,7 @@ void menu_ClickedA_SETSLOTGAME()
 	else if(MenuType[7].Activated)
 	{
 		ds_PlaySound(4);
-		sprintf(fullpath,"%s%sgame4.svg",SYSDIR,SVGDIR);
+		sys_CheminSlot(fullpath, sizeof(fullpath), 4);
 		
 		#ifdef H_MAC
 		sprintf(fullpath, "%s/game4.svg", KMiscTools::currentDocHomePath);

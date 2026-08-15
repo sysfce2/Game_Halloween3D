@@ -2241,7 +2241,19 @@ hBool cons_SaveConfig(char *path)
 	FILE	*file;
 	cvar_t	*var;
 	char	*p;
-	
+	char	ecrivable[400];
+
+	// Les reglages vont dans le dossier de l'utilisateur, PAS dans celui
+	// du jeu.
+	//
+	// Sous macOS le dossier du jeu est a l'interieur de l'application, et
+	// l'application tourne en bac a sable : fopen y renvoyait NULL sans
+	// que rien ne le dise. Le nom du joueur, le volume, les touches, tout
+	// etait perdu au lancement suivant. Et quand bien meme : chaque
+	// compilation recopie distrib/system par dessus.
+	sys_CheminUtilisateur(ecrivable, sizeof(ecrivable), CONFIG);
+	path = ecrivable;
+
 #ifdef H_MAC
 	// SANDBOXED --------------------------------
 	char * pDoc = KMiscTools::currentDocHomePath;
@@ -2400,8 +2412,24 @@ hBool cons_LoadConfig(char *path)
 		return false;
 	}
 	m_ConsPrint("Loading config file: %s\n", path);
-	
-	
+
+	// D'abord les reglages de l'utilisateur, ensuite ceux livres avec le
+	// jeu. La premiere fois il n'y a que les seconds ; ensuite ce sont
+	// les premiers qui font foi.
+	{
+		char	ecrivable[400];
+		FILE	*essai;
+
+		sys_CheminUtilisateur(ecrivable, sizeof(ecrivable), CONFIG);
+
+		essai = fopen(ecrivable, "rb");
+		if(essai)
+		{
+			fclose(essai);
+			path = ecrivable;
+		}
+	}
+
 #ifdef H_MAC
 	// SANDBOXED --------------------------------
 	char * pDoc = KMiscTools::currentDocHomePath;

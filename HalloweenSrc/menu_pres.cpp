@@ -1055,21 +1055,12 @@ void slot_Init()
 // trouve.
 static const char *slot_Etat(int i)
 {
-	char		fullpath[256];
+	char		fullpath[400];
 	FILE		*file;
 	int		diff;
-#ifdef H_MAC
-	char		*p;
-#endif
 
-#ifdef H_MAC
-	sprintf(fullpath, "%s/game%d.svg", KMiscTools::currentDocHomePath, i + 1);
-	p = KMiscTools::makeFilePath(fullpath);
-	file = fopen(p, "r");
-#else
-	sprintf(fullpath, "%s%sgame%d.svg", SYSDIR, SVGDIR, i + 1);
+	sys_CheminSlot(fullpath, sizeof(fullpath), i + 1);
 	file = fopen(fullpath, "r");
-#endif
 
 	if(!file)
 		return "EMPTY";

@@ -424,3 +424,92 @@ hBool fs_OrderName(char *nameA, char *nameB)
 	}
 	return false;
 }
+
+
+/*======================================================================*
+ *	Ou le jeu a le droit d'ECRIRE					*
+ *======================================================================*/
+
+/*
+ *	Le dossier du jeu ne convient pas, et ce n'est pas un detail de
+ *	confort.
+ *
+ *	Sous macOS, ce dossier est A L'INTERIEUR de l'application, et
+ *	l'application tourne en bac a sable : le systeme lui refuse toute
+ *	ecriture chez elle. fopen(..., "wb") renvoie NULL, remove() echoue,
+ *	et rien dans le jeu ne le disait. Trois symptomes en decoulaient,
+ *	qui semblaient sans rapport :
+ *
+ *	  - le nom du joueur n'etait pas retenu d'un lancement a l'autre ;
+ *	  - « supprimer cet emplacement » ne supprimait rien ;
+ *	  - creer une partie dans un emplacement vide ne creait rien.
+ *
+ *	Ajoutons que chaque compilation recopie distrib/system dans
+ *	l'application : meme si l'ecriture passait, elle serait effacee au
+ *	build suivant.
+ *
+ *	Tout ce que le jeu ecrit va donc dans le dossier de l'utilisateur.
+ *	block.cpp y range deja ses cartes modifiees ; c'est le meme endroit.
+ */
+void sys_CheminUtilisateur(char *out, int taille, const char *nom)
+{
+	const char	*home = blk_DossierUtilisateur();
+	char		dossier[400];
+
+	if(home && *home && strcmp(home, ".") != 0)
+		snprintf(dossier, sizeof(dossier), "%s/.halloween", home);
+	else
+		snprintf(dossier, sizeof(dossier), "%s%s", SYSDIR, SVGDIR);
+
+#ifdef _WIN32
+	_mkdir(dossier);
+#else
+	mkdir(dossier, 0755);
+#endif
+
+	snprintf(out, taille, "%s/%s", dossier, nom);
+}
+
+
+// Le chemin d'un emplacement de sauvegarde.
+//
+// A la premiere demande, la partie livree avec le jeu est recopiee dans
+// le dossier de l'utilisateur : sans cela, la progression deja faite
+// disparaitrait le jour ou l'on change d'endroit.
+void sys_CheminSlot(char *out, int taille, int slot)
+{
+	char	nom[64];
+	char	livre[400];
+	FILE	*src;
+	FILE	*dst;
+
+	snprintf(nom, sizeof(nom), "game%d.svg", slot);
+	sys_CheminUtilisateur(out, taille, nom);
+
+	dst = fopen(out, "rb");
+	if(dst)
+	{
+		fclose(dst);
+		return;
+	}
+
+	snprintf(livre, sizeof(livre), "%s%s%s", SYSDIR, SVGDIR, nom);
+
+	src = fopen(livre, "rb");
+	if(src == NULL)
+		return;
+
+	dst = fopen(out, "wb");
+	if(dst)
+	{
+		char	tampon[1024];
+		size_t	n;
+
+		while((n = fread(tampon, 1, sizeof(tampon), src)) > 0)
+			fwrite(tampon, 1, n, dst);
+
+		fclose(dst);
+	}
+
+	fclose(src);
+}

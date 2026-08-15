@@ -85,13 +85,9 @@ static void mode_FrappeNom()
 	if(n >= NET_NOM_MAX - 1)
 		return;
 
-	if(IN_IsPressed(SDL_SCANCODE_SPACE) && n > 0)
-	{
-		mode_nom[n] = ' ';
-		mode_nom[n + 1] = 0;
-		mc_Repose(150.0f);
-		return;
-	}
+	// Pas d'espace dans un nom, et ce n'est pas un caprice : le fichier
+	// de reglages separe ses champs par des espaces, et un nom en deux
+	// mots ne se relisait donc qu'a moitie au lancement suivant.
 
 	for(i = 0; i < 26; i++)
 	if(IN_IsPressed((unsigned short)(SDL_SCANCODE_A + i)))
@@ -118,11 +114,21 @@ static void mode_FrappeNom()
 // n'aurait aucun sens.
 static void mode_PoseNom()
 {
+	char	chemin[400];
+
 	if(mode_nom[0] == 0)
 		return;
 
 	strncpy(net_clname.string, mode_nom, sizeof(net_clname.string) - 1);
 	strncpy(net_svname.string, mode_nom, sizeof(net_svname.string) - 1);
+
+	// Ecrit TOUT DE SUITE, pas a la fermeture du jeu.
+	//
+	// Les reglages n'etaient enregistres que par sys_end : un jeu ferme
+	// autrement qu'en passant par le menu perdait le nom qu'on venait de
+	// choisir, sans rien dire.
+	sprintf(chemin, "%s%s", SYSDIR, CONFIG);
+	cons_SaveConfig(chemin);
 }
 static char	mode_code[RDV_CODE_LEN + 2] = { 0 };
 
@@ -333,7 +339,7 @@ void mode_Process()
 		mc_TexteCentre(14, l, 255, 200, 110, tampon);
 		l -= 18;
 		mc_TexteCentre(13, l, 150, 140, 132,
-			"lettres, chiffres et espace, puis Entree");
+			"lettres et chiffres, puis Entree");
 		l -= 18;
 	}
 

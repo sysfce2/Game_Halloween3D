@@ -16,6 +16,8 @@ void	key_CheckGame();
 
 bool 	sys_GameEvent(bool filtermouse=false);
 void 	sys_SwapBufferGLX();
+// Applique un reglage video sans detruire le contexte OpenGL.
+hBool	sys_AppliqueVideo();
 void	sys_RestartVID();
 int	sys_setVID();
 void	sys_killVID();

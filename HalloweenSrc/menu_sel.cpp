@@ -328,7 +328,7 @@ void menu_SelectProcess_SETSLOTGAME()
 #ifdef H_MAC
 		sprintf(fullpath, "%s/game%d.svg", KMiscTools::currentDocHomePath, i+1);
 #else
-		sprintf(fullpath,"%s%sgame%d.svg",SYSDIR,SVGDIR,i+1);
+		sys_CheminSlot(fullpath, sizeof(fullpath), i+1);
 #endif
 		
 #ifdef H_MAC

@@ -2314,7 +2314,7 @@ void game_UpdateSlot_all()
 	FILE	*file;
 	char	fullpath[255];
 
-	sprintf(fullpath,"%s%sgame%d.svg",SYSDIR,SVGDIR,(int)gameslot.value);
+	sys_CheminSlot(fullpath, sizeof(fullpath), (int)gameslot.value);
 	#ifdef H_MAC
 	
 	// SANDBOXED --------------------------------
@@ -2410,13 +2410,13 @@ void game_DeleteAllSlots()
 	remove(fullpath);
 #else
 
-	sprintf(fullpath,"%s%sgame%d.svg",SYSDIR,SVGDIR,1);
+	sys_CheminSlot(fullpath, sizeof(fullpath), 1);
 	remove(fullpath);
-	sprintf(fullpath,"%s%sgame%d.svg",SYSDIR,SVGDIR,2);
+	sys_CheminSlot(fullpath, sizeof(fullpath), 2);
 	remove(fullpath);
-	sprintf(fullpath,"%s%sgame%d.svg",SYSDIR,SVGDIR,3);
+	sys_CheminSlot(fullpath, sizeof(fullpath), 3);
 	remove(fullpath);
-	sprintf(fullpath,"%s%sgame%d.svg",SYSDIR,SVGDIR,4);
+	sys_CheminSlot(fullpath, sizeof(fullpath), 4);
 	remove(fullpath);
 #endif
 }
