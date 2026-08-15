@@ -1827,6 +1827,15 @@ void game_InitYouLose()
 	fx_ColorScreen(3000,300,0.1f,0.1f,0.1f,true);
 //	fx_ColorScreen(1800,200,0.1f,0.1f,0.1f,true);
 	game_CheckMapCompleted();
+
+	// Le BACK de l'ecran de fin doit exister AUSSI quand on perd.
+	//
+	// Seule la victoire preparait cet ecran ; la defaite se contentait de
+	// changer d'etat. Le bouton se dessinait donc a la place laissee par
+	// le menu precedent, et cliquer dessus ne faisait rien : il n'y avait
+	// aucune zone cliquable a cet endroit.
+	menu_InitYouWin();
+
 	ProgramState = PS_WIN;
 }
 

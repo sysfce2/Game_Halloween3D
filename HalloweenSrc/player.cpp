@@ -96,9 +96,17 @@ void UpdatePlayer()
 
 void PlayerHurt(pEntity Entity, int dammage)
 {
-	if(ProgramState == PS_DIE ||
-		ProgramState == PS_ENDSCORE ||
-		ProgramState == PS_WIN)
+	// On ne prend de degat que dans une partie EN COURS.
+	//
+	// Le manoir sert de decor aux menus : il continue de vivre derriere
+	// eux, et ses creatures ne savent pas qu'on n'a encore rien commence.
+	// On se faisait donc mordre devant l'ecran de titre, et l'on pouvait
+	// y mourir avant meme d'avoir choisi un mode.
+	//
+	// La liste des etats a exclure ne tenait pas : il fallait l'allonger a
+	// chaque nouvel ecran, et elle en oubliait toujours un. On nomme donc
+	// le seul etat ou se battre a un sens.
+	if(ProgramState != PS_GAME)
 		return;
 	
 	// Invulnerable, donc muet.
